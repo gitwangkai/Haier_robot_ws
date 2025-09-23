@@ -1,0 +1,65 @@
+docking_server:
+  ros__parameters:
+    use_sim_time: false
+    controller_frequency: 10.0
+    initial_perception_timeout: 30.0
+    wait_charge_timeout: 15.0
+    dock_approach_timeout: 30.0
+    undock_linear_tolerance: 0.05
+    undock_angular_tolerance: 0.1
+    rotate_to_dock: false
+    rotation_angular_tolerance: 0.05
+    max_retries: 3
+    base_frame: "base_link"
+    fixed_frame: "odom"
+    dock_backwards: true
+    dock_prestaging_tolerance: 0.1
+
+    # Types of docks
+    dock_plugins: ['robot_dock']
+    robot_dock:
+      # plugin: 'robot_dock::NovaCarterChargingDock'
+      plugin: 'opennav_docking::SimpleChargingDock'
+      docking_threshold: 0.08
+      staging_x_offset:  -0.3
+      use_external_detection_pose: true
+      use_battery_status: true # true
+      use_stall_detection: false
+      stall_joint_names: ['wheel_left_joint', 'wheel_right_joint']
+      stall_effort_threshold: 0.3
+      stall_velocity_threshold: 0.05
+
+      external_detection_timeout: 20.0
+      external_detection_translation_x: -0.05
+      external_detection_translation_y: 0.0
+      external_detection_rotation_roll: 0.0
+      external_detection_rotation_pitch: 0.0
+      external_detection_rotation_yaw: 0.0
+      filter_coef: 0.1
+      charging_threshold: 1.0
+
+    # Dock instances
+    docks: ['home_dock']
+    home_dock:
+      type: 'robot_dock'
+      frame: map
+      pose: [0.0, 0.0, 0.0]
+
+    controller:
+      k_phi: 2.0
+      k_delta: 1.0
+      beta: 0.4
+      lambda: 2.0
+      v_linear_min: 0.05
+      v_linear_max: 0.1
+      v_angular_max: 0.75
+      slowdown_radius: 0.25
+      rotate_to_heading_angular_vel: 1.0
+      rotate_to_heading_max_angular_accel: 3.2
+      transform_tolerance: 0.5
+      use_collision_detection: false
+
+dock_pose_detector:
+  ros__parameters:
+    use_sim_time: false
+    theta: 1.919

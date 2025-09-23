@@ -1,0 +1,76 @@
+
+cloud_filter_up_rgbd_node:
+  ros__parameters:
+    use_sim_time: false
+    is_yaml_param: true
+    sub_map_topic: "global_map_cloud"
+    pub_frame: "base_footprint"    # base_footprint or front_livox
+    cloud_frame: "depth_camera_link_2"
+    sub_cloud_topic: "aurora_2/points2"   #/cloud_points_undistort_front
+    pub_cloud_topic: "aurora_2/points2_filted"
+    odom_topic: "/odom"
+    is_remove_ground: true
+    ground_thresh: 0.02  # 去除地面厚度
+    is_filter_blind_area: false
+    
+    blind_area_max_point: [0.2, 0.05, 0.25]
+    blind_area_min_point: [0.1, -0.05, 0.15]
+    is_filter_body_cloud: false
+    roi_max_point: [0.2, 0.05, 0.3]
+    roi_min_point: [-0.2, -0.05, 0.1]
+    voxel_grid_size: 0.05
+    diff_distance_threshold: 0.05
+    is_filter_ramp: false
+    ramp_voxel_grid_size: 0.05
+    rectangles: ["rectangle1","rectangle2"]
+    rectangle1:
+      x_min: 47.2
+      z_min: -2.0
+      x_max: 53.0
+      y_max: 14.0
+      z_max: 1.5
+    rectangle2:
+      x_min: 13.1
+      y_min: 38.3
+      z_min: 0.0
+      x_max: 17.8
+      y_max: 63.7
+      z_max: 3.0
+
+cloud_filter_down_rgbd_node:
+  ros__parameters:
+    use_sim_time: false
+    is_yaml_param: true
+    sub_map_topic: "global_map_cloud"
+    pub_frame: "base_footprint"    # base_footprint or front_livox
+    cloud_frame: "depth_camera_link"
+    sub_cloud_topic: "aurora_1/points2"   #/cloud_points_undistort_front
+    pub_cloud_topic: "aurora_1/points2_filted"
+    odom_topic: "/odom"
+    is_remove_ground: false
+    ground_thresh: 0.02  # 去除地面厚度
+    is_filter_blind_area: false
+    
+    blind_area_max_point: [0.2, 0.05, 0.25]
+    blind_area_min_point: [0.1, -0.05, 0.15]
+    is_filter_body_cloud: false
+    roi_max_point: [0.2, 0.05, 0.3]
+    roi_min_point: [-0.2, -0.05, 0.1]
+    voxel_grid_size: 0.05
+    diff_distance_threshold: 0.05
+    is_filter_ramp: false
+    ramp_voxel_grid_size: 0.05
+    rectangles: ["rectangle1","rectangle2"]
+    rectangle1:
+      x_min: 47.2
+      z_min: -2.0
+      x_max: 53.0
+      y_max: 14.0
+      z_max: 1.5
+    rectangle2:
+      x_min: 13.1
+      y_min: 38.3
+      z_min: 0.0
+      x_max: 17.8
+      y_max: 63.7
+      z_max: 3.0

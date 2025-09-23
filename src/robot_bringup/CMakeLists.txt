@@ -1,0 +1,114 @@
+################################################################################
+# Set minimum required version of cmake, project name and compile options
+################################################################################
+cmake_minimum_required(VERSION 3.5)
+project(robot_bringup)
+
+if(NOT CMAKE_CXX_STANDARD)
+  set(CMAKE_CXX_STANDARD 14)
+endif()
+
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+################################################################################
+# Find ament packages and libraries for ament and system dependencies
+################################################################################
+find_package(ament_cmake REQUIRED)
+find_package(aid_robot_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav2_msgs REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(cartographer_ros_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(serial_driver REQUIRED)
+find_package(can_msgs REQUIRED)
+find_package(nav2_map_server)
+find_package(std_srvs REQUIRED)
+find_package(nav2_util REQUIRED)
+find_package(pcl_ros REQUIRED)
+find_package(pcl_conversions REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(opennav_docking_msgs REQUIRED)
+
+include_directories(
+  include
+)
+
+set(DEPENDENCIES
+  "rclcpp"
+  "geometry_msgs"
+  "nav2_msgs"
+  "aid_robot_msgs"
+  "cartographer_ros_msgs"
+  "std_msgs"
+  "serial_driver"
+  "can_msgs"
+  "sensor_msgs"
+  "nav2_util"
+  "std_srvs"
+  "nav2_map_server"
+  "pcl_ros"
+  "pcl_conversions"
+  "visualization_msgs"
+  "opennav_docking_msgs"
+)
+
+add_library(robot_bringup_lib SHARED
+src/map_utils.cpp
+)
+ament_target_dependencies(robot_bringup_lib ${DEPENDENCIES})
+
+add_executable(robot_status_manager_node src/robot_status_manager.cpp)
+ament_target_dependencies(robot_status_manager_node ${DEPENDENCIES})
+
+add_executable(forbidden_map_create_node src/forbidden_map_create.cpp)
+ament_target_dependencies(forbidden_map_create_node ${DEPENDENCIES})
+target_link_libraries(forbidden_map_create_node robot_bringup_lib)
+
+add_executable(ptz_motor_control src/ptz_motor_control.cpp)
+ament_target_dependencies(ptz_motor_control ${DEPENDENCIES})
+
+add_executable(can_sensor_node src/can_sensor_node.cpp)
+
+ament_target_dependencies(can_sensor_node ${DEPENDENCIES})
+
+add_executable(dock_pose_detector src/dock_pose_detector.cpp)
+
+ament_target_dependencies(dock_pose_detector ${DEPENDENCIES})
+
+add_executable(editor_map_node src/editor_map.cpp)
+ament_target_dependencies(editor_map_node ${DEPENDENCIES})
+target_link_libraries(editor_map_node robot_bringup_lib)
+
+add_executable(auto_docking src/auto_docking.cpp)
+ament_target_dependencies(
+  auto_docking
+  ${DEPENDENCIES}
+)
+target_link_libraries(auto_docking robot_bringup_lib)
+
+add_executable(robot_pose_pub_node src/robot_pose_pub.cpp)
+ament_target_dependencies(robot_pose_pub_node ${DEPENDENCIES})
+################################################################################
+# Install
+################################################################################
+
+install(TARGETS
+  robot_bringup_lib
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+install(TARGETS robot_status_manager_node forbidden_map_create_node 
+ptz_motor_control can_sensor_node editor_map_node dock_pose_detector auto_docking robot_pose_pub_node
+DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY launch param script urdf
+  DESTINATION share/${PROJECT_NAME}
+)
+
+################################################################################
+# Macro for ament package
+################################################################################
+ament_package()

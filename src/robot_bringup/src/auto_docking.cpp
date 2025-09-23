@@ -1,0 +1,460 @@
+#include "robot_bringup/map_utils.hpp"
+#include "aid_robot_msgs/srv/get_dock_pose.hpp"
+#include "aid_robot_msgs/srv/set_dock_pose.hpp"
+#include "aid_robot_msgs/srv/set_string.hpp"
+#include "opennav_docking_msgs/action/dock_robot.hpp"
+#include "opennav_docking_msgs/action/undock_robot.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "rclcpp_action/rclcpp_action.hpp"
+#include "std_msgs/msg/string.hpp"
+#include "tf2_ros/buffer.h"
+#include "tf2_ros/transform_listener.h"
+#include "tf2/utils.h"
+
+namespace robot_bringup {
+
+class DockServiceServer : public rclcpp::Node {
+ public:
+  using Dock = opennav_docking_msgs::action::DockRobot;
+  using UndockRobot = opennav_docking_msgs::action::UndockRobot;
+  using GoalHandleDock = rclcpp_action::ClientGoalHandle<Dock>;
+
+  explicit DockServiceServer(
+      const rclcpp::NodeOptions& options = rclcpp::NodeOptions())
+      : Node("dock_service_server", options) {
+    // Initialize TF buffer and listener
+    tf_buffer_ = std::make_shared<tf2_ros::Buffer>(this->get_clock());
+    tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
+    // Create service servers
+    dock_service_ = create_service<aid_robot_msgs::srv::SetString>(
+        "cmd_dock", std::bind(&DockServiceServer::handleCmdDockService, this,
+                              std::placeholders::_1, std::placeholders::_2));
+          
+    set_dock_pose_service_ = create_service<aid_robot_msgs::srv::SetString>(
+        "detect_set_dock_pose",
+        std::bind(&DockServiceServer::handleSetDockPoseService, this,
+                  std::placeholders::_1, std::placeholders::_2));
+    set_robot_action_client_ =
+        this->create_client<aid_robot_msgs::srv::SetString>("set_action_srv");
+    // Create action and service clients
+    dock_action_client_ =
+        rclcpp_action::create_client<Dock>(this, "dock_robot");
+    // undock_action_client_ =
+    //     rclcpp_action::create_client<Undock>(this, "undock_robot");
+    status_publisher_ =
+        this->create_publisher<std_msgs::msg::String>("dock_state", 10);
+    result_publisher_ =
+        this->create_publisher<std_msgs::msg::String>("dock_result", 10);
+    status_timer_ = this->create_wall_timer(
+        std::chrono::milliseconds(100),
+        std::bind(&DockServiceServer::timer_publish, this));
+
+    // Declare parameters
+    this->declare_parameter<double>("tf_timeout", 1.0);
+    this->declare_parameter<double>("service_timeout", 5.0);
+    this->declare_parameter<double>("action_timeout", 30.0);
+    current_status_ = "undock";
+    last_status_ = "undock";
+
+    dock_result_ = "";
+    last_dock_result_ = "";
+  }
+
+ private:
+  // ROS interfaces
+  rclcpp::Service<aid_robot_msgs::srv::SetString>::SharedPtr dock_service_;
+  rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedPtr
+      set_robot_action_client_;
+  rclcpp::Service<aid_robot_msgs::srv::SetString>::SharedPtr
+      set_dock_pose_service_;
+  rclcpp_action::Client<Dock>::SharedPtr dock_action_client_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_publisher_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr result_publisher_;
+  GoalHandleDock::SharedPtr goal_handle_;
+  rclcpp::TimerBase::SharedPtr status_timer_;
+  std::string current_status_;
+  std::string last_status_;
+
+  std::string dock_result_;
+  std::string last_dock_result_;
+
+  // TF related members
+  std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
+  std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
+
+  uint8_t last_sub_status_cnt_ = 0;
+  void timer_publish() {
+    auto msg = std_msgs::msg::String();
+    msg.data = current_status_;
+    status_publisher_->publish(msg);
+
+    // if (status_publisher_->get_subscription_count() != last_sub_status_cnt_) {
+    //   last_sub_status_cnt_ = status_publisher_->get_subscription_count();
+    //   RCLCPP_INFO(this->get_logger(), "Publisher has %d subscribers",
+    //               last_sub_status_cnt_);
+    //   status_publisher_->publish(msg);
+    // }
+    // if (current_status_ != last_status_) {
+    //   last_status_ = current_status_;
+    //   RCLCPP_INFO(this->get_logger(), "Status updated to %s",
+    //               current_status_.c_str());
+    //   status_publisher_->publish(msg);
+    // }
+
+    if (dock_result_ != last_dock_result_) {
+      last_dock_result_ = dock_result_;
+      auto result_msg = std_msgs::msg::String();
+      result_msg.data = dock_result_;
+      
+      RCLCPP_INFO(this->get_logger(), "Docking result: %s",
+                  dock_result_.c_str());
+      if(dock_result_.size() > 0)
+        result_publisher_->publish(result_msg);
+    }
+  }
+  bool setRobotAction(const std::string action) {
+    auto request = std::make_shared<aid_robot_msgs::srv::SetString::Request>();
+    request->data = action;
+    auto response_callback =
+        [action, this](
+            rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedFuture future) {
+          try {
+            auto nested_response = future.get();
+            if (nested_response->success) {
+              RCLCPP_INFO(this->get_logger(), "Action set to %s",
+                          action.c_str());
+            } else {
+              RCLCPP_ERROR(this->get_logger(), "Failed to set action");
+            }
+          } catch (const std::exception& e) {
+            RCLCPP_ERROR(get_logger(), " : %s", e.what());
+          }
+        };
+
+    auto result_future = set_robot_action_client_->async_send_request(
+        request, response_callback);
+
+    return true;
+  }
+
+  bool getRobotPose(geometry_msgs::msg::PoseStamped& pose_out) {
+    try {
+      const double tf_timeout = this->get_parameter("tf_timeout").as_double();
+      auto transform = tf_buffer_->lookupTransform(
+          "map", "base_link", this->now(),
+          rclcpp::Duration::from_seconds(tf_timeout));
+
+      pose_out.header.frame_id = "map";
+      pose_out.header.stamp = this->now();
+      pose_out.pose.position.x = transform.transform.translation.x;
+      pose_out.pose.position.y = transform.transform.translation.y;
+      pose_out.pose.position.z = transform.transform.translation.z;
+      pose_out.pose.orientation = transform.transform.rotation;
+      return true;
+    } catch (const tf2::TransformException& ex) {
+      RCLCPP_ERROR(this->get_logger(), "TF lookup failed: %s", ex.what());
+      return false;
+    }
+  }
+
+  bool getDockPose(geometry_msgs::msg::PoseStamped& pose) {
+    uint32_t map_id;
+    if (!GetCurrentMapId(map_id)) {
+      RCLCPP_ERROR(this->get_logger(), "Failed to get current map ID");
+      return false;
+    }
+    auto node = std::make_shared<rclcpp::Node>("get_dock_pose_client_node");
+    auto get_dock_pose_client =
+        node->create_client<aid_robot_msgs::srv::GetDockPose>("get_dock_pose");
+
+    auto request = std::make_shared<aid_robot_msgs::srv::GetDockPose::Request>();
+    request->map_id = map_id;
+
+    if (!get_dock_pose_client->wait_for_service(std::chrono::duration<double>(
+            this->get_parameter("service_timeout").as_double()))) {
+      RCLCPP_ERROR(this->get_logger(), "Service not available");
+      return false;
+    }
+
+    auto future = get_dock_pose_client->async_send_request(request);
+    if (rclcpp::spin_until_future_complete(node, future,
+                                           std::chrono::seconds(5)) !=
+        rclcpp::FutureReturnCode::SUCCESS) {
+      RCLCPP_ERROR(this->get_logger(), "Service call failed");
+      return false;
+    }
+    auto result = future.get();
+    if (!result->success) {
+      RCLCPP_ERROR(this->get_logger(), "Service returned failure: %s",
+                   result->message.c_str());
+      return false;
+    }
+
+    pose.pose = result->point;
+    pose.header.frame_id = "map";
+    return true;
+  }
+
+  bool setDockPose(const geometry_msgs::msg::PoseStamped& pose) {
+    uint32_t map_id;
+    if (!GetCurrentMapId(map_id)) {
+      RCLCPP_ERROR(this->get_logger(), "Failed to get current map ID");
+      return false;
+    }
+    RCLCPP_INFO(this->get_logger(), "Setting dock pose for map %d",
+                map_id);
+    auto node = std::make_shared<rclcpp::Node>("set_dock_pose_client_node");
+    auto set_dock_pose_client =
+        node->create_client<aid_robot_msgs::srv::SetDockPose>("set_dock_pose");
+
+    auto request = std::make_shared<aid_robot_msgs::srv::SetDockPose::Request>();
+    request->map_id = map_id;
+
+    geometry_msgs::msg::PoseStamped set_pose = pose;
+    const double backward_projection = 0.5;
+    const double yaw = tf2::getYaw(pose.pose.orientation);
+    set_pose.pose.position.x += cos(yaw) * backward_projection;
+    set_pose.pose.position.y += sin(yaw) * backward_projection;
+
+    request->point = set_pose.pose;
+
+    if (!set_dock_pose_client->wait_for_service(std::chrono::duration<double>(
+            this->get_parameter("service_timeout").as_double()))) {
+      RCLCPP_ERROR(this->get_logger(), "Service not available");
+      return false;
+    }
+
+    auto future = set_dock_pose_client->async_send_request(request);
+    if (rclcpp::spin_until_future_complete(node, future,
+                                           std::chrono::seconds(5)) !=
+        rclcpp::FutureReturnCode::SUCCESS) {
+      RCLCPP_ERROR(this->get_logger(), "Service call failed");
+      return false;
+    }
+    auto result = future.get();
+    if (!result->success) {
+      RCLCPP_ERROR(this->get_logger(), "Service returned failure: %s",
+                   result->message.c_str());
+      return false;
+    }
+
+    return true;
+  }
+
+  void handleSetDockPoseService(
+      const std::shared_ptr<aid_robot_msgs::srv::SetString::Request>,
+      std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    geometry_msgs::msg::PoseStamped current_pose;
+    if (getRobotPose(current_pose) == false) {
+      response->success = false;
+      response->message = "Failed to get current robot pose";
+      return;
+    }
+    if (!dock_action_client_->wait_for_action_server(std::chrono::seconds(5))) {
+      response->success = false;
+      response->message = "Action server not available";
+      return;
+    }
+    current_status_ = "goto_dock_pose";
+
+    auto goal_msg = Dock::Goal();
+    goal_msg.dock_pose = current_pose;
+    goal_msg.navigate_to_staging_pose = false;
+    goal_msg.use_dock_id = false;
+
+    auto send_goal_options = rclcpp_action::Client<Dock>::SendGoalOptions();
+
+    send_goal_options.result_callback =
+        [this](const GoalHandleDock::WrappedResult& result) {
+          std_msgs::msg::String result_topic_msg;
+          if (result.code == rclcpp_action::ResultCode::SUCCEEDED) {
+            geometry_msgs::msg::PoseStamped current_pose;
+            if (!getRobotPose(current_pose)) {
+              this->dock_result_ = "set_dock_pose_failed";
+              this->current_status_ = "undock";
+              return;
+            }
+            if (!setDockPose(current_pose)) {
+              this->dock_result_ = "set_dock_pose_failed";
+              this->current_status_ = "undock";
+              return;
+            }
+            this->dock_result_ = "set_dock_pose_succeeded";
+            this->current_status_ = "charging";
+          } else {
+            this->dock_result_ = "set_dock_pose_failed";
+            this->current_status_ = "undock";
+          }
+        };
+
+    dock_action_client_->async_send_goal(goal_msg, send_goal_options);
+    response->success = true;
+    response->message = "Docking request sent";
+  }
+
+  void handleUndockService(
+      const std::shared_ptr<aid_robot_msgs::srv::SetString::Request>,
+      std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    if (goal_handle_) {
+      auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
+      // if (rclcpp::spin_until_future_complete(
+      //         get_node_base_interface(), future_cancel,
+      //         std::chrono::seconds(1)) != rclcpp::FutureReturnCode::SUCCESS) {
+      //   RCLCPP_WARN(get_logger(), "Failed to cancel docking action");
+      // }
+      goal_handle_.reset();
+    }
+    response->success = Undock();
+
+  }
+
+  void handleCancelDockService(
+      std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    if (!goal_handle_) {
+      response->success = false;
+      response->message = "No active docking goal";
+      return;
+    }
+
+    auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
+    // if (rclcpp::spin_until_future_complete(
+    //         get_node_base_interface(), future_cancel,
+    //         std::chrono::seconds(1)) != rclcpp::FutureReturnCode::SUCCESS) {
+    //   response->success = false;
+    //   response->message = "Failed to cancel docking";
+    //   return;
+    // }
+
+    goal_handle_.reset();
+    response->success = true;
+    response->message = "Docking canceled";
+    current_status_ = "undock";
+  }
+
+  void handleDockService(
+      std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    if (!dock_action_client_->wait_for_action_server(std::chrono::seconds(5))) {
+      response->success = false;
+      response->message = "Dock action server not available";
+      return;
+    }
+
+    auto goal_msg = std::make_shared<Dock::Goal>();
+    if (!getDockPose(goal_msg->dock_pose)) {
+      response->success = false;
+      response->message = "Failed to get dock pose";
+      return;
+    }
+    goal_msg->navigate_to_staging_pose = true;
+    goal_msg->use_dock_id = false;
+
+    auto send_goal_options = rclcpp_action::Client<Dock>::SendGoalOptions();
+    current_status_ = "goto_dock_pose";
+    send_goal_options.goal_response_callback =
+        [this](const GoalHandleDock::SharedPtr& goal_handle) {
+          if (!goal_handle) {
+            RCLCPP_ERROR(get_logger(), "Goal was rejected by server");
+            this->dock_result_ = "dock_failed";
+          } else {
+            RCLCPP_INFO(get_logger(), "Goal accepted by server");
+            goal_handle_ = goal_handle;
+          }
+        };
+
+    send_goal_options.result_callback =
+        [this](const GoalHandleDock::WrappedResult& result) {
+          if (result.code != rclcpp_action::ResultCode::SUCCEEDED) {
+            this->dock_result_ = "dock_failed";
+            this->current_status_ = "undock";
+            goal_handle_.reset();
+            return;
+          }
+          if (result.result == nullptr) {
+            this->dock_result_ = "dock_failed";
+            this->current_status_ = "undock";
+            goal_handle_.reset();
+            return;
+          }
+
+          if (result.result->success == false) {
+            this->current_status_ = "undock";
+            if (result.result->error_code ==
+                Dock::Result::FAILED_TO_DETECT_DOCK) {
+              this->dock_result_ = "detect_dock_failed";
+            } else {
+              this->dock_result_ = "dock_failed";
+            }
+            return;
+          }
+          this->dock_result_ = "dock_succeeded";
+          this->current_status_ = "charging";
+          goal_handle_.reset();
+        };
+
+    auto future_goal_handle =
+        dock_action_client_->async_send_goal(*goal_msg, send_goal_options);
+    response->success = true;
+    response->message = "Docking initiated";
+  }
+
+  bool Undock() {
+    auto node2 = std::make_shared<rclcpp::Node>("client_node");
+    auto client = rclcpp_action::create_client<UndockRobot>(node2, "undock_robot");
+    if (!client->wait_for_action_server(std::chrono::seconds(5))) {
+      RCLCPP_ERROR(node2->get_logger(), "Action server not available after waiting");
+      return false;
+    }
+    auto goal_msg = UndockRobot::Goal();
+    goal_msg.dock_type = "";
+    auto future_goal_handle = client->async_send_goal(goal_msg);
+    if (rclcpp::spin_until_future_complete(
+        node2, future_goal_handle, std::chrono::seconds(5)) == rclcpp::FutureReturnCode::SUCCESS)
+    {
+      auto future_result = client->async_get_result(future_goal_handle.get());
+      if (rclcpp::spin_until_future_complete(
+          node2, future_result, std::chrono::seconds(10)) == rclcpp::FutureReturnCode::SUCCESS)
+      {
+        auto result = future_result.get();
+        return true;
+        
+      } else {
+        return false;
+      }
+    } else {
+      return false;
+    }
+  }
+
+  void handleCmdDockService(
+      const std::shared_ptr<aid_robot_msgs::srv::SetString::Request> request,
+      std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    dock_result_ = "";
+    if (request->data == "set_dock_pose") {
+      handleSetDockPoseService(nullptr, response);
+      return;
+    } else if (request->data == "dock") {
+      handleDockService(response);
+      return;
+    } else if (request->data == "undock") {
+      handleUndockService(nullptr, response);
+      return;
+    } else if (request->data == "cancel_dock") {
+      handleCancelDockService(response);
+      return;
+    } else {
+      response->success = false;
+      response->message = "Invalid command";
+      return;
+    }
+  }
+};
+
+}  // namespace robot_bringup
+
+int main(int argc, char** argv) {
+  rclcpp::init(argc, argv);
+  auto node = std::make_shared<robot_bringup::DockServiceServer>();
+  rclcpp::spin(node);
+  rclcpp::shutdown();
+  return 0;
+}

@@ -1,0 +1,22 @@
+version: '3.3'
+
+services:
+      
+  robot_bringup:
+    image: aidlux/ros_arm64:${DOCKER_IMAGE_VERSION}
+    container_name: robot_bringup
+    network_mode: host
+    restart: always
+    devices:
+      - /dev/ttyHS2:/dev/ttyHS2
+    volumes:
+      - ./log:/root/.ros/log
+      - ./cyclonedds:/root/cyclonedds
+    environment:
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID}
+      - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      - CYCLONEDDS_URI=/root/cyclonedds/cyclonedds.xml
+      - LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/usr/local/lib
+    command: 
+       ros2 launch robot_bringup robot_bringup.launch.xml
+
