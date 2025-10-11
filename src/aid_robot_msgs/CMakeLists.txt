@@ -13,6 +13,9 @@ set(msg_files
   "msg/StartToEndPoint.msg"
   "msg/FilterCloud.msg"
   "msg/Rectangle.msg"
+  "msg/AidPose.msg"
+  "msg/AidPoses.msg"
+  "msg/AidTaskStatus.msg"
 )
 
 set(srv_files
@@ -40,6 +43,9 @@ set(srv_files
   "srv/GetDockPose.srv"
   "srv/FindBestVelocity.srv"
   "srv/SetString.srv"
+  "srv/PointGet.srv"
+  "srv/PathNav.srv"
+  "srv/PoseNav.srv"
 )
 
 rosidl_generate_interfaces(${PROJECT_NAME}

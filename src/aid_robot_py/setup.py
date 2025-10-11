@@ -30,6 +30,7 @@ setup(
             'robot_pose_pub_node = aid_robot_py.robot_pose_pub:main',
             'robot_status_manager_node = aid_robot_py.robot_status_manager:main',
             'follow_waypionts_transform = aid_robot_py.follow_waypionts_transform:main',
+            'waypoint_manage_node = aid_robot_py.waypoint_manage:main'
         ],
     },
 )

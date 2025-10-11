@@ -19,6 +19,16 @@ CREATE TABLE waypoint
     edit_timestamp   int,
     creator_id       int
 );
+CREATE TABLE waypoint_node
+(
+    id               integer primary key autoincrement,
+    map_id           integer,
+    point_list       text,
+    frame_id         text,
+    create_timestamp int,
+    edit_timestamp   int,
+    creator_id       int
+);
 CREATE TABLE forbidden
 (
     id               integer primary key autoincrement,

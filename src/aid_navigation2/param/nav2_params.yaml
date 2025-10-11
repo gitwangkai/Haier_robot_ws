@@ -626,7 +626,7 @@ waypoint_follower:
     stop_on_failure: false
     waypoint_task_executor_plugin: "wait_at_waypoint"
     wait_at_waypoint:
-      plugin: "aid_waypoint_followe::WaitAtWaypoint"
+      plugin: "aid_waypoint_follower::WaitAtWaypoint"
       enabled: True
       waypoint_pause_duration: 200
 

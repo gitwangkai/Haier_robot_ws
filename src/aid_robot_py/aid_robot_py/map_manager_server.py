@@ -22,8 +22,10 @@ from aid_robot_msgs.srv import SetCurrentMap, GetCurrentMap
 from aid_robot_msgs.srv import GetCurrentForbidden
 from aid_robot_msgs.msg import StartToEndPoint as ForbiddenLine
 from aid_robot_msgs.srv import GetDockPose, SetDockPose
+from aid_robot_msgs.msg import AidPoses,AidPose
+from aid_robot_msgs.srv import PointGet
 
-from geometry_msgs.msg import Pose, Point, Quaternion
+from geometry_msgs.msg import Pose, Point, Quaternion, PoseStamped
 from nav_msgs.msg import OccupancyGrid, Path, MapMetaData
 from rclpy.node import Node
 
@@ -55,6 +57,13 @@ class MapManagerNode(Node):
         self.create_service(OperationDelete, "delete_waypoint", self.delete_data_callback)
         self.create_service(OperationUpdate, "update_waypoint", self.update_data_callback)
         self.create_service(MapLinkedDataList, "get_map_waypoint_list", self.get_data_list_callback)
+
+        # 单点
+        self.create_service(PointGet, "get_point", self.get_point_callback)
+        self.create_service(OperationAdd, "add_point", self.add_data_callback)
+        self.create_service(OperationDelete, "delete_point", self.delete_data_callback)
+        self.create_service(OperationUpdate, "update_point", self.update_point_callback)
+        self.create_service(MapLinkedDataList, "get_map_point_list", self.get_data_list_callback)
 
         # 禁行线操作
         self.create_service(ForbiddenGet, "get_forbidden", self.get_forbidden_callback)
@@ -321,6 +330,10 @@ class MapManagerNode(Node):
                     # 删除地图对应的定位点记录
                     sql_delete_waypoint = "delete from waypoint where map_id=?"
                     self.conn.execSQL(sql_delete_waypoint, data_id)
+
+                    sql_delete_point = "delete from waypoint_node where map_id=?"
+                    self.conn.execSQL(sql_delete_point, data_id)
+                    
                     #print("delete_data 1") # debug print
                     # 删除地图对应的禁行线记录
                     sql_delete_forbidden = "delete from forbidden where map_id=?"
@@ -383,7 +396,6 @@ class MapManagerNode(Node):
             response.success = False
             response.message = "error"
         return response
-
     def get_data_list_callback(self, request, response):
         #print("get_data_list in") # debug print
         map_id = (request.map_id, 0)
@@ -392,7 +404,7 @@ class MapManagerNode(Node):
             result = self.conn.execSQL(sql_get_data_list, map_id)
             response.success = len(result) > 0
             if response.success:
-                #print("get_data_list ok") # debug print
+                # print("get_data_list ok") # debug print
                 response.message = json.dumps(result)
             else:
                 #print("get_data_list no data") # debug print
@@ -477,6 +489,76 @@ class MapManagerNode(Node):
             response.success = False
             response.message = []
 
+        return response
+
+    def get_point_callback(self, request, response):
+        #print("get_point in") # debug print
+        data_id = (request.id,)
+        sql_get_data = f"select id, frame_id, point_list from {request.data_type} where id=?"
+        try:
+            result = self.conn.execSQL(sql_get_data, data_id)
+            response.success = len(result) > 0
+            if response.success:
+                # print("get_point ok") # debug print
+                _ = result[0]
+                msg = AidPose()
+                msg.header.frame_id = _["frame_id"]
+                msg.header.stamp = self.get_clock().now().to_msg()
+                point_list = json.loads(_["point_list"])
+                position = point_list["position"]
+                msg.pose.position.x = float(position["x"])
+                msg.pose.position.y = float(position["y"])
+                msg.pose.position.z = float(position["z"])
+                orientation = point_list["orientation"]
+                msg.pose.orientation.x = float(orientation["x"])
+                msg.pose.orientation.y = float(orientation["y"])
+                msg.pose.orientation.z = float(orientation["z"])
+                msg.pose.orientation.w = float(orientation["w"])
+                msg.name = str(point_list["name"])
+                response.message = msg
+            else:
+                #print("get_point no point") # debug print
+                response.message = AidPose()  # "waypoint not found"
+        except Exception as e:
+            #print("get_point error") # debug print
+            # todo: 记录详细错误信息到日志
+            print(e)
+
+            response.success = False
+            response.message = AidPose()
+
+        return response
+    
+    def update_point_callback(self, request, response):
+        #print("update_data in") # debug print
+        try:
+            sql_get_data = f"select 1 from {request.data_type} where id=?"
+            result = self.conn.execSQL(sql_get_data, (request.id,))
+            response.success = len(result) > 0
+            if response.success:
+                data = json.loads(request.data)
+                sql_keys = ["edit_timestamp=?,point_list=?"]
+                sql_values = [int(time.time())]
+                sql_values.append(request.data)
+                sql_values.append(request.id)  # id 这个一定要放在更新值列表之后因为是最后作为 where 子句的条件存在
+                print(f"sql_values {sql_values}")
+                update_data_str = ",".join(sql_keys)  # 将字段更新列表拼接成字符串
+                sql_update_data = f"update {request.data_type} set {update_data_str} where id=?"
+                print(f"sql_update_data {sql_update_data}")
+
+                self.conn.execSQL(sql_update_data, sql_values)
+                response.message = "ok"
+                #print("update_data ok") # debug print
+            else:
+                #print("update_data no data") # debug print
+                response.message = "data not found"
+        except Exception as e:
+            #print("update_data error") # debug print
+            # todo: 记录详细错误信息到日志
+            print(e)
+
+            response.success = False
+            response.message = "error"
         return response
 
     def run(self):

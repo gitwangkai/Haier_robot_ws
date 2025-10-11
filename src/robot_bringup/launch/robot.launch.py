@@ -48,10 +48,10 @@ def generate_launch_description():
             PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"]),
             launch_arguments={}.items(),
         ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/rosbridge_websocket_launch.py"]),
-            launch_arguments={}.items(),
-        ),
+        # IncludeLaunchDescription(
+        #     PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/rosbridge_websocket_launch.py"]),
+        #     launch_arguments={}.items(),
+        # ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 [ThisLaunchFileDir(), '/robot_docking_with_apriltag_real.launch.py']),
@@ -92,6 +92,12 @@ def generate_launch_description():
             prefix=["taskset -c 3-7"],
             package='aid_robot_py',
             executable='map_manager_node',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}]),
+        Node(
+            prefix=["taskset -c 3-7"],
+            package='aid_robot_py',
+            executable='waypoint_manage_node',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
         Node(
