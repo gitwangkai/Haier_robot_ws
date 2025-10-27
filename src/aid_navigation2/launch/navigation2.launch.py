@@ -50,9 +50,9 @@ def generate_launch_description():
                        'bt_navigator',
                     #    'waypoint_follower',
                        'velocity_smoother',
-                       'cloud_filter_up_rgbd_node',
-                    #    "cloud_filter_down_rgbd_node",
-                       'costmap_filter_info_server']
+                       'cloud_filter_up_rgbd_node'
+                    #    "cloud_filter_down_rgbd_node"
+                       ]
 
     # Map fully qualified names to relative ones so the node's namespace can be prepended.
     # In case of the transforms (tf), currently, there doesn't seem to be a better alternative

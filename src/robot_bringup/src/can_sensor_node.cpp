@@ -1,4 +1,7 @@
 
+#include <algorithm>
+#include <cmath>
+
 #include "can_msgs/msg/frame.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"  // 电池状态
@@ -128,18 +131,33 @@ class CANSensorNode : public rclcpp::Node {
     auto data = msg->data;
 
     // 解析电池数据 (ID: 0x100)
-    if (std_id == 0x100 && data.size() >= 6) {
+    if (std_id == 0x100 && data.size() >= 8) {
       auto battery_msg = sensor_msgs::msg::BatteryState();
       battery_msg.voltage =
           static_cast<float>((data[0] << 8) | data[1]) / 1000.0f;  // mV转V
+      constexpr float kMaxVoltage = 24.0f;
+      constexpr float kMinVoltage = 19.5f;
+      const float voltage_range = kMaxVoltage - kMinVoltage;
+      float percentage = 0.0f;
+      percentage = (battery_msg.voltage - kMinVoltage) / voltage_range;  // 电压映射到0~1
+      percentage = std::min(std::max(percentage, 0.0f), 1.0f);           // 限制百分比区间
+
+      battery_msg.percentage = percentage;
       battery_msg.current =
           static_cast<float>((data[2] << 8) | data[3]) / 1000.0f;  // mA转A
-      
+
       // battery_msg.charge = static_cast<float>((data[4] << 8) | data[5]) / 1000.0f;
-      
+
       battery_msg.charge = static_cast<float>((data[6] << 8) | data[7]) / 1000.0f;
       if(battery_msg.charge > 10.0){
         battery_msg.charge = 0;
+      }
+
+      battery_msg.power_supply_status =
+          sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_NOT_CHARGING;
+      if (std::fabs(battery_msg.charge) > 1e-1f) {
+        battery_msg.power_supply_status =
+            sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_CHARGING;
       }
 
       battery_state_pub_->publish(battery_msg);

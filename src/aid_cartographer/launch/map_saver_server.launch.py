@@ -22,7 +22,7 @@ import launch_ros.actions
 def generate_launch_description():
     # Parameters
     lifecycle_nodes = ['map_saver']
-    use_sim_time = LaunchConfiguration('use_sim_time', default='true')
+    use_sim_time = LaunchConfiguration('use_sim_time', default='False')
     autostart = True
     save_map_timeout = 2000.0
     free_thresh_default = 0.196

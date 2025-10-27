@@ -25,7 +25,7 @@ bluesea_node:
     error_scale: 0.9
 #CONNECT#
     type: "uart"
-    port: "/dev/ttyUSB0"
+    port: "/dev/lidar"
     baud_rate: -1
   #GET#
     uuid:  -1
