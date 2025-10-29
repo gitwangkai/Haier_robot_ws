@@ -33,15 +33,16 @@ from .db import SQLite
 
 
 class MapManagerNode(Node):
-    def __init__(self, db_file_path="/root/maps/db.sqlite"):
+    def __init__(self):
         super().__init__("map_manager_server")
+        db_file_path = os.path.expanduser("~")+"/maps/db.sqlite"
         print(f"db file is {db_file_path}")
+        if os.path.exists(f"{os.path.expanduser("~")}.maps") is False:
+            os.makedirs(f"{os.path.expanduser("~")}/maps/", exist_ok=True)
+
         sql_file_dir = os.path.join(get_package_prefix('aid_robot_py'))
         db_file_path = sql_file_dir + "/db/db.sqlite"
         self.conn = SQLite(db_file_path)
-        # self.declare_parameter("map_manager_server")
-        # self.map_path = self.get_parameter("map_path").get_parameter_value().string_array_value
-
         # 地图操作
         self.create_service(MapOperationAdd, "add_map", self.add_map_callback)
         self.create_service(OperationDelete, "delete_map", self.delete_data_callback)

@@ -231,7 +231,19 @@ class StatusManagerNode : public rclcpp::Node {
         rclcpp::FutureReturnCode::SUCCESS) {
       RCLCPP_INFO_STREAM(rclcpp::get_logger("get_current_map_client"),
                          "message:success");
-      filename = result.get()->map_file;
+      auto service_response = result.get();
+      if(service_response->success==false){
+        RCLCPP_ERROR(rclcpp::get_logger("get_current_map_client"),
+                   "get current map failed");
+        return false;
+      }
+
+      if(service_response->map_file.empty()){
+        RCLCPP_ERROR(rclcpp::get_logger("get_current_map_client"),
+                   "map file name is empty");
+        return false;
+      }
+      filename = service_response->map_file;
     } else {
       RCLCPP_ERROR(rclcpp::get_logger("get_current_map_client"),
                    "Failed to call service get_current_map_idp");
@@ -439,13 +451,17 @@ class StatusManagerNode : public rclcpp::Node {
         StopLaunch(localization_launch_file);
       }
 
-      if (GetCurrentMap(map_filename_)) {
-        run_status = StartLaunch(localization_launch_file,
-                                 "load_state_filename:=" + map_filename_);
-        if (run_status == true) {
-          slam_status_ = set_status_;
-        }
+      if (GetCurrentMap(map_filename_)==false) {
+        RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
+                           "Get current map failed, use default map");
+        map_filename_ = "/home/aidlux/Haier_robot_ws/src/robot_bringup/maps/default";
       }
+      run_status = StartLaunch(localization_launch_file,
+                                "load_state_filename:=" + map_filename_);
+      if (run_status == true) {
+        slam_status_ = set_status_;
+      }
+      
     } else if (set_status_ == "patrol") {
       
       if (slam_status_ == "localization") {
@@ -550,12 +566,20 @@ class StatusManagerNode : public rclcpp::Node {
     RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
                        "COLCON_PREFIX_PATH = " << workspace_path_);
     slam_status_ = "idle";
+    
 
-    if(ModeSet("localization")==false)
-    {
-     RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
-                       "Localization mode set failed");
+    if (GetCurrentMap(map_filename_) == false) {
+      RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
+                         "Get current map failed, use default map");
+      map_filename_ = "/home/aidlux/Haier_robot_ws/src/robot_bringup/maps/default";
     }
+
+    auto run_status = StartLaunch(localization_launch_file,
+                              "load_state_filename:=" + map_filename_);
+    if (run_status == true) {
+      slam_status_ = "localization";
+    }
+    
     if(StartLaunch(navigation_launch_file, "map:=" + map_filename_+".yaml")==false){
            RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
                        "navigation launch failed");

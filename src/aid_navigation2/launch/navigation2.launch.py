@@ -48,11 +48,11 @@ def generate_launch_description():
                        'planner_server',
                        'behavior_server',
                        'bt_navigator',
-                    #    'waypoint_follower',
                        'velocity_smoother',
-                       'cloud_filter_up_rgbd_node'
-                    #    "cloud_filter_down_rgbd_node"
-                       ]
+                       'cloud_filter_up_rgbd_node',
+                    #    "cloud_filter_down_rgbd_node",
+                       'costmap_filter_info_server',
+                       'waypoint_follower']
 
     # Map fully qualified names to relative ones so the node's namespace can be prepended.
     # In case of the transforms (tf), currently, there doesn't seem to be a better alternative
@@ -113,14 +113,14 @@ def generate_launch_description():
     declare_log_level_cmd = DeclareLaunchArgument(
         'log_level', default_value='info',
         description='log level')
-    start_costmap_filter_info_server_cmd = Node(
-            package='nav2_map_server',
-            executable='costmap_filter_info_server',
-            name='costmap_filter_info_server',
-            namespace=namespace,
-            output='screen',
-            emulate_tty=True,  # https://github.com/ros2/launch/issues/188
-            parameters=[configured_params])
+    # start_costmap_filter_info_server_cmd = Node(
+    #         package='nav2_map_server',
+    #         executable='costmap_filter_info_server',
+    #         name='costmap_filter_info_server',
+    #         namespace=namespace,
+    #         output='screen',
+    #         emulate_tty=True,  # https://github.com/ros2/launch/issues/188
+    #         parameters=[configured_params])
     
     load_nodes = GroupAction(
         condition=IfCondition(PythonExpression(['not ', use_composition])),
@@ -212,17 +212,17 @@ def generate_launch_description():
             #     parameters=[configured_params],
             #     arguments=['--ros-args', '--log-level', log_level],
             #     remappings=remappings),
-            # Node(
-            #     prefix=["taskset -c 3-7"],
-            #     package='aid_waypoint_follower',
-            #     executable='waypoint_follower',
-            #     name='waypoint_follower',
-            #     output='screen',
-            #     respawn=use_respawn,
-            #     respawn_delay=2.0,
-            #     parameters=[configured_params],
-            #     arguments=['--ros-args', '--log-level', log_level],
-            #     remappings=remappings),
+            Node(
+                prefix=["taskset -c 3-7"],
+                package='aid_waypoint_follower',
+                executable='waypoint_follower',
+                name='waypoint_follower',
+                output='screen',
+                respawn=use_respawn,
+                respawn_delay=2.0,
+                parameters=[configured_params],
+                arguments=['--ros-args', '--log-level', log_level],
+                remappings=remappings),
             Node(
                 prefix=["taskset -c 3-7"],
                 package='nav2_velocity_smoother',
@@ -318,12 +318,12 @@ def generate_launch_description():
             #     name='waypoint_follower',
             #     parameters=[configured_params],
             #     remappings=remappings),
-            # ComposableNode(
-            #     package='aid_waypoint_follower',
-            #     plugin='aid_waypoint_follower::WaypointFollower',
-            #     name='waypoint_follower',
-            #     parameters=[configured_params],
-            #     remappings=remappings),
+            ComposableNode(
+                package='aid_waypoint_follower',
+                plugin='aid_waypoint_follower::WaypointFollower',
+                name='waypoint_follower',
+                parameters=[configured_params],
+                remappings=remappings),
             ComposableNode(
                 package='nav2_velocity_smoother',
                 plugin='nav2_velocity_smoother::VelocitySmoother',
@@ -356,7 +356,7 @@ def generate_launch_description():
     ld.add_action(declare_container_name_cmd)
     ld.add_action(declare_use_respawn_cmd)
     ld.add_action(declare_log_level_cmd)
-    ld.add_action(start_costmap_filter_info_server_cmd)
+    # ld.add_action(start_costmap_filter_info_server_cmd)
     # Add the actions to launch all of the navigation nodes
     ld.add_action(load_nodes)
     ld.add_action(load_composable_nodes)
