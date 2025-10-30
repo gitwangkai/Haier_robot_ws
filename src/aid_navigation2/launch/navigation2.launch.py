@@ -51,8 +51,7 @@ def generate_launch_description():
                        'velocity_smoother',
                        'cloud_filter_up_rgbd_node',
                     #    "cloud_filter_down_rgbd_node",
-                       'costmap_filter_info_server',
-                       'waypoint_follower']
+                       'costmap_filter_info_server']
 
     # Map fully qualified names to relative ones so the node's namespace can be prepended.
     # In case of the transforms (tf), currently, there doesn't seem to be a better alternative
@@ -212,17 +211,17 @@ def generate_launch_description():
             #     parameters=[configured_params],
             #     arguments=['--ros-args', '--log-level', log_level],
             #     remappings=remappings),
-            Node(
-                prefix=["taskset -c 3-7"],
-                package='aid_waypoint_follower',
-                executable='waypoint_follower',
-                name='waypoint_follower',
-                output='screen',
-                respawn=use_respawn,
-                respawn_delay=2.0,
-                parameters=[configured_params],
-                arguments=['--ros-args', '--log-level', log_level],
-                remappings=remappings),
+            # Node(
+            #     prefix=["taskset -c 3-7"],
+            #     package='aid_waypoint_follower',
+            #     executable='waypoint_follower',
+            #     name='waypoint_follower',
+            #     output='screen',
+            #     respawn=use_respawn,
+            #     respawn_delay=2.0,
+            #     parameters=[configured_params],
+            #     arguments=['--ros-args', '--log-level', log_level],
+            #     remappings=remappings),
             Node(
                 prefix=["taskset -c 3-7"],
                 package='nav2_velocity_smoother',
@@ -318,12 +317,12 @@ def generate_launch_description():
             #     name='waypoint_follower',
             #     parameters=[configured_params],
             #     remappings=remappings),
-            ComposableNode(
-                package='aid_waypoint_follower',
-                plugin='aid_waypoint_follower::WaypointFollower',
-                name='waypoint_follower',
-                parameters=[configured_params],
-                remappings=remappings),
+            # ComposableNode(
+            #     package='aid_waypoint_follower',
+            #     plugin='aid_waypoint_follower::WaypointFollower',
+            #     name='waypoint_follower',
+            #     parameters=[configured_params],
+            #     remappings=remappings),
             ComposableNode(
                 package='nav2_velocity_smoother',
                 plugin='nav2_velocity_smoother::VelocitySmoother',

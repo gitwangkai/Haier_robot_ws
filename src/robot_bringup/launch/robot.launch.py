@@ -132,7 +132,12 @@ def generate_launch_description():
             executable='dyp_ultrasonics_node',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
-
+        Node(
+            prefix=["taskset -c 3-7"],
+            package='aid_robot_py',
+            executable='waypoint_manage_node',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}]),
         # Node(
         #     package='aid_robot_py',
         #     executable='ai_manager_node',
