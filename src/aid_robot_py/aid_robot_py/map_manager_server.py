@@ -39,7 +39,7 @@ class MapManagerNode(Node):
         sql_file_dir = os.path.expanduser("~")+"/maps"
         
         if os.path.exists(sql_file_dir) is False:
-            os.makedirs(f"{os.path.expanduser("~")}/maps/", exist_ok=True)
+            os.makedirs(sql_file_dir, exist_ok=True)
             print(f"create dir {sql_file_dir}")
 
         self.conn = SQLite(db_file_path)
