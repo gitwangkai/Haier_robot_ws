@@ -10,4 +10,6 @@
     max_accel_ang: 1.0
     remote_cmd_timeout: 2.0
     control_period: 0.05
+    remote_linear_x_limit: 0.3
+    remote_angular_z_limit: 0.5
 
