@@ -704,10 +704,9 @@ bool UsbCam::set_v4l_parameter(const std::string & param, const std::string & va
   int retcode = 0;
   // build the command
   std::stringstream ss;
-  ss << "v4l2-ctl -d " << m_device_name << " --set-ctrl=" << param << "=" << value << " 2>&1";
+  ss << "v4l2-ctl --device=" << m_device_name << " -c " << param << "=" << value << " 2>&1";
   std::string cmd = ss.str();
 
-  
   // capture the output
   std::string output;
   const int kBufferSize = 256;

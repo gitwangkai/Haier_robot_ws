@@ -1,0 +1,16 @@
+ultrasonic_can_node:
+  ros__parameters:
+    can_id: 1313              # 0x521 默认 CAN ID
+    request_rate: 10          # 10Hz
+    frame_id: "ultrasonic_link"
+    can_socket_interface: "can1"
+    range_topic: "ultrasonic/range"
+    min_range: 0.02           # 20mm
+    max_range: 5.0            # 5m
+    field_of_view: 0.5        # radians
+ros2can0_bridge:
+  ros__parameters:
+    can_socket_interface: "can1"
+    frame_id: "ultrasonic_link"
+    can_bitrate: 250000
+    init_can: false

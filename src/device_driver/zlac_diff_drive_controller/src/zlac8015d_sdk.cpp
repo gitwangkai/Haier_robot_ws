@@ -242,7 +242,7 @@ bool ZLAC8015D::send_sdo(uint16_t index, uint8_t sub_index, uint8_t cmd,
   auto frame = std::make_unique<can_msgs::msg::Frame>();
   frame->id = 0x600 + node_id_;  // 手册3.3.1节 COB-ID格式
   frame->dlc = 8;
-  // frame->is_extended = true;
+  frame->is_extended = true;
 
   frame->data[0] = cmd;
   frame->data[1] = index & 0xFF;

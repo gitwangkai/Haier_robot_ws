@@ -26,7 +26,8 @@ class DiffDriveController : public rclcpp::Node {
     this->declare_parameter("max_accel_ang", 1.0);       // rad/s^2
     this->declare_parameter("remote_cmd_timeout", 2.0);  // s
     this->declare_parameter("control_period", 0.05);     // s
-    
+    this->declare_parameter("remote_linear_x_limit", 0.3); // m/s
+    this->declare_parameter("remote_angular_z_limit", 0.5); // rad/s
 
     std::string can_interface =
         this->get_parameter("can_interface").as_string();
@@ -42,6 +43,8 @@ class DiffDriveController : public rclcpp::Node {
     max_accel_ang_ = this->get_parameter("max_accel_ang").as_double();
     remote_cmd_timeout_ = this->get_parameter("remote_cmd_timeout").as_double();
     control_period_ = this->get_parameter("control_period").as_double();
+    remote_linear_x_limit_ = this->get_parameter("remote_linear_x_limit").as_double();
+    remote_angular_z_limit_ = this->get_parameter("remote_angular_z_limit").as_double();
     // 初始化电机控制器
     motor_controller_ =
         std::make_unique<ZLAC8015D>(this, can_interface, node_id);
@@ -180,7 +183,17 @@ class DiffDriveController : public rclcpp::Node {
 
   void remoteCmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg) {
     std::lock_guard<std::mutex> lock(cmd_mutex_);
-    target_cmd_ = *msg;
+    geometry_msgs::msg::Twist limited_msg = *msg;
+    auto linear_x = std::clamp(limited_msg.linear.x, -remote_linear_x_limit_, remote_linear_x_limit_);
+    auto angular_z = std::clamp(limited_msg.angular.z, -remote_angular_z_limit_, remote_angular_z_limit_);
+
+    limited_msg.linear.x = linear_x;
+    limited_msg.linear.y = 0.0;
+    limited_msg.linear.z = 0.0;
+    limited_msg.angular.x = 0.0;
+    limited_msg.angular.y = 0.0;
+    limited_msg.angular.z = angular_z;
+    target_cmd_ = limited_msg;
     last_remote_control_time_ = this->get_clock()->now();
   }
   void pubJointState(std::string joint_name, double position, double velocity, double effort) {
@@ -342,6 +355,9 @@ class DiffDriveController : public rclcpp::Node {
   double max_accel_ang_;
   double remote_cmd_timeout_;
   double control_period_;
+  double remote_linear_x_limit_;
+  double remote_angular_z_limit_;
+
   geometry_msgs::msg::Twist target_cmd_;
   float current_vx_ = 0.0f;
   float current_vy_ = 0.0f;
