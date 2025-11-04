@@ -56,7 +56,9 @@ add_library(${lib_name} SHARED
             src/observation_buffer.cpp
             src/keepout_layer.cpp
             src/obstacle_layer.cpp
-            src/voxel_layer.cpp)
+            src/voxel_layer.cpp
+            src/cliff_layer.cpp
+            )
 include_directories(include)
 
 target_link_libraries(${lib_name} ${PCL_LIBRARIES})

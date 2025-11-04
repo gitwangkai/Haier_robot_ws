@@ -16,6 +16,7 @@ set(msg_files
   "msg/AidPose.msg"
   "msg/AidPoses.msg"
   "msg/AidTaskStatus.msg"
+  "msg/BoolSensor.msg"
 )
 
 set(srv_files

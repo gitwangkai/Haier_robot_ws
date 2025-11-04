@@ -416,6 +416,14 @@ private:
 					}
 				}
 			}
+		} else if (std_id == 0x101)
+		{
+			auto cliff_msg = my_robot_interfaces::msg::Cliff();
+			cliff_msg.right_front = (data[7] & 0x01) != 0;
+			cliff_msg.left_rear = (data[7] & 0x02) != 0;
+			cliff_msg.left_front = (data[7] & 0x04) != 0;
+			cliff_msg.right_rear = (data[7] & 0x08) != 0;
+			cliff_detection_pub_->publish(cliff_msg);
 		}
 	}
 

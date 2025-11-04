@@ -115,7 +115,36 @@
   </joint>
   <link name="ultrasonic_front_link"> 
   </link>
+  <!-- 前左防跌落传感器 -->
+  <link name="cliff_front_left_link"/>
+  <joint name="cliff_front_left_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="cliff_front_left_link"/>
+    <origin xyz="0.2 0.15 0.0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 前右防跌落传感器 -->
+  <link name="cliff_front_right_link"/>
+  <joint name="cliff_front_right_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="cliff_front_right_link"/>
+    <origin xyz="0.2 -0.15 0.0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 后右防跌落传感器 -->
+  <link name="cliff_rear_right_link"/>
+  <joint name="cliff_rear_right_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="cliff_rear_right_link"/>
+    <origin xyz="-0.2 -0.15 0.0" rpy="0 0 0"/>
+  </joint>
 
 
-
+  <!-- 后左防跌落传感器 -->
+  <link name="cliff_rear_left_link"/>
+  <joint name="cliff_rear_left_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="cliff_rear_left_link"/>
+    <origin xyz="-0.2 0.15 0.0" rpy="0 0 0"/>
+  </joint>
 </robot>
