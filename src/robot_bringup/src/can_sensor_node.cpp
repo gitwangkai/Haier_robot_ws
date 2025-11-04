@@ -14,6 +14,7 @@
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/utils.h"
 #include "robot_bringup/thread_waker.hpp"
+#include "aid_robot_msgs/msg/bool_sensor.hpp"
 
 
 static rclcpp::Logger LOGGER = rclcpp::get_logger("can_sensor");
@@ -115,8 +116,14 @@ class CANSensorNode : public rclcpp::Node {
 		e_stop_pub_ = this->create_publisher<std_msgs::msg::Int32>(
 			"e_stop", keep_last_qos);
 
-		cliff_detection_pub_ = this->create_publisher<std_msgs::msg::Int32>(
-			"cliff_detection", 10);
+		cliff_front_right_pub_ = this->create_publisher<aid_robot_msgs::msg::BoolSensor>(
+			"cliff_front_right", keep_last_qos);
+		cliff_front_left_pub_ = this->create_publisher<aid_robot_msgs::msg::BoolSensor>(
+			"cliff_front_left", keep_last_qos);
+		cliff_rear_right_pub_ = this->create_publisher<aid_robot_msgs::msg::BoolSensor>(
+			"cliff_rear_right", keep_last_qos);
+		cliff_rear_left_pub_ = this->create_publisher<aid_robot_msgs::msg::BoolSensor>(
+			"cliff_rear_left", keep_last_qos);
 
 		can_pub_ =
 			this->create_publisher<can_msgs::msg::Frame>("/CAN/can1/transmit", 10);
@@ -246,6 +253,27 @@ private:
 		can_data.data[2] = 1;
 		can_pub_->publish(can_data);
 	}
+
+	void cliff_sensor_pub(uint8_t data) {
+		auto cliff_msg = aid_robot_msgs::msg::BoolSensor();
+		cliff_msg.header.stamp = this->now();
+		cliff_msg.header.frame_id = "cliff_front_left_link";
+		cliff_msg.triggered = (data & 0x01) != 0;
+		cliff_front_left_pub_->publish(cliff_msg);
+
+		cliff_msg.header.frame_id = "cliff_front_right_link";
+		cliff_msg.triggered = (data & 0x04) != 0;
+		cliff_front_right_pub_->publish(cliff_msg);
+
+		cliff_msg.header.frame_id = "cliff_rear_left_link";
+		cliff_msg.triggered = (data & 0x02) != 0;
+		cliff_rear_left_pub_->publish(cliff_msg);
+
+		cliff_msg.header.frame_id = "cliff_rear_right_link";
+		cliff_msg.triggered = (data & 0x08) != 0;
+		cliff_rear_right_pub_->publish(cliff_msg);
+	}
+
 	void can_callback(const can_msgs::msg::Frame::SharedPtr msg) {
 		uint32_t std_id = msg->id;
 		auto data = msg->data;
@@ -299,9 +327,9 @@ private:
 			range_msg.header.frame_id = "ultrasonic_rear_right_link";
 			range_msg.range = static_cast<float>((data[5] << 8) | data[6]) / 1000.0f;
 			if ((data[0] & 4) == 0) ultrasonic_rear_right_->publish(range_msg);
-			auto cliff_detection_msg = std_msgs::msg::Int32();
-			cliff_detection_msg.data = data[7];
-			cliff_detection_pub_->publish(cliff_detection_msg);
+
+			cliff_sensor_pub(data[7]);
+
 		}
 		// 解析IMU数据 (ID: 0x102)
 		else if (std_id == 0x102) {
@@ -416,14 +444,6 @@ private:
 					}
 				}
 			}
-		} else if (std_id == 0x101)
-		{
-			auto cliff_msg = my_robot_interfaces::msg::Cliff();
-			cliff_msg.right_front = (data[7] & 0x01) != 0;
-			cliff_msg.left_rear = (data[7] & 0x02) != 0;
-			cliff_msg.left_front = (data[7] & 0x04) != 0;
-			cliff_msg.right_rear = (data[7] & 0x08) != 0;
-			cliff_detection_pub_->publish(cliff_msg);
 		}
 	}
 
@@ -561,7 +581,11 @@ private:
 	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr button_pub_;
 	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr e_stop_pub_;
 	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr light_intensity_pub_;
-	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr cliff_detection_pub_;
+	rclcpp::Publisher<aid_robot_msgs::msg::BoolSensor>::SharedPtr cliff_front_right_pub_;
+	rclcpp::Publisher<aid_robot_msgs::msg::BoolSensor>::SharedPtr cliff_front_left_pub_;
+	rclcpp::Publisher<aid_robot_msgs::msg::BoolSensor>::SharedPtr cliff_rear_right_pub_;
+	rclcpp::Publisher<aid_robot_msgs::msg::BoolSensor>::SharedPtr cliff_rear_left_pub_;
+	
 	sensor_msgs::msg::Imu imu_data_;
 	rclcpp::Time last_gyro_time_;
 

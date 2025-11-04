@@ -249,6 +249,16 @@ local_costmap:
         no_readings_timeout: 0.0
         transform_tolerance: 0.2
         clear_on_max_reading: true
+      cliff_sensor_layer:
+        plugin: "aid_costmap_plugin::CliffLayer"
+        enabled: True
+        topics: ["/cliff_front_left", "/cliff_front_right", "/cliff_rear_left", "/cliff_rear_right"]
+        mark_threshold: 0.6
+        clear_threshold: 0.2
+        inflate_cone: 0.99
+        no_readings_timeout: 0.0
+        transform_tolerance: 0.2
+        clear_on_max_reading: true
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True

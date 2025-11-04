@@ -30,7 +30,7 @@ void CliffLayer::onInitialize()
 }
 
 void CliffLayer::updateBounds(double origin_x, double origin_y, double origin_yaw,
-                    double *min_x, double *min_y, double *max_x, double *max_y) override
+                    double *min_x, double *min_y, double *max_x, double *max_y)
   {
     std::lock_guard<std::mutex> lock(mutex_);
 
@@ -55,7 +55,8 @@ void CliffLayer::updateBounds(double origin_x, double origin_y, double origin_ya
       }
       catch (tf2::TransformException &ex)
       {
-        RCLCPP_WARN_THROTTLE(logger_, *node_->get_clock(), 2000,
+        static auto clock = rclcpp::Clock(RCL_ROS_TIME);
+        RCLCPP_WARN_THROTTLE(logger_, clock, 2000,
                              "TF transform failed for %s: %s", s.first.c_str(), ex.what());
       }
     }
