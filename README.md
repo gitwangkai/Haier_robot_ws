@@ -26,6 +26,8 @@ sudo apt install python3-colcon-common-extensions
 sudo apt install python3-rosdep
 sudo rosdep init
 rosdep update
+
+Aurora930 资料包--> https://drive.weixin.qq.com/s?k=ANUA-wdkABAg65LQ5a
 ```
 
 ### 编译
