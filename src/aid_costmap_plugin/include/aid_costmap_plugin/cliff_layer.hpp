@@ -7,7 +7,6 @@
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
-#include <pluginlib/class_list_macros.hpp>
 #include <unordered_map>
 
 namespace aid_costmap_plugin

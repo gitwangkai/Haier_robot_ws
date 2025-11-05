@@ -256,7 +256,6 @@ class StatusManagerNode : public rclcpp::Node {
   }
   bool MapSaverSaveMap(std::string filename) {
 
-    int retcode;
     filename = std::getenv("HOME") + filename;
     nav2_map_server::SaveParameters save_parameters;
     save_parameters.map_file_name = filename;
@@ -268,14 +267,13 @@ class StatusManagerNode : public rclcpp::Node {
       auto map_saver = std::make_shared<nav2_map_server::MapSaver>();
       map_saver->on_configure(rclcpp_lifecycle::State());
       if (map_saver->saveMapTopicToFile("map", save_parameters)) {
-        retcode = 0;
+        return true;
       } else {
-        retcode = 1;
+        return false;
       }
     } catch (std::exception &e) {
       RCLCPP_ERROR(rclcpp::get_logger("map_saver_client_"),
                    "Unexpected problem appear: %s", e.what());
-      retcode = -1;
       return false;
     }
 

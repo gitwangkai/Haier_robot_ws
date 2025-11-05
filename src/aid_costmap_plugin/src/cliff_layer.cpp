@@ -4,7 +4,7 @@
 #include "sensor_msgs/point_cloud2_iterator.hpp"
 #include "tf2_sensor_msgs/tf2_sensor_msgs.hpp"
 
-PLUGINLIB_EXPORT_CLASS(aid_costmap_plugin::CliffLayer, nav2_costmap_2d::Layer)
+
 
 namespace aid_costmap_plugin
 {
@@ -84,3 +84,6 @@ void CliffLayer::sensorCallback(const aid_robot_msgs::msg::BoolSensor::SharedPtr
 
 
 }  // namespace aid_costmap_plugin
+
+#include <pluginlib/class_list_macros.hpp>
+PLUGINLIB_EXPORT_CLASS(aid_costmap_plugin::CliffLayer, nav2_costmap_2d::Layer)
