@@ -104,7 +104,7 @@ install(TARGETS
 install(TARGETS robot_status_manager_node forbidden_map_create_node 
 ptz_motor_control can_sensor_node editor_map_node dock_pose_detector auto_docking robot_pose_pub_node
 DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY launch param script urdf
+install(DIRECTORY launch param script urdf maps
   DESTINATION share/${PROJECT_NAME}
 )
 

@@ -45,6 +45,7 @@
 #include "nav2_msgs/srv/save_map.hpp"
 #include "nav2_msgs/srv/manage_lifecycle_nodes.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include <ament_index_cpp/get_package_share_directory.hpp>
 #include "std_msgs/msg/string.hpp"
 
 using namespace std::chrono_literals;
@@ -59,6 +60,7 @@ class StatusManagerNode : public rclcpp::Node {
       "localization_2d.launch.py";
   std::string navigation_launch_file =
       "/aid_navigation2/share/aid_navigation2/launch/navigation2.launch.py";
+  std::string map_filepath_;
   std::shared_ptr<rclcpp::Node> nh_;
   std::shared_ptr<rclcpp::Node> node_;
   rclcpp::TimerBase::SharedPtr timer_;
@@ -95,6 +97,7 @@ class StatusManagerNode : public rclcpp::Node {
       lifecycle_manager_client_;
   bool FinishTrajectory() {
     auto node = rclcpp::Node::make_shared("finish_trajectory_client");
+    map_filepath_ = ament_index_cpp::get_package_share_directory("robot_bringup") + "/maps";
     auto finish_trajectory_client =
         node->create_client<cartographer_ros_msgs::srv::FinishTrajectory>(
             "finish_trajectory");
@@ -454,7 +457,7 @@ class StatusManagerNode : public rclcpp::Node {
       if (GetCurrentMap(map_filename_)==false) {
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            "Get current map failed, use default map");
-        map_filename_ = "/home/aidlux/Haier_robot_ws/src/robot_bringup/maps/default";
+        map_filename_ = map_filepath_ + "/default";
       }
       run_status = StartLaunch(localization_launch_file,
                                 "load_state_filename:=" + map_filename_);
@@ -571,7 +574,7 @@ class StatusManagerNode : public rclcpp::Node {
     if (GetCurrentMap(map_filename_) == false) {
       RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
                          "Get current map failed, use default map");
-      map_filename_ = "/home/aidlux/Haier_robot_ws/src/robot_bringup/maps/default";
+      map_filename_ = map_filepath_ + "/default";
     }
 
     auto run_status = StartLaunch(localization_launch_file,

@@ -258,11 +258,11 @@ private:
 		auto cliff_msg = aid_robot_msgs::msg::BoolSensor();
 		cliff_msg.header.stamp = this->now();
 		cliff_msg.header.frame_id = "cliff_front_left_link";
-		cliff_msg.triggered = (data & 0x01) != 0;
+		cliff_msg.triggered = (data & 0x04) != 0;
 		cliff_front_left_pub_->publish(cliff_msg);
 
 		cliff_msg.header.frame_id = "cliff_front_right_link";
-		cliff_msg.triggered = (data & 0x04) != 0;
+		cliff_msg.triggered = (data & 0x01) != 0;
 		cliff_front_right_pub_->publish(cliff_msg);
 
 		cliff_msg.header.frame_id = "cliff_rear_left_link";
