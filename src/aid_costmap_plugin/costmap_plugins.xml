@@ -11,4 +11,4 @@
   <class name="aid_costmap_plugin/CliffLayer" type="aid_costmap_plugin::CliffLayer"   base_class_type="nav2_costmap_2d::Layer">
     <description>Listens to cliff sensor and point cloud messages and marks and clears grid cells.</description>
   </class>
-  </library>
+</library>

@@ -97,7 +97,7 @@ class StatusManagerNode : public rclcpp::Node {
       lifecycle_manager_client_;
   bool FinishTrajectory() {
     auto node = rclcpp::Node::make_shared("finish_trajectory_client");
-    map_filepath_ = ament_index_cpp::get_package_share_directory("robot_bringup") + "/maps";
+    
     auto finish_trajectory_client =
         node->create_client<cartographer_ros_msgs::srv::FinishTrajectory>(
             "finish_trajectory");
@@ -517,6 +517,7 @@ class StatusManagerNode : public rclcpp::Node {
     control_model_ = "idle";
     node_ = rclcpp::Node::make_shared("robot_status_server_manager_node");
     nh_ = std::shared_ptr<::rclcpp::Node>(this, [](::rclcpp::Node *) {});
+    map_filepath_ = ament_index_cpp::get_package_share_directory("robot_bringup") + "/maps";
     status_change_server_ =
         nh_->create_service<aid_robot_msgs::srv::StatusChange>(
             "mode_set",
