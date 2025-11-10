@@ -20,15 +20,24 @@ namespace aid_costmap_plugin
     std::vector<std::string> topics;
     node->get_parameter(name_ + "." + "enabled", enabled_);
     node->get_parameter(name_ + "." + "sensor_topics", topics);
-
-    for (auto &topic : topics)
+    if (enabled_)
     {
-      RCLCPP_INFO(logger_, "sensor_topics: %s", topic.c_str());
-      auto sub = node->create_subscription<aid_robot_msgs::msg::BoolSensor>(
-          topic, 10,
-          std::bind(&CliffLayer::sensorCallback, this, std::placeholders::_1));
-      subs_.push_back(sub);
+      RCLCPP_INFO(logger_, "CliffLayer enabled");
+
+      for (auto &topic : topics)
+      {
+        RCLCPP_INFO(logger_, "sensor_topics: %s", topic.c_str());
+        auto sub = node->create_subscription<aid_robot_msgs::msg::BoolSensor>(
+            topic, 10,
+            std::bind(&CliffLayer::sensorCallback, this, std::placeholders::_1));
+        subs_.push_back(sub);
+      }
     }
+    else
+    {
+      RCLCPP_INFO(logger_, "CliffLayer disabled");
+    }
+
   }
   CliffLayer::~CliffLayer() = default;
   void CliffLayer::updateBounds(double origin_x, double origin_y, double origin_yaw,
