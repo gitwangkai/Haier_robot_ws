@@ -145,7 +145,7 @@ class StatusManagerNode : public rclcpp::Node {
 
   bool ChangeMap(const std::string& map_filepath) {
 
-    if (!change_map_client_->wait_for_service(std::chrono::seconds(40))) {
+    if (!change_map_client_->wait_for_service(std::chrono::seconds(5))) {
       RCLCPP_INFO(node_->get_logger(), "change map service not available");
       return false;
     }
