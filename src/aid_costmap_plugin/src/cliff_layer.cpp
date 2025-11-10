@@ -14,13 +14,16 @@ namespace aid_costmap_plugin
     {
       throw std::runtime_error{"Failed to lock node"};
     }
+    declareParameter("enabled", rclcpp::ParameterValue(true));
     declareParameter("sensor_topics", rclcpp::PARAMETER_STRING_ARRAY);
 
     std::vector<std::string> topics;
-    node->get_parameter("sensor_topics", topics);
+    node->get_parameter(name_ + "." + "enabled", enabled_);
+    node->get_parameter(name_ + "." + "sensor_topics", topics);
 
     for (auto &topic : topics)
     {
+      RCLCPP_INFO(logger_, "sensor_topics: %s", topic.c_str());
       auto sub = node->create_subscription<aid_robot_msgs::msg::BoolSensor>(
           topic, 10,
           std::bind(&CliffLayer::sensorCallback, this, std::placeholders::_1));
@@ -78,6 +81,12 @@ namespace aid_costmap_plugin
   {
     // 保存每个传感器的状态
     std::lock_guard<std::mutex> lock(mutex_);
+    if (msg->header.frame_id.empty())
+    {
+      RCLCPP_WARN(logger_, "CliffLayer::sensorCallback frame_id is empty");
+      return;
+    }
+
     sensors_[msg->header.frame_id] = msg->triggered;
   }
 

@@ -314,7 +314,8 @@ class DiffDriveController : public rclcpp::Node {
     odom_pub_->publish(std::move(odom_msg));
     
     // 安全停止检查
-  if (this->now().seconds() - last_set_speed_time_ > 1.0) {
+  if (this->now().seconds() - last_set_speed_time_ > 1.0 && 
+      this->now().seconds() - last_set_speed_time_ < 2.0) {
       motor_controller_->set_velocity(0, 0);
     }
   }
