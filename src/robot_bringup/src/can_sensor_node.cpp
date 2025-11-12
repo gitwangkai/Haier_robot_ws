@@ -272,7 +272,35 @@ private:
 		cliff_msg.triggered = (data & 0x08) != 0;
 		cliff_rear_right_pub_->publish(cliff_msg);
 	}
+	int volPercent(float voltage) {
+		constexpr float kMaxV = 24.0f;
+		constexpr float kMinV = 19.5f;
+		constexpr float kRange = kMaxV - kMinV;
 
+		// 1) 计算百分比（0~100）
+		float p = (voltage - kMinV) * (100.0f / kRange);
+		p = std::clamp(p, 0.0f, 100.0f);
+
+		// 2) 轻量低通（EMA）来减少瞬时抖动
+		constexpr float kAlpha = 0.1f; // EMA系数，越小越平滑
+		static bool inited = false;
+		static float p_filt = 0.0f;
+		if (!inited) { p_filt = p; inited = true; }
+		p_filt = kAlpha * p + (1.0f - kAlpha) * p_filt;
+
+		// 3) 设置滞回机制：只有越过一个阈值才更新值
+		static int y = -1; // 当前“粘性”整数值
+		if (y < 0) y = static_cast<int>(std::lround(p_filt));
+
+		constexpr float kHys = 0.7f; // 滞回值，设置滞回量（可以调整）
+		if (p_filt >= (y + 0.5f + kHys)) {
+			y += 1;
+		} else if (p_filt <= (y - 0.5f - kHys)) {
+			y -= 1;
+		}
+
+		return std::clamp(y, 0, 100); // 保证返回的值在 0~100 范围内
+	}
 	void can_callback(const can_msgs::msg::Frame::SharedPtr msg) {
 		uint32_t std_id = msg->id;
 		auto data = msg->data;
@@ -282,14 +310,12 @@ private:
 			auto battery_msg = sensor_msgs::msg::BatteryState();
 			battery_msg.voltage =
 				static_cast<float>((data[0] << 8) | data[1]) / 1000.0f;  // mV转V
-	      constexpr float kMaxVoltage = 24.0f;
-	      constexpr float kMinVoltage = 19.5f;
-	      const float voltage_range = kMaxVoltage - kMinVoltage;
-	      float percentage = 0.0f;
-	      percentage = (battery_msg.voltage - kMinVoltage) / voltage_range;  // 电压映射到0~1
-	      percentage = std::min(std::max(percentage, 0.0f), 1.0f);           // 限制百分比区间
 
-	      battery_msg.percentage = percentage;
+			float percentage = volPercent(battery_msg.voltage) / 100.0f;
+			// 限制百分比在 0~1 之间
+			percentage = std::min(std::max(percentage, 0.0f), 1.0f);
+			std::cout << "percentage: " << percentage << std::endl;
+		  	battery_msg.percentage = percentage;
 			battery_msg.current =
 				static_cast<float>((data[2] << 8) | data[3]) / 1000.0f;  // mA转A
 			current_battery_.store(battery_msg.voltage);
@@ -302,9 +328,12 @@ private:
 
 	      battery_msg.power_supply_status =
 	          sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_NOT_CHARGING;
-	      if (std::fabs(battery_msg.charge) > 1e-1f) {
+	      if (std::fabs(battery_msg.charge) > 1e-1f && battery_msg.percentage < 0.99) {
 	        battery_msg.power_supply_status =
 	            sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_CHARGING;
+	      } else if (battery_msg.percentage >= 0.99) {
+	        battery_msg.power_supply_status =
+	            sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_FULL;
 	      }
 			battery_state_pub_->publish(battery_msg);
 		}
