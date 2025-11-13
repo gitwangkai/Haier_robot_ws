@@ -314,7 +314,7 @@ private:
 			float percentage = volPercent(battery_msg.voltage) / 100.0f;
 			// 限制百分比在 0~1 之间
 			percentage = std::min(std::max(percentage, 0.0f), 1.0f);
-			std::cout << "percentage: " << percentage << std::endl;
+			// std::cout << "percentage: " << percentage << std::endl;
 		  	battery_msg.percentage = percentage;
 			battery_msg.current =
 				static_cast<float>((data[2] << 8) | data[3]) / 1000.0f;  // mA转A
