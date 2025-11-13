@@ -131,6 +131,7 @@ def generate_launch_description():
             package='ultrasonics_can',
             executable='dyp_ultrasonics_node',
             output='screen',
+            arguments=['--ros-args', '--log-level', "WARN"],
             parameters=[{'use_sim_time': use_sim_time}]),
         Node(
             prefix=["taskset -c 3-7"],
