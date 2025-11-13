@@ -47,6 +47,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include "std_msgs/msg/string.hpp"
+#include "std_srvs/srv/trigger.hpp"
 
 using namespace std::chrono_literals;
 using namespace std::placeholders;
@@ -95,6 +96,8 @@ class StatusManagerNode : public rclcpp::Node {
   rclcpp::Client<nav2_msgs::srv::LoadMap>::SharedPtr change_map_client_;
   rclcpp::Client<nav2_msgs::srv::ManageLifecycleNodes>::SharedPtr
       lifecycle_manager_client_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr
+      lifecycle_navigation_is_active_client_;
   bool FinishTrajectory() {
     auto node = rclcpp::Node::make_shared("finish_trajectory_client");
     
@@ -375,6 +378,24 @@ class StatusManagerNode : public rclcpp::Node {
     return ControlNavigation(
         nav2_msgs::srv::ManageLifecycleNodes::Request::RESUME);
   }
+  bool IsNavigationActive() {
+    auto request =
+        std::make_shared<std_srvs::srv::Trigger::Request>();
+
+    if (!lifecycle_navigation_is_active_client_->wait_for_service(std::chrono::seconds(2))) {
+      RCLCPP_ERROR(node_->get_logger(), "Service not available");
+      return false;
+    }
+
+    auto result = lifecycle_navigation_is_active_client_->async_send_request(request);
+    if (rclcpp::spin_until_future_complete(node_, result,
+                                          std::chrono::seconds(5)) !=
+        rclcpp::FutureReturnCode::SUCCESS) {
+      RCLCPP_ERROR(node_->get_logger(), "Service call failed");
+      return false;
+    }
+    return result.get()->success;
+  }
 
   void SaveMapCallback(
       const std::shared_ptr<aid_robot_msgs::srv::MapOperation::Request> request,
@@ -437,8 +458,10 @@ class StatusManagerNode : public rclcpp::Node {
       } else {
         StopLaunch(maping_launch_file);
       }
-
-      PauseNavigation();
+      if(IsNavigationActive()==true) {
+        PauseNavigation();
+      }
+      
 
       run_status = StartLaunch(maping_launch_file);
       if (run_status == true) {
@@ -466,7 +489,9 @@ class StatusManagerNode : public rclcpp::Node {
     } else if (set_status_ == "patrol") {
       
       if (slam_status_ == "localization") {
-        ResumeNavigation();
+        if(IsNavigationActive()==false) {
+          ResumeNavigation();
+        }
         // run_status = StartLaunch(navigation_launch_file, "map:=" + map_filename_+".yaml");
         run_status = ChangeMap(map_filename_+".yaml");
         if (run_status == true) {
@@ -482,7 +507,9 @@ class StatusManagerNode : public rclcpp::Node {
       run_status = true;
     } else if (set_status_ == "idle") {
       
-      PauseNavigation();
+      if (IsNavigationActive()==true) {
+        PauseNavigation();
+      }
       StopLaunch(maping_launch_file);
       control_model_ = set_status_;
       run_status = true;
@@ -543,6 +570,9 @@ class StatusManagerNode : public rclcpp::Node {
     lifecycle_manager_client_ =
       node_->create_client<nav2_msgs::srv::ManageLifecycleNodes>(
           "/lifecycle_manager_navigation/manage_nodes");
+    lifecycle_navigation_is_active_client_ = 
+      node_->create_client<std_srvs::srv::Trigger>(
+          "/lifecycle_manager_navigation/is_active");
     start_launch_client_ =
         node_->create_client<aid_robot_msgs::srv::ControlLaunch>("start_launch");
 
