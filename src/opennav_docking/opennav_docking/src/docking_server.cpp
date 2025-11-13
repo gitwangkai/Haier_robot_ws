@@ -420,9 +420,9 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
       throw opennav_docking_core::FailedToDetectDock("Failed initial dock detection");
     }
         
-
+    int sec = this->now().seconds();
     command.linear.x = 0;
-    command.angular.z = 0.5;
+    command.angular.z = 0.5 * (sec%2 == 0 ? 0.0 : 1.0);
 
     vel_publisher_->publish(command);
 
