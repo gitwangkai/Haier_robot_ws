@@ -20,7 +20,7 @@ public:
         // 参数声明
         this->declare_parameter<int>("can_id", 0x521);
         this->declare_parameter<int>("request_rate", 10);
-        this->declare_parameter<std::string>("frame_id", "ultrasonic_link");
+        this->declare_parameter<std::string>("frame_id", "ultrasonic_front_link");
         this->declare_parameter<std::string>("can_interface", "can1");
         this->declare_parameter<std::string>("range_topic", "ultrasonic/range");
         this->declare_parameter<float>("min_range", 0.02);
@@ -97,7 +97,7 @@ private:
         frame.data[0] = 0x01;  // 设备地址
         frame.data[1] = 0x03;  // 功能码
         frame.data[2] = 0x01;  // 寄存器高字节
-        frame.data[3] = 0x00;  // 寄存器低字节
+        frame.data[3] = 0x01;  // 寄存器低字节
         frame.data[4] = 0x00;  // 数量高字节
         frame.data[5] = 0x01;  // 数量低字节
 

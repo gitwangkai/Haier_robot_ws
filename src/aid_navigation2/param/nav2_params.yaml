@@ -242,7 +242,7 @@ local_costmap:
       range_sensor_layer:
         plugin: "nav2_costmap_2d::RangeSensorLayer"
         enabled: True
-        topics: ["/ultrasonic_front"]
+        topics: ["/ultrasonic/range"]
         mark_threshold: 0.6
         clear_threshold: 0.2
         inflate_cone: 0.99
