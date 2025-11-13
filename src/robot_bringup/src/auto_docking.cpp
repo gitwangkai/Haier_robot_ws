@@ -264,6 +264,17 @@ class DockServiceServer : public rclcpp::Node {
 
     auto send_goal_options = rclcpp_action::Client<Dock>::SendGoalOptions();
 
+    send_goal_options.goal_response_callback =
+        [this](const GoalHandleDock::SharedPtr& goal_handle) {
+          if (!goal_handle) {
+            RCLCPP_ERROR(get_logger(), "Goal was rejected by server");
+            this->dock_result_ = "set_dock_pose_failed";
+          } else {
+            RCLCPP_INFO(get_logger(), "Goal accepted by server");
+            goal_handle_ = goal_handle;
+          }
+        };
+
     send_goal_options.result_callback =
         [this](const GoalHandleDock::WrappedResult& result) {
           std_msgs::msg::String result_topic_msg;
@@ -272,11 +283,13 @@ class DockServiceServer : public rclcpp::Node {
             if (!getRobotPose(current_pose)) {
               this->dock_result_ = "set_dock_pose_failed";
               this->current_status_ = "undock";
+              goal_handle_.reset();
               return;
             }
             if (!setDockPose(current_pose)) {
               this->dock_result_ = "set_dock_pose_failed";
               this->current_status_ = "undock";
+              goal_handle_.reset();
               return;
             }
             this->dock_result_ = "set_dock_pose_succeeded";
@@ -285,6 +298,7 @@ class DockServiceServer : public rclcpp::Node {
             this->dock_result_ = "set_dock_pose_failed";
             this->current_status_ = "undock";
           }
+          goal_handle_.reset();
         };
 
     dock_action_client_->async_send_goal(goal_msg, send_goal_options);
@@ -384,6 +398,7 @@ class DockServiceServer : public rclcpp::Node {
             } else {
               this->dock_result_ = "dock_failed";
             }
+            goal_handle_.reset();
             return;
           }
           this->dock_result_ = "dock_succeeded";
