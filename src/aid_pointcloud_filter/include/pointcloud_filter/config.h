@@ -65,12 +65,15 @@ class Config {
     int maximum_iterations = 20;
   } icp;
 
-#define READ_PARAM(TYPE, NAME, VAR, INIT)   \
-  VAR = INIT;                               \
-  node->declare_parameter<TYPE>(NAME, VAR); \
-  node->get_parameter(NAME, VAR);           \
-  std::cout<<"param:" << string(NAME)<<"="<<VAR<<std::endl;
-
+#define READ_PARAM(TYPE, NAME, VAR, INIT)                                   \
+  do {                                                                      \
+    VAR = INIT;                                                             \
+    if (!node->has_parameter(NAME)) {                                       \
+      node->declare_parameter<TYPE>(NAME, VAR);                             \
+    }                                                                       \
+    node->get_parameter(NAME, VAR);                                         \
+    std::cout << "param: " << std::string(NAME) << "=" << VAR << std::endl; \
+  } while (0)
   explicit Config(const nav2_util::LifecycleNode::WeakPtr& parent)
       : node_(parent) {
     auto node = parent.lock();
