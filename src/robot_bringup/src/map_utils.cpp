@@ -36,8 +36,6 @@ bool GetCurrentMapId(uint32_t &map_id) {
                                          std::chrono::seconds(5)) ==
       rclcpp::FutureReturnCode::SUCCESS) {
     auto get_res = result.get();
-    RCLCPP_INFO_STREAM(rclcpp::get_logger("get_current_map_id"),
-                       "message:" << get_res->success);
     if (get_res->success == true) {
       map_id = get_res->map_id;
     } else {

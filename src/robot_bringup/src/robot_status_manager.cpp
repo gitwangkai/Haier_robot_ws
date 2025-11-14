@@ -427,9 +427,15 @@ class StatusManagerNode : public rclcpp::Node {
       std::string map_file =
           std::getenv("HOME") + request->map_file_name;
       if (robot_bringup::PbstreamToRosMap(pbstream_file, map_file, 0.05) == false) {
-        response->message = "map saver save map file name failed";
+        response->message = "convert pbstream to ros map failed";
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            response->message);
+        //delete  .pbstream file
+        if(std::remove(pbstream_file.c_str())!=0){
+          RCLCPP_ERROR(rclcpp::get_logger("robot_status_manager"),
+                   "delete pbstream file failed");
+        }
+
         StopLaunch(maping_launch_file);
         response->success = false;
         slam_status_ = "idle";
