@@ -273,8 +273,8 @@ private:
 		cliff_rear_right_pub_->publish(cliff_msg);
 	}
 	int volPercent(float voltage) {
-		constexpr float kMaxV = 24.0f;
-		constexpr float kMinV = 19.5f;
+		constexpr float kMaxV = 24.5f;
+		constexpr float kMinV = 20.5f;
 		constexpr float kRange = kMaxV - kMinV;
 
 		// 1) 计算百分比（0~100）
@@ -314,7 +314,15 @@ private:
 			float percentage = volPercent(battery_msg.voltage) / 100.0f;
 			// 限制百分比在 0~1 之间
 			percentage = std::min(std::max(percentage, 0.0f), 1.0f);
-			// std::cout << "percentage: " << percentage << std::endl;
+			// 平滑处理
+			battert_vector_.push_back(percentage);
+			if(battert_vector_.size() > 5){
+				battert_vector_.erase(battert_vector_.begin());
+			}
+			for(auto val : battert_vector_){
+				percentage += val;
+			}
+			percentage /= static_cast<float>(battert_vector_.size());
 		  	battery_msg.percentage = percentage;
 			battery_msg.current =
 				static_cast<float>((data[2] << 8) | data[3]) / 1000.0f;  // mA转A
@@ -625,6 +633,7 @@ private:
 	rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr poweroff_status_sub_;
 	std::atomic<double> current_battery_;
 	double target_battery_;
+	std::vector<float> battert_vector_;
 };
 
 int main(int argc, char *argv[]) {
