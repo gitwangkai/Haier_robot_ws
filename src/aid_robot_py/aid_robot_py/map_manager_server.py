@@ -579,8 +579,10 @@ class MapManagerNode(Node):
 
         print(f"map_yaml_data\n{map_yaml_data}")
 
-        map_img_file_path = map_file_path.replace(
-            '.yaml', ".png")
+        map_img_file_path = map_yaml_data.get("image", "")
+        if not os.path.isabs(map_img_file_path):
+            map_img_file_path = os.path.join(os.path.dirname(map_file_path), map_img_file_path)
+        print(f"abs map_img_file_path: {map_img_file_path}")
         # 读取pgm文件
         np_array2d = cv2.imread(map_img_file_path, -1)
 
