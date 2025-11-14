@@ -158,35 +158,50 @@ bool GetMapFilePath(int map_id, std::string &map_file_path) {
 bool PbstreamToRosMap(const std::string& pbstream_filename, const std::string& map_filestem,
          const double resolution) {
 
-  cartographer::io::ProtoStreamReader reader(pbstream_filename);
-  cartographer::io::ProtoStreamDeserializer deserializer(&reader);
+  try {
 
-  std::map<::cartographer::mapping::SubmapId, ::cartographer::io::SubmapSlice>
-      submap_slices;
-  ::cartographer::mapping::ValueConversionTables conversion_tables;
-  ::cartographer::io::DeserializeAndFillSubmapSlices(
-      &deserializer, &submap_slices, &conversion_tables);
-  if(reader.eof()==false){
-      RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
-                 "Failed to read entire pbstream file: %s", pbstream_filename.c_str());
-      return false;
+    cartographer::io::ProtoStreamReader reader(pbstream_filename);
+    cartographer::io::ProtoStreamDeserializer deserializer(&reader);
+
+    std::map<::cartographer::mapping::SubmapId, ::cartographer::io::SubmapSlice>
+        submap_slices;
+    ::cartographer::mapping::ValueConversionTables conversion_tables;
+    ::cartographer::io::DeserializeAndFillSubmapSlices(
+        &deserializer, &submap_slices, &conversion_tables);
+    if(reader.eof()==false){
+        RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
+                  "Failed to read entire pbstream file: %s", pbstream_filename.c_str());
+        return false;
+    }
+    if(submap_slices.empty()) {
+        RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"), "No submaps in pbstream! Please move the robot enought distance to create submaps.");
+        return false;
+    }
+
+    auto result =
+        ::cartographer::io::PaintSubmapSlices(submap_slices, resolution);
+    if (!result.surface) {
+        RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
+                    "PaintSubmapSlices returned empty surface!");
+        return false;
+    }
+
+    ::cartographer::io::StreamFileWriter pgm_writer(map_filestem + ".pgm");
+
+    ::cartographer::io::Image image(std::move(result.surface));
+    cartographer_ros::WritePgm(image, resolution, &pgm_writer);
+
+    const Eigen::Vector2d origin(
+        -result.origin.x() * resolution,
+        (result.origin.y() - image.height()) * resolution);
+
+    ::cartographer::io::StreamFileWriter yaml_writer(map_filestem + ".yaml");
+    cartographer_ros::WriteYaml(resolution, origin, pgm_writer.GetFilename(), &yaml_writer);
+  } catch (const std::runtime_error& e) {
+    RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
+                 "Exception caught while converting pbstream to ROS map: %s", e.what());
+    return false;
   }
-
-
-  auto result =
-      ::cartographer::io::PaintSubmapSlices(submap_slices, resolution);
-
-  ::cartographer::io::StreamFileWriter pgm_writer(map_filestem + ".pgm");
-
-  ::cartographer::io::Image image(std::move(result.surface));
-  cartographer_ros::WritePgm(image, resolution, &pgm_writer);
-
-  const Eigen::Vector2d origin(
-      -result.origin.x() * resolution,
-      (result.origin.y() - image.height()) * resolution);
-
-  ::cartographer::io::StreamFileWriter yaml_writer(map_filestem + ".yaml");
-  cartographer_ros::WriteYaml(resolution, origin, pgm_writer.GetFilename(), &yaml_writer);
   return true;
 }
 

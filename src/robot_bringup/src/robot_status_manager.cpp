@@ -689,6 +689,7 @@ class StatusManagerNode : public rclcpp::Node {
 };
 
 int main(int argc, char **argv) {
+  google::InitGoogleLogging(argv[0]);
   rclcpp::init(argc, argv);
   auto node = std::make_shared<StatusManagerNode>();
   rclcpp::spin(node->get_node_base_interface());

@@ -13,6 +13,7 @@
 
 #include "aid_robot_msgs/srv/map_image.hpp"
 #include "aid_robot_msgs/srv/get_current_map.hpp"
+#include "glog/logging.h"
 
 namespace robot_bringup
 {
