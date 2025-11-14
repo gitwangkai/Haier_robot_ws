@@ -1,5 +1,11 @@
 #include "robot_bringup/map_utils.hpp"
-
+#include "cartographer/io/proto_stream.h"
+#include "cartographer/io/proto_stream_deserializer.h"
+#include "cartographer/io/submap_painter.h"
+#include "cartographer/mapping/2d/probability_grid.h"
+#include "cartographer/mapping/2d/submap_2d.h"
+#include "cartographer/mapping/3d/submap_3d.h"
+#include "cartographer_ros/ros_map.h"
 namespace robot_bringup {
 /**
  * @brief 获取当前地图ID
@@ -136,5 +142,53 @@ bool GetMapFilePath(int map_id, std::string &map_file_path) {
   }
   return true;
 }
+
+/**
+ * @brief 将Cartographer的pbstream文件转换为ROS地图格式
+ *
+ * 该函数读取指定的pbstream文件，提取其中的子地图数据，并将其转换为ROS地图格式（PGM和YAML文件）。
+ *
+ * @param pbstream_filename 输入的pbstream文件路径
+ * @param map_filestem 输出的地图文件前缀（不包含扩展名）
+ * @param resolution 地图的分辨率
+ *
+ * @return 如果转换成功，返回true；否则返回false
+ */
+
+bool PbstreamToRosMap(const std::string& pbstream_filename, const std::string& map_filestem,
+         const double resolution) {
+
+  cartographer::io::ProtoStreamReader reader(pbstream_filename);
+  cartographer::io::ProtoStreamDeserializer deserializer(&reader);
+
+  std::map<::cartographer::mapping::SubmapId, ::cartographer::io::SubmapSlice>
+      submap_slices;
+  ::cartographer::mapping::ValueConversionTables conversion_tables;
+  ::cartographer::io::DeserializeAndFillSubmapSlices(
+      &deserializer, &submap_slices, &conversion_tables);
+  if(reader.eof()==false){
+      RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
+                 "Failed to read entire pbstream file: %s", pbstream_filename.c_str());
+      return false;
+  }
+
+
+  auto result =
+      ::cartographer::io::PaintSubmapSlices(submap_slices, resolution);
+
+  ::cartographer::io::StreamFileWriter pgm_writer(map_filestem + ".pgm");
+
+  ::cartographer::io::Image image(std::move(result.surface));
+  cartographer_ros::WritePgm(image, resolution, &pgm_writer);
+
+  const Eigen::Vector2d origin(
+      -result.origin.x() * resolution,
+      (result.origin.y() - image.height()) * resolution);
+
+  ::cartographer::io::StreamFileWriter yaml_writer(map_filestem + ".yaml");
+  cartographer_ros::WriteYaml(resolution, origin, pgm_writer.GetFilename(), &yaml_writer);
+  return true;
+}
+
 
 }  // end namespace robot_bringup

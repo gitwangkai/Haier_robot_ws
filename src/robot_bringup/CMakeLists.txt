@@ -21,6 +21,9 @@ find_package(geometry_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(cartographer_ros_msgs REQUIRED)
+find_package(cartographer_ros REQUIRED)
+find_package(cartographer REQUIRED)
+find_package(LuaGoogle REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(serial_driver REQUIRED)
 find_package(can_msgs REQUIRED)
@@ -34,7 +37,9 @@ find_package(opennav_docking_msgs REQUIRED)
 
 include_directories(
   include
+  ${LUA_INCLUDE_DIR}
 )
+
 
 set(DEPENDENCIES
   "rclcpp"
@@ -42,6 +47,8 @@ set(DEPENDENCIES
   "nav2_msgs"
   "aid_robot_msgs"
   "cartographer_ros_msgs"
+  "cartographer_ros"
+  "cartographer"
   "std_msgs"
   "serial_driver"
   "can_msgs"
@@ -59,9 +66,13 @@ add_library(robot_bringup_lib SHARED
 src/map_utils.cpp
 )
 ament_target_dependencies(robot_bringup_lib ${DEPENDENCIES})
+target_link_libraries(robot_bringup_lib
+cartographer
+)
 
 add_executable(robot_status_manager_node src/robot_status_manager.cpp)
 ament_target_dependencies(robot_status_manager_node ${DEPENDENCIES})
+target_link_libraries(robot_status_manager_node robot_bringup_lib)
 
 add_executable(forbidden_map_create_node src/forbidden_map_create.cpp)
 ament_target_dependencies(forbidden_map_create_node ${DEPENDENCIES})

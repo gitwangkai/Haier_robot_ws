@@ -48,6 +48,7 @@
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/trigger.hpp"
+#include "robot_bringup/map_utils.hpp"
 
 using namespace std::chrono_literals;
 using namespace std::placeholders;
@@ -401,15 +402,7 @@ class StatusManagerNode : public rclcpp::Node {
       const std::shared_ptr<aid_robot_msgs::srv::MapOperation::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::MapOperation::Response> response) {
     if (slam_status_ == "mapping") {
-      if (MapSaverSaveMap(request->map_file_name) == false) {
-        response->message = "map saver save map file name failed";
-        RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
-                           response->message);
-        StopLaunch(maping_launch_file);
-        response->success = false;
-        slam_status_ = "idle";
-        return;
-      }
+
       if (FinishTrajectory() == false) {
         response->message = "Finish trajectory failde";
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
@@ -422,6 +415,19 @@ class StatusManagerNode : public rclcpp::Node {
 
       if (CartographerSaveMap(request->map_file_name) == false) {
         response->message = "cartographer save map file name failed";
+        RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
+                           response->message);
+        StopLaunch(maping_launch_file);
+        response->success = false;
+        slam_status_ = "idle";
+        return;
+      }
+      std::string pbstream_file =
+          std::getenv("HOME") + request->map_file_name + ".pbstream";
+      std::string map_file =
+          std::getenv("HOME") + request->map_file_name;
+      if (robot_bringup::PbstreamToRosMap(pbstream_file, map_file, 0.05) == false) {
+        response->message = "map saver save map file name failed";
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            response->message);
         StopLaunch(maping_launch_file);
