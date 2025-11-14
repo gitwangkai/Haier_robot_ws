@@ -126,18 +126,23 @@ private:
             uint8_t func_code = frame.data[1];
             if (func_code == 0x83 && frame.data[2] == 0x02) {
                 uint16_t raw_mm = (frame.data[3] << 8) | frame.data[4];
-                if (raw_mm != 0xFFFD && raw_mm != 0xFFFE) {
-                    auto range_msg = sensor_msgs::msg::Range();
-                    range_msg.header.stamp = this->now();
-                    range_msg.header.frame_id = frame_id_;
-                    range_msg.radiation_type = sensor_msgs::msg::Range::ULTRASOUND;
-                    range_msg.field_of_view = fov_;
-                    range_msg.min_range = min_range_;
-                    range_msg.max_range = max_range_;
-                    range_msg.range = raw_mm / 1000.0f;
-
+                auto range_msg = sensor_msgs::msg::Range();
+                range_msg.header.stamp = this->now();
+                range_msg.header.frame_id = frame_id_;
+                range_msg.radiation_type = sensor_msgs::msg::Range::ULTRASOUND;
+                range_msg.field_of_view = fov_;
+                range_msg.min_range = min_range_;
+                range_msg.max_range = max_range_;
+                if (raw_mm == 0xFFFD) {
+                    range_msg.range = max_range_ + 1.0f;  // 超出范围
                     ultrasonic_pub_->publish(range_msg);
-                    // RCLCPP_INFO(this->get_logger(), "Distance: %.3f m", range_msg.range);
+                    RCLCPP_INFO(this->get_logger(), "Distance: Out of Range");
+                } else if (raw_mm == 0xFFFE) {
+                    RCLCPP_WARN(this->get_logger(), "Ultrasonic sensor error reading");
+                } else {
+                    range_msg.range = raw_mm / 1000.0f;
+                    ultrasonic_pub_->publish(range_msg);
+                    RCLCPP_INFO(this->get_logger(), "Distance: %.3f m", range_msg.range);
                 }
             }
         }
