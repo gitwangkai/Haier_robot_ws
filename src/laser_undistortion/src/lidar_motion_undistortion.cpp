@@ -118,12 +118,14 @@ class LidarMotionCalibrator : public rclcpp::Node {
     scan_frame_name_ = laserScanMsg.header.frame_id;
     // Copy the data
     std::vector<double> angles, ranges;
-    //for (int i = beamNum - 1; i >= 0; i--)  
+    std::vector<float> intensities_raw;   // 新增：原始强度
+
+    for (int i = beamNum - 1; i >= 0; i--)  
          // This is related to the original lidar rotation direction, if
                // the rotation direction is different, it is changed to the next
                // line of code s1 radar A1 radar test this line of code is
                // normal
-     for(int i = 0; i <beamNum ;i++)
+    //  for(int i = 0; i <beamNum ;i++)
     {
       double lidar_dist = laserScanMsg.ranges[i];  // Unit meter
       double lidar_angle = laserScanMsg.angle_min +
@@ -131,7 +133,11 @@ class LidarMotionCalibrator : public rclcpp::Node {
 
       ranges.push_back(lidar_dist);
       angles.push_back(lidar_angle);
-    }
+      if (i < laserScanMsg.intensities.size())
+          intensities_raw.push_back(laserScanMsg.intensities[i]);
+      else
+          intensities_raw.push_back(0.0f);
+      }
 #if debug_
     visual_cloud_.clear();
     // Convert to pcl::pointcloud for visuailization
@@ -149,7 +155,7 @@ class LidarMotionCalibrator : public rclcpp::Node {
     // Publish the corrected scan
     // ROS_INFO("scan_time:%f",rclcpp::Duration(laserScanMsg.time_increment *
     // beamNum).seconds());
-    scan_cal_pub(ranges, angles, laserScanMsg);
+    scan_cal_pub(ranges, angles, intensities_raw, laserScanMsg);
 // Display
 #if debug_
     // scan_cloud_pub(startTime);
@@ -162,6 +168,7 @@ class LidarMotionCalibrator : public rclcpp::Node {
   // progress. The parameter filled in is rplidar A1
   void scan_cal_pub(const std::vector<double>& ranges,
                     const std::vector<double>& angles,
+                    const std::vector<float>& intensities_raw,
                     sensor_msgs::msg::LaserScan& sourceScan) {
     // Define sensor_msgs::msg::LaserScan data
     sensor_msgs::msg::LaserScan tempScan;
@@ -180,21 +187,18 @@ class LidarMotionCalibrator : public rclcpp::Node {
 
     tempScan.ranges.clear();
     tempScan.intensities.clear();
-    tempScan.ranges.resize(
-        ranges.size() *
-        3);  // The amount of data is increased to three times the original,
-             // which is equivalent to the resolution of the angle increment is
-             // increased by three times to improve the accuracy of motion
-             // distortion correction
-    tempScan.intensities.resize(ranges.size() * 3);
-
+    size_t new_size = ranges.size() * 3;
+    tempScan.ranges.assign(new_size, std::numeric_limits<float>::infinity());
+    tempScan.intensities.assign(new_size, 0.0f);
+    tempScan.angle_increment = (tempScan.angle_max - tempScan.angle_min) / (new_size - 1);
+    tempScan.angle_max = tempScan.angle_min + tempScan.angle_increment * (new_size - 1);
     // Fill the radar data to judge whether the filling is correct
     for (size_t i = 0; i < ranges.size(); ++i) {
       int index =
           (angles[i] - tempScan.angle_min) / tempScan.angle_increment + 0.5;
       if (index > ranges.size() * 3 - 1 || index < 0) continue;
       tempScan.ranges[index] = ranges[i];
-      tempScan.intensities[index] = 15.0;  // This may be useless
+      tempScan.intensities[index] = intensities_raw[i];
     }
 //====================================================
 //===========================
@@ -278,9 +282,10 @@ class LidarMotionCalibrator : public rclcpp::Node {
       RCLCPP_ERROR_STREAM(rclcpp::get_logger("laser_undistortion"),
                           "Error getting transform: " << ex.what());
       //throw;
+      return false;
     }
 
-    return true;
+    return false;
   }
   tf2Scalar getYawFromQuaternion(const tf2::Quaternion& quat) {
     tf2::Matrix3x3 matrix(quat);
@@ -454,7 +459,7 @@ class LidarMotionCalibrator : public rclcpp::Node {
     }
 
     // 5000us to segment
-    int64_t interpolation_time_duration = 50 * 1000 * 1000;  // unit us
+    const int64_t interpolation_time_duration_ns = 5 * 1000 * 1000;   // unit us
 
     tf2::Transform frame_base_pose;
     tf2::Transform frame_start_pose;
@@ -462,10 +467,9 @@ class LidarMotionCalibrator : public rclcpp::Node {
     tf2::Transform frame_end_pose;
 
     // Start time us
-    int64_t start_time = startTime.nanoseconds();  // The conversion unit is us
-    int64_t end_time = endTime.nanoseconds();
-    int64_t time_inc = (end_time - start_time) /
-                       beamNumber;  // time interval of each laser data, unit us
+    int64_t start_time_ns = startTime.nanoseconds();
+    int64_t end_time_ns = endTime.nanoseconds();
+    int64_t time_inc_ns = (end_time_ns - start_time_ns) / beamNumber;
 
     // The starting coordinates of the currently interpolated segment
     int start_index = 0;
@@ -476,13 +480,13 @@ class LidarMotionCalibrator : public rclcpp::Node {
 
     // Get the pose of lidar in odom coordinate system at time t
     // frame_start_pose, frame_end_pose
-    if (!getLaserPose(frame_start_pose, rclcpp::Time(start_time))) {
+    if (!getLaserPose(frame_start_pose, startTime)) {
       RCLCPP_WARN_STREAM(rclcpp::get_logger("laser_undistortion"),
                          "Not Start Pose,Can not Calib");
       return;
     }
 
-    if (!getLaserPose(frame_end_pose, rclcpp::Time(end_time))) {
+    if (!getLaserPose(frame_end_pose, endTime)) {
       RCLCPP_WARN_STREAM(rclcpp::get_logger("laser_undistortion"),
                          "Not End Pose, Can not Calib");
       return;
@@ -494,12 +498,9 @@ class LidarMotionCalibrator : public rclcpp::Node {
     for (int i = 0; i < beamNumber; i++) {
       // Piecewise linear, the size of the time period is
       // interpolation_time_duration=5000us
-      int64_t mid_time =
-          start_time +
-          time_inc * (i - start_index);  // mid_time and start_time here are
-                                         // reused multiple times
-      if (mid_time - start_time > interpolation_time_duration ||
-          (i == beamNumber - 1)) {
+
+      int64_t mid_time = start_time_ns + time_inc_ns * (i - start_index);
+      if (mid_time - start_time_ns > interpolation_time_duration_ns || (i == beamNumber-1)) {
         cnt++;
         // Get the posture of the temporary end frame_mid_pose in the odometer,
         // corresponding to a laser beam
@@ -520,7 +521,7 @@ class LidarMotionCalibrator : public rclcpp::Node {
                                 interp_count);
 
         // Update time
-        start_time = mid_time;
+        start_time_ns = mid_time;
         start_index = i;  // To facilitate the calculation of the number of
                           // laser points in the segment
         frame_start_pose = frame_mid_pose;
