@@ -4,7 +4,7 @@
 #include <thread>
 
 ZLAC8015D::ZLAC8015D(rclcpp::Node* node, const std::string& can_interface,
-                     uint8_t node_id)
+                     uint8_t node_id, std::function<void()> on_receive_callback)
     : node_(node),
       can_interface_(can_interface),
       node_id_(node_id),
@@ -27,6 +27,7 @@ ZLAC8015D::ZLAC8015D(rclcpp::Node* node, const std::string& can_interface,
       node_->create_publisher<std_msgs::msg::String>("zlac8015d/error", 10);
   wheel_circumference_ =
       node_->get_parameter("wheel_radius").as_double() * 2.0 * M_PI;
+  on_receive_callback_ = on_receive_callback;
   while (rclcpp::ok() && can_pub_->get_subscription_count() == 0) {
     rclcpp::sleep_for(std::chrono::milliseconds(100));
   }
@@ -164,13 +165,15 @@ bool ZLAC8015D::reset_error() {
 
 void ZLAC8015D::get_wheel_info(double& left_pos, double& right_pos,
                                double& left_vel, double& right_vel,
-                               double& left_torque, double& right_torque) {
+                               double& left_torque, double& right_torque,
+                              rclcpp::Time& last_feedback_time) {
   left_pos = -left_wheel_position_;
   right_pos = right_wheel_position_;
   left_vel = -left_wheel_velocity_;
   right_vel = right_wheel_velocity_;
   left_torque = -left_wheel_torque_;
   right_torque = right_wheel_torque_;
+  last_feedback_time = last_feedback_time_;
 
 }
 
@@ -194,6 +197,10 @@ void ZLAC8015D::can_frame_callback(const can_msgs::msg::Frame::SharedPtr msg) {
 
     left_wheel_position_ += ((left_wheel_velocity / 60.0) * M_PI * 2) * dt;
     right_wheel_position_ += ((right_wheel_velocity / 60.0) * M_PI * 2) * dt;
+    last_feedback_time_ = node_->now();
+    if(on_receive_callback_) {
+      on_receive_callback_();
+    }
 
   } else if (msg->id == (0x280 + node_id_)) {
     left_wheel_torque_ =
@@ -282,6 +289,11 @@ bool ZLAC8015D::send_sdo(uint16_t index, uint8_t sub_index, uint8_t cmd,
       return false;
     }
   }
+  if(is_wait_for_response) {
+    RCLCPP_INFO(node_->get_logger(), "SDO request success, index: %d", index);
+    RCLCPP_INFO(node_->get_logger(), "SDO wait time: %.3f seconds",
+                (node_->now() - time_start).seconds());
+  }
 
   return true;
 }
@@ -334,7 +346,7 @@ void ZLAC8015D::set_velocity_auto_feedback(uint16_t time_ms) {
   }
 
   uint16_t time_tmp = time_ms * 2;
-  data = {time_tmp & 0xff, time_tmp >> 8, 0x00, 0x00};
+  data = {(uint8_t)(time_tmp & 0x00ff), (uint8_t)(time_tmp >> 8), 0x00, 0x00};
   if (send_sdo(0x1800, 0x05, ZLAC_SDO_WRITE_2BYTE, data) ==
       false) {  // 设置定时器周期
     RCLCPP_ERROR(node_->get_logger(), "Failed to set PDO timer period");
@@ -372,7 +384,7 @@ void ZLAC8015D::set_torque_auto_feedback(uint16_t time_ms) {
   }
 
   uint16_t time_tmp = time_ms * 2;
-  data = {time_tmp & 0xff, time_tmp >> 8, 0x00, 0x00};
+  data = {(uint8_t)(time_tmp & 0x00ff), (uint8_t)(time_tmp >> 8), 0x00, 0x00};
   if (send_sdo(0x1801, 0x05, ZLAC_SDO_WRITE_2BYTE, data) ==
       false) {  // 设置定时器周期
     RCLCPP_ERROR(node_->get_logger(), "Failed to set PDO timer period");
