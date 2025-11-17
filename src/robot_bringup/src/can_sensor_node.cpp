@@ -312,8 +312,6 @@ private:
 				static_cast<float>((data[0] << 8) | data[1]) / 1000.0f;  // mV转V
 
 			float percentage = volPercent(battery_msg.voltage) / 100.0f;
-			// 限制百分比在 0~1 之间
-			percentage = std::min(std::max(percentage, 0.0f), 1.0f);
 			// 平滑处理
 			battert_vector_.push_back(percentage);
 			if(battert_vector_.size() > 5){
@@ -323,7 +321,8 @@ private:
 				percentage += val;
 			}
 			percentage /= static_cast<float>(battert_vector_.size());
-		  	battery_msg.percentage = percentage;
+			// 限制百分比在 0~1 之间
+		  	battery_msg.percentage = std::min(std::max(percentage, 0.0f), 1.0f);
 			battery_msg.current =
 				static_cast<float>((data[2] << 8) | data[3]) / 1000.0f;  // mA转A
 			current_battery_.store(battery_msg.voltage);
