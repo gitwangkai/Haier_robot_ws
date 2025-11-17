@@ -124,13 +124,27 @@ class WaypointFollower(Node):
         pose_orientation.w = q[3]
         return pose_orientation
 
+    def _is_valid_quaternion(self,q, eps=1e-6):
+        """检查四元数是否合法（是否归一化，是否包含 NaN，是否全 0）"""
+        # 检查是否包含 NaN
+        if any(math.isnan(v) for v in [q.x, q.y, q.z, q.w]):
+            return False
+
+        # 检查是否全 0（一个全 0 四元数不是合法旋转）
+        if abs(q.x) < eps and abs(q.y) < eps and abs(q.z) < eps and abs(q.w) < eps:
+            return False
+
+        # 检查是否单位长度
+        norm = math.sqrt(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w)
+        return abs(norm - 1.0) < eps
     # ------------------ 订阅回调 ------------------
     def nav_pose_callback(self, msg: PoseStamped):
-        self.get_logger().info('Nav task pose received')
-        
         with self.status_lock:
             if self.task_status.status in [self.TASK_WORKING, self.TASK_SUSPEND]:
                 self.get_logger().info('Nav task already running')
+                return
+            if self._is_valid_quaternion(msg.pose.orientation) == False:
+                self.get_logger().info('Nav task pose quaternion invaild')
                 return
             self.task_status.task_type = self.TASK_POINT
             self.task_status.status = self.TASK_WORKING
@@ -147,6 +161,13 @@ class WaypointFollower(Node):
             if self.task_status.status in [self.TASK_WORKING, self.TASK_SUSPEND]:
                 self.get_logger().info('Nav task already running')
                 return
+            if len(msg.poses) == 0:
+                self.get_logger().info(f'Nav task path received empty')
+                return
+            for idx, pose_info in enumerate(msg.poses):
+                if not self.is_valid_quaternion(pose_info.pose.orientation):
+                    self.get_logger().info(f'Nav task path Invalid quaternion at index {idx}')
+                    return
             self.task_status.task_type = self.TASK_CIRCLE
             self.task_status.status = self.TASK_WORKING
 
