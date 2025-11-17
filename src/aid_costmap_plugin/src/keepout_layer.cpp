@@ -241,7 +241,7 @@ KeepoutLayer::updateCosts(
     // Show warning message every 2 seconds to not litter an output
     static auto clock = rclcpp::Clock(RCL_ROS_TIME);
     RCLCPP_WARN_THROTTLE(
-      logger_, clock, 2000,
+      logger_, clock, 10000,
       "KeepoutFilter: Filter mask was not received");
     return;
   }

@@ -48,6 +48,7 @@
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/trigger.hpp"
+#include "robot_bringup/map_utils.hpp"
 
 using namespace std::chrono_literals;
 using namespace std::placeholders;
@@ -401,15 +402,7 @@ class StatusManagerNode : public rclcpp::Node {
       const std::shared_ptr<aid_robot_msgs::srv::MapOperation::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::MapOperation::Response> response) {
     if (slam_status_ == "mapping") {
-      if (MapSaverSaveMap(request->map_file_name) == false) {
-        response->message = "map saver save map file name failed";
-        RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
-                           response->message);
-        StopLaunch(maping_launch_file);
-        response->success = false;
-        slam_status_ = "idle";
-        return;
-      }
+
       if (FinishTrajectory() == false) {
         response->message = "Finish trajectory failde";
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
@@ -424,6 +417,25 @@ class StatusManagerNode : public rclcpp::Node {
         response->message = "cartographer save map file name failed";
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            response->message);
+        StopLaunch(maping_launch_file);
+        response->success = false;
+        slam_status_ = "idle";
+        return;
+      }
+      std::string pbstream_file =
+          std::getenv("HOME") + request->map_file_name + ".pbstream";
+      std::string map_file =
+          std::getenv("HOME") + request->map_file_name;
+      if (robot_bringup::PbstreamToRosMap(pbstream_file, map_file, 0.05) == false) {
+        response->message = "convert pbstream to ros map failed";
+        RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
+                           response->message);
+        //delete  .pbstream file
+        if(std::remove(pbstream_file.c_str())!=0){
+          RCLCPP_ERROR(rclcpp::get_logger("robot_status_manager"),
+                   "delete pbstream file failed");
+        }
+
         StopLaunch(maping_launch_file);
         response->success = false;
         slam_status_ = "idle";
@@ -683,6 +695,7 @@ class StatusManagerNode : public rclcpp::Node {
 };
 
 int main(int argc, char **argv) {
+  google::InitGoogleLogging(argv[0]);
   rclcpp::init(argc, argv);
   auto node = std::make_shared<StatusManagerNode>();
   rclcpp::spin(node->get_node_base_interface());

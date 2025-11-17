@@ -37,7 +37,7 @@ TRAJECTORY_BUILDER_2D.min_range = 0.3
 TRAJECTORY_BUILDER_2D.max_range = 15.0  -- 根据实际有效范围调整，减少噪声影响
 TRAJECTORY_BUILDER_2D.missing_data_ray_length = 1.
 TRAJECTORY_BUILDER_2D.use_imu_data = false
-TRAJECTORY_BUILDER_2D.use_online_correlative_scan_matching = true
+TRAJECTORY_BUILDER_2D.use_online_correlative_scan_matching = false
 
 -- 自适应体素滤波器配置，处理高密度点云
 TRAJECTORY_BUILDER_2D.adaptive_voxel_filter.max_length = 0.5

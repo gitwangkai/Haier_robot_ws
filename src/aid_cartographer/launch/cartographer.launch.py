@@ -62,11 +62,6 @@ def generate_launch_description():
             PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/occupancy_grid.launch.py']),
             launch_arguments={'use_sim_time': use_sim_time, 'resolution': resolution,
                               'publish_period_sec': publish_period_sec}.items(),
-        ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/map_saver_server.launch.py']),
-            launch_arguments={'use_sim_time': use_sim_time}.items(),
-        ),
-        
+        ), 
 
     ])

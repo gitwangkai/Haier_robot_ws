@@ -13,12 +13,15 @@
 
 #include "aid_robot_msgs/srv/map_image.hpp"
 #include "aid_robot_msgs/srv/get_current_map.hpp"
+#include "glog/logging.h"
 
 namespace robot_bringup
 {
     bool GetCurrentMapId(uint32_t &map_id);
     bool GetMapFilePath(int map_id, std::string &map_file_path);
     bool GetCurrentMapPath(std::string &map_file_path);
+    bool PbstreamToRosMap(const std::string& pbstream_filename, const std::string& map_filestem,
+         const double resolution);
 }  // end namespace robot_bringup
 
 #endif  // CUBEBOT3_BRINGUP__MAP_UTILS_HPP_
