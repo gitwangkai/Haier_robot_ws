@@ -255,8 +255,8 @@ class MapManagerNode(Node):
             sql_query_map_list = "select id, name, create_timestamp from map where creator_id=0"
             result = self.conn.execSQL(sql_query_map_list)
 
-            response.success = len(result) > 0
-            if response.success:
+            response.success = True
+            if len(result) > 0:
                 response.map_list = json.dumps(result)
                 #print("get_map_list ok") # debug print
 
@@ -406,8 +406,8 @@ class MapManagerNode(Node):
         try:
             sql_get_data_list = f"select id, frame_id, point_list from {request.data_type} where map_id=? and creator_id=?"
             result = self.conn.execSQL(sql_get_data_list, map_id)
-            response.success = len(result) > 0
-            if response.success:
+            response.success = True
+            if len(result) > 0:
                 # print("get_data_list ok") # debug print
                 response.message = json.dumps(result)
             else:
@@ -428,8 +428,8 @@ class MapManagerNode(Node):
         print(f"get_forbidden_callback cmd: {sql_get_data}")
         try:
             result = self.conn.execSQL(sql_get_data, data_id)
-            response.success = len(result) > 0
-            if response.success:
+            response.success = True
+            if len(result) > 0:
                 print(f"get_forbidden_callback ok {result} type of result {type(result)}")
                 for forbidden_item in result:
                     # 防止地图的禁止线数据又错误的空字符串的情况，所以增加一个检查，避免在转换json对象时出错导致失败
@@ -444,7 +444,6 @@ class MapManagerNode(Node):
                         break
             else:
                 print("get_forbidden_callback no data") # debug print
-                response.success = True
                 response.message = []  # "forbidden not found"
         except Exception as e:
             print("get_forbidden_callback error") # debug print
