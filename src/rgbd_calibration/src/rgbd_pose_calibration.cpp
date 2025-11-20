@@ -114,6 +114,8 @@ private:
                             "Calibration timeout (%.1f sec)!", elapsed);
                 return;
             }
+        } else {
+            return;
         }
 
         // 转换点云数据
