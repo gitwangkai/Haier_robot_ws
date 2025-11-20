@@ -45,26 +45,10 @@ class DiffDriveController : public rclcpp::Node {
     control_period_ = this->get_parameter("control_period").as_double();
     remote_linear_x_limit_ = this->get_parameter("remote_linear_x_limit").as_double();
     remote_angular_z_limit_ = this->get_parameter("remote_angular_z_limit").as_double();
-    // 初始化电机控制器
-    motor_controller_ =
-        std::make_unique<ZLAC8015D>(this, can_interface, node_id);
 
-    motor_controller_->set_velocity_auto_feedback(50);  // 设置自动反馈时间50ms
-    motor_controller_->set_torque_auto_feedback(50);
-    if (!motor_controller_->connect()) {
-      RCLCPP_ERROR(this->get_logger(), "Failed to connect to motor controller");
-      rclcpp::shutdown();
-      return;
-    }
-    rclcpp::sleep_for(std::chrono::milliseconds(100));
-
-    if (!motor_controller_->enable()) {
-      RCLCPP_ERROR(this->get_logger(), "Failed to enable motors");
-      rclcpp::shutdown();
-      return;
-    }
-
-    // 创建cmd_vel订阅器
+    // 初始化IMU数据标志
+    imu_data_received_ = false;
+        // 创建cmd_vel订阅器
     cmd_vel_sub_ = this->create_subscription<geometry_msgs::msg::Twist>(
         "cmd_vel", 10,
         std::bind(&DiffDriveController::cmdVelCallback, this,
@@ -86,14 +70,34 @@ class DiffDriveController : public rclcpp::Node {
     // 创建TF广播器
     tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
 
+    // 初始化电机控制器
+    motor_controller_ =
+        std::make_unique<ZLAC8015D>(this, can_interface, node_id, std::bind(&DiffDriveController::publishOdometry, this));
+
+    motor_controller_->set_velocity_auto_feedback(50);  // 设置自动反馈时间50ms
+    motor_controller_->set_torque_auto_feedback(50);
+    if (!motor_controller_->connect()) {
+      RCLCPP_ERROR(this->get_logger(), "Failed to connect to motor controller");
+      rclcpp::shutdown();
+      return;
+    }
+    rclcpp::sleep_for(std::chrono::milliseconds(100));
+
+    if (!motor_controller_->enable()) {
+      RCLCPP_ERROR(this->get_logger(), "Failed to enable motors");
+      rclcpp::shutdown();
+      return;
+    }
+
+
+
     // 创建定时器发布odom
-    timer_ = this->create_wall_timer(
-        std::chrono::milliseconds(50),
-        std::bind(&DiffDriveController::publishOdometry, this));
+    // timer_ = this->create_wall_timer(
+    //     std::chrono::milliseconds(50),
+    //     std::bind(&DiffDriveController::publishOdometry, this));
     last_set_speed_time_ = this->now().seconds();
     
-    // 初始化IMU数据标志
-    imu_data_received_ = false;
+
     last_remote_control_time_ = this->get_clock()->now();
     control_timer_ = this->create_wall_timer(
         std::chrono::duration<double>(control_period_),
@@ -228,8 +232,10 @@ class DiffDriveController : public rclcpp::Node {
   void publishOdometry() {
     // 获取轮子位置和速度
     double left_pos, right_pos, left_vel, right_vel, left_torque, right_torque;
+    rclcpp::Time last_feedback_time;
     motor_controller_->get_wheel_info(left_pos, right_pos, left_vel,
-                                      right_vel, left_torque, right_torque);
+                                      right_vel, left_torque, right_torque,
+                                    last_feedback_time);
     
     pubJointState("wheel_right_joint", right_pos, right_vel, right_torque);
     pubJointState("wheel_left_joint", left_pos, left_vel, left_torque);
@@ -239,7 +245,7 @@ class DiffDriveController : public rclcpp::Node {
     double angular = (right_vel - left_vel)  / wheelbase_length_;
 
     // 更新时间间隔
-    auto current_time = this->now();
+    auto current_time = last_feedback_time;
     double dt = (current_time - last_time_).seconds();
     if (dt <= 0.0) {
       dt = 0.05;  // 默认50ms
@@ -294,7 +300,12 @@ class DiffDriveController : public rclcpp::Node {
     // 设置速度
     odom_msg->twist.twist.linear.x = linear;
     odom_msg->twist.twist.linear.y = 0.0;
-    odom_msg->twist.twist.angular.z = angular;
+    {
+      std::lock_guard<std::mutex> lock(imu_mutex_);
+      odom_msg->twist.twist.angular.x = last_imu_msg_.angular_velocity.x;
+      odom_msg->twist.twist.angular.y = last_imu_msg_.angular_velocity.y;
+      odom_msg->twist.twist.angular.z = last_imu_msg_.angular_velocity.z;
+    }
 
     // 速度协方差
     odom_msg->twist.covariance[0] = 0.1;  // linear x

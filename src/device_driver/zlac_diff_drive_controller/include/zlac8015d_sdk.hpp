@@ -57,9 +57,10 @@
 
 class ZLAC8015D {
 public:
-    ZLAC8015D(rclcpp::Node* node, const std::string& can_interface, uint8_t node_id);
+    ZLAC8015D(rclcpp::Node* node, const std::string& can_interface, uint8_t node_id, std::function<void()> on_receive_callback = nullptr);
     ~ZLAC8015D();
-
+    
+    
     bool connect();
     void disconnect();
     bool set_mode(uint8_t mode);
@@ -72,7 +73,8 @@ public:
     bool reset_error();
     void get_wheel_info(double& left_pos, double& right_pos, 
                         double& left_vel, double& right_vel, 
-                        double& left_torque, double& right_torque);
+                        double& left_torque, double& right_torque
+                       , rclcpp::Time& last_feedback_time);
     void can_frame_callback(const can_msgs::msg::Frame::SharedPtr msg);
     void set_velocity_auto_feedback(uint16_t time_ms);
     void set_torque_auto_feedback(uint16_t time_ms);
@@ -90,6 +92,7 @@ private:
     std::string parse_error_code(uint32_t error);
     
     rclcpp::Node* node_;
+    std::function<void()> on_receive_callback_;
     rclcpp::Subscription<can_msgs::msg::Frame>::SharedPtr can_sub_;
     rclcpp::Publisher<can_msgs::msg::Frame>::SharedPtr can_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
@@ -106,6 +109,7 @@ private:
     double right_wheel_velocity_;
     double left_wheel_torque_;
     double right_wheel_torque_;
+    rclcpp::Time last_feedback_time_;
     // Conversion factors
     const double encoder_resolution_ = 1024.0; // 编码器分辨率
     double wheel_circumference_ = 0.2;   // 轮子周长(m)

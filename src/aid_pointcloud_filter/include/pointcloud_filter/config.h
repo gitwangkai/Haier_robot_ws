@@ -48,6 +48,10 @@ class Config {
   double ramp_voxel_grid_size_;
   double ror_radius_;
   int ror_min_pts_;
+  double base_max_x_;
+  double base_max_y_;
+  double base_min_y_;
+
 
   std::vector<double> blind_area_min_point_;
   std::vector<double> blind_area_max_point_;
@@ -106,6 +110,9 @@ class Config {
     READ_PARAM(double, "ramp_voxel_grid_size", ramp_voxel_grid_size_, 0.1);
     READ_PARAM(double, "ror_radius", ror_radius_, 0.3);
     READ_PARAM(int, "ror_min_pts_", ror_min_pts_, 3);
+    READ_PARAM(double, "base_max_x", base_max_x_, 1.5);
+    READ_PARAM(double, "base_max_y", base_max_y_, 0.7);
+    READ_PARAM(double, "base_min_y", base_min_y_, -0.7);
 
     nav2_util::declare_parameter_if_not_declared(
         node, "blind_area_min_point",
