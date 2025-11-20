@@ -245,6 +245,8 @@ class DockServiceServer : public rclcpp::Node {
       const std::shared_ptr<aid_robot_msgs::srv::SetString::Request>,
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
     geometry_msgs::msg::PoseStamped current_pose;
+    last_dock_result_ = "";
+    dock_result_ = "";
     if (getRobotPose(current_pose) == false) {
       response->success = false;
       response->message = "Failed to get current robot pose";
