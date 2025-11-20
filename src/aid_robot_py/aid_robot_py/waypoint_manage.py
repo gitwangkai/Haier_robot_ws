@@ -143,9 +143,9 @@ class WaypointFollower(Node):
             if self.task_status.status in [self.TASK_WORKING, self.TASK_SUSPEND]:
                 self.get_logger().info('Nav task already running')
                 return
-            if self._is_valid_quaternion(msg.pose.orientation) == False:
-                self.get_logger().info('Nav task pose quaternion invaild')
-                return
+            # if self._is_valid_quaternion(msg.pose.orientation) == False:
+            #     self.get_logger().info('Nav task pose quaternion invaild')
+            #     return
             self.task_status.task_type = self.TASK_POINT
             self.task_status.status = self.TASK_WORKING
         # return
@@ -164,10 +164,10 @@ class WaypointFollower(Node):
             if len(msg.poses) == 0:
                 self.get_logger().info(f'Nav task path received empty')
                 return
-            for idx, pose_info in enumerate(msg.poses):
-                if not self.is_valid_quaternion(pose_info.pose.orientation):
-                    self.get_logger().info(f'Nav task path Invalid quaternion at index {idx}')
-                    return
+            # for idx, pose_info in enumerate(msg.poses):
+            #     if not self._is_valid_quaternion(pose_info.pose.orientation):
+            #         self.get_logger().info(f'Nav task path Invalid quaternion at index {idx}')
+            #         return
             self.task_status.task_type = self.TASK_CIRCLE
             self.task_status.status = self.TASK_WORKING
 
@@ -195,11 +195,12 @@ class WaypointFollower(Node):
         cmd = request.cmd.lower()
         self.get_logger().info(f'PatrolControlCallback: {cmd}')
         if cmd == 'cancel':
-            self.is_pause = False
             self.new_goal = False
             self.cancel_all_goals()
-            # with self.status_lock:
-            #     self.task_status.status = self.TASK_CANCEL
+            if self.is_pause == True:
+                with self.status_lock:
+                    self.task_status.status = self.TASK_CANCEL
+            self.is_pause = False
         elif cmd == 'pause':
             with self.status_lock:
                 self.task_status.status = self.TASK_SUSPEND
@@ -251,6 +252,16 @@ class WaypointFollower(Node):
     def feedback_callback(self, feedback_msg):
         pass  # 可处理 feedback
 
+    def __CirclePathPoint(self):
+        if self.current_index >= len(self.current_goal_list) - 1:
+            self.current_index = 0
+            self.new_goal = True
+            self.send_next_goal()
+        else:
+            self.current_index += 1
+            self.new_goal = True
+            self.send_next_goal()
+
     def result_callback(self, future):
         result = future.result()
         goal_status = result.status
@@ -263,31 +274,31 @@ class WaypointFollower(Node):
 
         with self.status_lock:
             if goal_status == GoalStatus.STATUS_ABORTED:
-                self.task_status.status = self.TASK_FAILED
-                self.get_logger().warn(f'Navigation to goal {self.current_index} failed')
+                if self.task_status.task_type == self.TASK_CIRCLE:
+                    self.get_logger().warn(f'Navigation circle to goal {self.current_index} failed')
+                    self.__CirclePathPoint()
+                else:
+                    self.task_status.status = self.TASK_FAILED
+                    self.get_logger().warn(f'Navigation point to goal {self.current_index} failed')
                 return
             elif goal_status == GoalStatus.STATUS_CANCELED:
                 self.task_status.status = self.TASK_CANCEL
                 self.get_logger().info(f'Navigation to goal {self.current_index} canceled')
                 return
             elif goal_status == GoalStatus.STATUS_SUCCEEDED:
-                if self.current_index >= len(self.current_goal_list) - 1:
-                    if self.task_status.task_type == self.TASK_POINT:
-                        self.task_status.status = self.TASK_SUCCESS
-                        self.get_logger().info('Completed all nav pose actions')
-                    else:
-                        # 循环巡逻
-                        self.current_index = 0
-                        self.new_goal = True
-                        self.send_next_goal()
-                        return
+                if self.task_status.task_type == self.TASK_POINT:
+                    self.task_status.status = self.TASK_SUCCESS
+                    self.get_logger().info('Completed all nav pose actions')
                 else:
-                    self.current_index += 1
-                    self.new_goal = True
-                    self.send_next_goal()
+                    self.__CirclePathPoint()
             else:
-                self.task_status.status = self.TASK_FAILED
-                self.get_logger().warn(f'Unknown goal status: {goal_status}')
+                if self.task_status.task_type == self.TASK_CIRCLE:
+                    self.get_logger().warn(f'Unknown circle goal status {goal_status} failed')
+                    self.__CirclePathPoint()
+                else:
+                    self.task_status.status = self.TASK_FAILED
+                    self.get_logger().warn(f'Unknown goal status: {goal_status}')
+
 
     # ------------------ 取消目标 ------------------
     def cancel_all_goals(self):
