@@ -43,6 +43,8 @@ public:
         //this->declare_parameter<std::string>("start_calib_rgbd_sub_name", "/calibrate_down_rgbd");
         this->declare_parameter<std::string>("rgbd_pos_calib_status_pub_name", "/rgbd_calib_status");
         this->declare_parameter<bool>("publish_static_tf", true);  // 添加静态TF发布参数
+        this->declare_parameter<double>("min_valid_distance", 0.3);
+        this->declare_parameter<double>("calib_timeout", 20.0);
 
 
         // 获取参数
@@ -56,6 +58,8 @@ public:
         start_calib_topic_ = this->get_parameter("start_calib_rgbd_sub_name").as_string();
         calib_status_topic_ = this->get_parameter("rgbd_pos_calib_status_pub_name").as_string();
         publish_static_tf_ = this->get_parameter("publish_static_tf").as_bool();
+        min_valid_distance_ = this->get_parameter("min_valid_distance").as_double();
+        calib_timeout_ = this->get_parameter("calib_timeout").as_double();
 
         // 创建发布者和订阅者
         calib_status_pub_ = this->create_publisher<std_msgs::msg::UInt8>(calib_status_topic_, 10);
@@ -97,7 +101,20 @@ private:
     {
         got_pointcloud_ = true;
         
-        if (!need_calib_) {
+        if (need_calib_) {
+            auto now = this->now();
+            double elapsed = (now - calib_start_time_).seconds();
+            if (elapsed > calib_timeout_) {
+                need_calib_ = false;
+                std_msgs::msg::UInt8 status_msg;
+                status_msg.data = CALIB_STATE_RGBD_FAILED;
+                calib_status_pub_->publish(status_msg);
+
+                RCLCPP_ERROR(this->get_logger(), 
+                            "Calibration timeout (%.1f sec)!", elapsed);
+                return;
+            }
+        } else {
             return;
         }
 
@@ -105,9 +122,28 @@ private:
         pcl::PointCloud<pcl::PointXYZ> cloud;
         pcl::fromROSMsg(*msg, cloud);
 
-        if (cloud.empty()) {
+        // 过滤距离过小的无效点
+        pcl::PointCloud<pcl::PointXYZ> filtered_cloud;
+        filtered_cloud.reserve(cloud.size());
+
+        for (const auto &p : cloud.points) {
+            // double dist = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+            if (abs(p.x) > min_valid_distance_ ||
+                abs(p.y) > min_valid_distance_ ||
+                abs(p.z) > min_valid_distance_) {
+                filtered_cloud.push_back(p);
+            }
+        }
+
+        if (filtered_cloud.empty()) {
+            RCLCPP_WARN(this->get_logger(), 
+                        "Filtered cloud empty (no points > %.3f m)", min_valid_distance_);
             return;
         }
+
+        RCLCPP_DEBUG(this->get_logger(), 
+                    "Filtered pointcloud: original=%zu, filtered=%zu", 
+                    cloud.size(), filtered_cloud.size());
 
         // 平面分割
         pcl::ModelCoefficients::Ptr coefficients(new pcl::ModelCoefficients);
@@ -118,7 +154,7 @@ private:
         seg.setModelType(pcl::SACMODEL_PLANE);
         seg.setMethodType(pcl::SAC_RANSAC);
         seg.setDistanceThreshold(distance_threshold_);
-        seg.setInputCloud(cloud.makeShared());
+        seg.setInputCloud(filtered_cloud.makeShared());
         seg.segment(*inliers, *coefficients);
 
         if (inliers->indices.empty()) {
@@ -222,6 +258,7 @@ private:
         RCLCPP_INFO(this->get_logger(), "Starting RGBD position calibration");
         need_calib_ = true;
         calib_count_ = 0;
+        calib_start_time_ = this->now();
         resp->success = true;
         resp->message = "calibration start";
         
@@ -356,6 +393,9 @@ private:
     bool got_pointcloud_;
     bool has_calibration_;
     bool publish_static_tf_; 
+    double min_valid_distance_;
+    double calib_timeout_;
+    rclcpp::Time calib_start_time_;   // 标定启动时间
 
     // ROS2组件
     rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr calib_status_pub_;
