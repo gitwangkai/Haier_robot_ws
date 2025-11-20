@@ -540,8 +540,20 @@ void PointCloudFilter::CloudCallback(
   *cloud_merge = *roi_in_cloud_ptr + *roi_out_cloud_ptr;
   }
 
+  pcl::PointCloud<pcl::PointXYZ> filtered_cloud;
+  filtered_cloud.reserve(cloud_merge->size());
+
+  for (const auto &p : cloud_merge->points) {
+      // double dist = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+      if (p.x < cfg_->base_max_x_ &&
+          p.y < cfg_->base_max_y_ && 
+          p.y > cfg_->base_min_y_) {
+          filtered_cloud.push_back(p);
+      }
+  }
+
   auto cloud_merge_msg = std::make_unique<sensor_msgs::msg::PointCloud2>();
-  pcl::toROSMsg(*cloud_merge, *cloud_merge_msg);
+  pcl::toROSMsg(filtered_cloud, *cloud_merge_msg);
   cloud_merge_msg->header.frame_id = cfg_->pub_frame_;
   cloud_merge_msg->header.stamp = msg->header.stamp;
 

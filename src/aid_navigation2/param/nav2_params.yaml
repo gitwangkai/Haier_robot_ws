@@ -673,6 +673,9 @@ cloud_filter_up_rgbd_node:
     diff_distance_threshold: 0.05
     is_filter_ramp: false
     ramp_voxel_grid_size: 0.05
+    base_max_x: 1.5  # 限定pub_frame 下的点云范围
+    base_max_y: 0.7
+    base_min_y: -0.7
     rectangles: ["rectangle1","rectangle2"]
     rectangle1:
       x_min: 47.2
@@ -711,6 +714,9 @@ cloud_filter_down_rgbd_node:
     diff_distance_threshold: 0.05
     is_filter_ramp: false
     ramp_voxel_grid_size: 0.05
+    base_max_x: 2.0  # 限定pub_frame 下的点云范围
+    base_max_y: 1.0
+    base_min_y: -1.0
     rectangles: ["rectangle1","rectangle2"]
     rectangle1:
       x_min: 47.2
