@@ -38,24 +38,31 @@ def generate_launch_description():
             output='screen',
             parameters=[rsp_params, {'use_sim_time': use_sim_time}]),
         Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        name='static_tf_pub_depth_camera2',
-        arguments=[
-            "0", "0", "0",           # x y z
-            "-1.570", "0", "-1.570", # yaw pitch roll (注意顺序)
-            "rgbd_camera_link_2",    # parent frame
-            "depth_camera_link_2"    # child frame
-        ]),
+            package='tf2_ros',
+            executable='static_transform_publisher',
+            name='static_tf_pub_depth_camera2',
+            arguments=[
+                "--x", "0",
+                "--y", "0",
+                "--z", "0",
+                "--roll", "-1.570",
+                "--pitch", "0",
+                "--yaw", "-1.570",
+                "--frame-id", "rgbd_camera_link_2",
+                "--child-frame-id", "depth_camera_link_2"
+            ]),
         Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        name='static_tf_pub_depth_camera1',
-        arguments=[
-            "0", "0", "0",           # x y z
-            "-1.570", "0", "-1.570", # yaw pitch roll (注意顺序)
-            "rgbd_camera_link",    # parent frame
-            "depth_camera_link"    # child frame
-        ]),
-
+            package='tf2_ros',
+            executable='static_transform_publisher',
+            name='static_tf_pub_depth_camera1',
+            arguments=[
+                "--x", "0",
+                "--y", "0",
+                "--z", "0",
+                "--roll", "-1.570",
+                "--pitch", "0",
+                "--yaw", "-1.570",
+                "--frame-id", "rgbd_camera_link",
+                "--child-frame-id", "depth_camera_link"
+            ])
     ])
