@@ -15,7 +15,7 @@
 #include "tf2/utils.h"
 #include "robot_bringup/thread_waker.hpp"
 #include "aid_robot_msgs/msg/bool_sensor.hpp"
-
+#include "filter_factory.h"
 
 static rclcpp::Logger LOGGER = rclcpp::get_logger("can_sensor");
 
@@ -154,6 +154,7 @@ class CANSensorNode : public rclcpp::Node {
 		can_sub_ = this->create_subscription<can_msgs::msg::Frame>(
 			"/CAN/can1/receive", 10,
 			std::bind(&CANSensorNode::can_callback, this, std::placeholders::_1));
+		voltage_filter_ = aidlux::createFilter(aidlux::FilterStrategy::TRIMMED_MEAN, 10);
 		// power_on();
 		// ptz_power_switch();
 	}
@@ -310,7 +311,8 @@ private:
 			auto battery_msg = sensor_msgs::msg::BatteryState();
 			battery_msg.voltage =
 				static_cast<float>((data[0] << 8) | data[1]) / 1000.0f;  // mV转V
-
+			voltage_filter_->push(battery_msg.voltage);
+			battery_msg.voltage = voltage_filter_->apply();
 			float percentage = volPercent(battery_msg.voltage) / 100.0f;
 			// 平滑处理
 			battert_vector_.push_back(percentage);
@@ -633,6 +635,7 @@ private:
 	std::atomic<double> current_battery_;
 	double target_battery_;
 	std::vector<float> battert_vector_;
+	std::unique_ptr<aidlux::Filter> voltage_filter_;
 };
 
 int main(int argc, char *argv[]) {
