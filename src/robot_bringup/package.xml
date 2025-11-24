@@ -21,6 +21,7 @@
   <depend>cartographer_ros</depend>
   <depend>cartographer</depend>
   <depend>rclcpp</depend>
+  <depend>aid_filter</depend>
   <depend>serial_driver</depend>
   <depend>pcl_ros</depend>
   <depend>pcl_conversions</depend>

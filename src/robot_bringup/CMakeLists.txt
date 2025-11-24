@@ -34,6 +34,7 @@ find_package(pcl_ros REQUIRED)
 find_package(pcl_conversions REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(opennav_docking_msgs REQUIRED)
+find_package(aid_filter REQUIRED)
 
 include_directories(
   include
@@ -60,6 +61,7 @@ set(DEPENDENCIES
   "pcl_conversions"
   "visualization_msgs"
   "opennav_docking_msgs"
+  "aid_filter"
 )
 
 add_library(robot_bringup_lib SHARED
