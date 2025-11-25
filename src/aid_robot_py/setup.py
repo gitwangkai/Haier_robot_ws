@@ -13,6 +13,7 @@ setup(
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name), glob('aid_robot_py/*.py')),
         ('db', ['db/db.sql']),
+        (os.path.join('share', package_name), ['aid_robot_py/11s-poseint8.bin']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -23,6 +24,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
+            'tracker = aid_robot_py.tracker:main',
             'launch_manager_node = aid_robot_py.launch_manager:main',
             'map_manager_node = aid_robot_py.map_manager_server:main',
             'ai_manager_node = aid_robot_py.ai_manager_server:main',
