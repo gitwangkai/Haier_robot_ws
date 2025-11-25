@@ -13,6 +13,7 @@
   <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
   <depend>can_msgs</depend>
+  <depend>aid_filter</depend>
   
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

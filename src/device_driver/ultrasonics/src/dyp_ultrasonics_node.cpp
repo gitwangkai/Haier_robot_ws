@@ -10,7 +10,7 @@
 #include <unistd.h>
 #include <cstring>
 #include <thread>
-
+#include "filter_factory.h"
 using namespace std::chrono_literals;
 
 class UltrasonicCanNode : public rclcpp::Node {
@@ -35,8 +35,12 @@ public:
         fov_ = this->get_parameter("field_of_view").as_double();
         can_interface_ = this->get_parameter("can_interface").as_string();
         request_rate_ = this->get_parameter("request_rate").as_int();
-
-        ultrasonic_pub_ = this->create_publisher<sensor_msgs::msg::Range>(range_topic_, 10);
+        auto custom_qos = rclcpp::QoS(rclcpp::KeepLast(20)) 
+            .reliability(RMW_QOS_POLICY_RELIABILITY_RELIABLE)
+            .durability(RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL);
+        ultrasonic_pub_ = 
+            this->create_publisher<sensor_msgs::msg::Range>(
+            range_topic_, custom_qos);
 
         // 初始化物理 CAN socket
         if (!initCAN()) {
@@ -51,7 +55,7 @@ public:
 
         // 启动接收线程
         can_receive_thread_ = std::thread(&UltrasonicCanNode::receiveLoop, this);
-
+        angular_vel_filter_ = aidlux::createFilter(aidlux::FilterStrategy::TRIMMED_MEAN, 10);
         RCLCPP_INFO(this->get_logger(), "Ultrasonic CAN node started on %s (rate: %d Hz)",
                     can_interface_.c_str(), request_rate_);
     }
@@ -133,17 +137,14 @@ private:
                 range_msg.field_of_view = fov_;
                 range_msg.min_range = min_range_;
                 range_msg.max_range = max_range_;
-                if (raw_mm == 0xFFFD) {
-                    range_msg.range = max_range_ + 1.0f;  // 超出范围
-                    ultrasonic_pub_->publish(range_msg);
-                    RCLCPP_INFO(this->get_logger(), "Distance: Out of Range");
-                } else if (raw_mm == 0xFFFE) {
-                    RCLCPP_WARN(this->get_logger(), "Ultrasonic sensor error reading");
-                } else {
-                    range_msg.range = raw_mm / 1000.0f;
-                    ultrasonic_pub_->publish(range_msg);
-                    RCLCPP_INFO(this->get_logger(), "Distance: %.3f m", range_msg.range);
+                angular_vel_filter_->push(raw_mm / 1000.0f);
+                range_msg.range = angular_vel_filter_->apply();
+                if (raw_mm == 0xFFFD || raw_mm == 0xFFFE) {
+                    range_msg.range = max_range_;  // 超出范围或错误读取
+                    // RCLCPP_WARN(this->get_logger(),
+                    //     "Ultrasonic sensor returned out of range/error value: 0x%X",raw_mm);
                 }
+                ultrasonic_pub_->publish(range_msg);
             }
         }
     }
@@ -162,6 +163,7 @@ private:
     float min_range_;
     float max_range_;
     float fov_;
+    std::unique_ptr<aidlux::Filter> angular_vel_filter_;
 };
 
 int main(int argc, char* argv[]) {
