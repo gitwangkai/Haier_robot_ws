@@ -11,7 +11,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(can_msgs REQUIRED)
-
+find_package(aid_filter REQUIRED)
 # 
 add_executable(dyp_ultrasonics_node
   src/dyp_ultrasonics_node.cpp  # 确保路径正确
@@ -21,6 +21,7 @@ ament_target_dependencies(dyp_ultrasonics_node
   rclcpp
   sensor_msgs
   can_msgs
+  aid_filter
 )
 target_link_libraries(dyp_ultrasonics_node
   yaml-cpp
