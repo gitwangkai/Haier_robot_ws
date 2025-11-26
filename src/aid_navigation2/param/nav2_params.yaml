@@ -240,7 +240,7 @@ local_costmap:
         cost_scaling_factor: 3.0
         inflation_radius: 0.6   # 建议略大于半径 + 安全距离
       range_sensor_layer:
-        plugin: "nav2_costmap_2d::RangeSensorLayer"
+        plugin: "aid_costmap_plugin/RangeSensorLayer"
         enabled: True
         topics: ["/ultrasonic/range"]
         mark_threshold: 0.6
