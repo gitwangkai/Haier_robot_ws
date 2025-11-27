@@ -22,6 +22,7 @@
   <depend>tf2_ros</depend>
   <depend>tf2</depend>
   <depend>pcl_ros</depend>
+  <depend>sensor_msgs</depend>
   <depend>aid_robot_msgs</depend>
 
   <export>
