@@ -70,7 +70,11 @@ namespace aid_costmap_plugin
 class SaftyLayer : public nav2_costmap_2d::CostmapLayer
 {
 public:
-  SaftyLayer() = default;
+  SaftyLayer() {
+    RCLCPP_INFO(logger_, "Creating SaftyLayer plugin");
+    costmap_ =
+        NULL;  // this is the unsigned char* member of parent class Costmap2D.
+  }
 
   /**
    * @brief A destructor

@@ -36,6 +36,7 @@ void SaftyLayer::onInitialize() {
 
   // The topics that we'll subscribe to from the parameter server
   std::string topics_string;
+  RCLCPP_INFO(logger_, "Initializing SaftyLayer plugin");
 
   declareParameter("enabled", rclcpp::ParameterValue(true));
   declareParameter("footprint_clearing_enabled", rclcpp::ParameterValue(true));
@@ -356,34 +357,34 @@ void SaftyLayer::updateBounds(double robot_x, double robot_y, double robot_yaw,
       }
 
       unsigned int index = getIndex(mx, my);
-      costmap_[index] = LETHAL_OBSTACLE;
+      costmap_[index] = FREE_SPACE;
       touch(px, py, min_x, min_y, max_x, max_y);
     }
   }
 
   updateFootprint(robot_x, robot_y, robot_yaw, min_x, min_y, max_x, max_y);
-  double half = region_size_ / 2.0;
-  double c = cos(robot_yaw);
-  double s = sin(robot_yaw);
-  double cx = robot_x + forward_offset_ * c;
-  double cy = robot_y + forward_offset_ * s;
+  // double half = region_size_ / 2.0;
+  // double c = cos(robot_yaw);
+  // double s = sin(robot_yaw);
+  // double cx = robot_x + forward_offset_ * c;
+  // double cy = robot_y + forward_offset_ * s;
 
-  // 计算旋转正方形四个顶点
-  polygon_points_.clear();
-  polygon_points_.push_back(
-      std::make_pair(cx - half * c + half * s,
-                     cy - half * s - half * c));
-  polygon_points_.push_back(
-      std::make_pair(cx + half * c + half * s,
-                     cy + half * s - half * c));
-  polygon_points_.push_back(
-      std::make_pair(cx + half * c - half * s,
-                     cy + half * s + half * c));
-  polygon_points_.push_back(
-      std::make_pair(cx - half * c - half * s,
-                     cy - half * s + half * c));
+  // // 计算旋转正方形四个顶点
+  // polygon_points_.clear();
+  // polygon_points_.push_back(
+  //     std::make_pair(cx - half * c + half * s,
+  //                    cy - half * s - half * c));
+  // polygon_points_.push_back(
+  //     std::make_pair(cx + half * c + half * s,
+  //                    cy + half * s - half * c));
+  // polygon_points_.push_back(
+  //     std::make_pair(cx + half * c - half * s,
+  //                    cy + half * s + half * c));
+  // polygon_points_.push_back(
+  //     std::make_pair(cx - half * c - half * s,
+  //                    cy - half * s + half * c));
 
-  publishPolygonMarker();
+  // publishPolygonMarker();
 }
 
 void SaftyLayer::updateFootprint(double robot_x, double robot_y,
@@ -418,7 +419,7 @@ void SaftyLayer::updateCosts(nav2_costmap_2d::Costmap2D& master_grid, int min_i,
     setConvexPolygonCost(transformed_footprint_, nav2_costmap_2d::FREE_SPACE);
   }
 
-  updateWithMax(master_grid, min_i, min_j, max_i, max_j);
+  updateWithMax(master_grid, min_i+20, min_j+20, max_i-20, max_j-20);
 }
 
 void SaftyLayer::addStaticObservation(nav2_costmap_2d::Observation& obs, bool marking, bool clearing) {
@@ -467,9 +468,12 @@ void SaftyLayer::activate() {
     }
   }
   resetBuffersLastUpdated();
+  RCLCPP_INFO(logger_, "SaftyLayer plugin activated");
 }
 
 void SaftyLayer::deactivate() {
+  RCLCPP_INFO(logger_, "Deactivating SaftyLayer plugin");
+  // if we're stopped we need to re-subscribe to topics
   for (unsigned int i = 0; i < observation_subscribers_.size(); ++i) {
     if (observation_subscribers_[i] != NULL) {
       observation_subscribers_[i]->unsubscribe();
@@ -478,6 +482,7 @@ void SaftyLayer::deactivate() {
 }
 
 void SaftyLayer::reset() {
+  RCLCPP_INFO(logger_, "Resetting SaftyLayer plugin");
   resetMaps();
   resetBuffersLastUpdated();
   current_ = false;
