@@ -56,6 +56,7 @@
 #include "nav2_costmap_2d/costmap_layer.hpp"
 #include <utility>
 #include "visualization_msgs/msg/marker.hpp"
+#include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_costmap_2d/observation_buffer.hpp"
 #include "nav2_costmap_2d/footprint.hpp"
@@ -182,7 +183,9 @@ protected:
    */
   bool getMarkingObservations(
     std::vector<nav2_costmap_2d::Observation> & marking_observations) const;
-
+  void updateWithMax(nav2_costmap_2d::Costmap2D& master_grid,
+                               int min_i, int min_j, int max_i,
+                               int max_j);
   /**
    * @brief  Get the observations used to clear space
    * @param clearing_observations A reference to a vector that will be populated with the observations
@@ -194,7 +197,7 @@ protected:
   void publishPolygonMarker();
 
   std::vector<std::pair<double, double>> polygon_points_;
-  rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr marker_pub_;
+  rclcpp::Publisher<geometry_msgs::msg::PolygonStamped>::SharedPtr polygon_pub_;
   std::string robot_base_frame_;
 
   std::vector<geometry_msgs::msg::Point> transformed_footprint_;

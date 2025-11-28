@@ -281,8 +281,9 @@ local_costmap:
         footprint_clearing_enabled: true
         max_obstacle_height: 0.75
         combination_method: 1
+        robot_base_frame: "base_footprint"
         rgbd:
-          topic: /aurora_2/points2
+          topic: /aurora_2/points2_filted_ground
           obstacle_max_range: 5.0
           obstacle_min_range: 0.0
           max_ground_height: 0.03

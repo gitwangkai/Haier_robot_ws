@@ -60,7 +60,6 @@ add_library(${lib_name} SHARED
             src/obstacle_layer.cpp
             src/voxel_layer.cpp
             src/cliff_layer.cpp
-            src/rgbd_cliff_layer.cpp
             src/safty_layer.cpp
             )
 include_directories(include)

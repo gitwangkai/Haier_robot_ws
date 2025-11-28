@@ -26,6 +26,7 @@ namespace aid_costmap_plugin {
 
 SaftyLayer::~SaftyLayer() {
   dyn_params_handler_.reset();
+
   for (auto& notifier : observation_notifiers_) {
     notifier.reset();
   }
@@ -47,6 +48,8 @@ void SaftyLayer::onInitialize() {
                    rclcpp::ParameterValue(std::string("")));
   declareParameter("forward_offset", rclcpp::ParameterValue(1.0));
   declareParameter("region_size", rclcpp::ParameterValue(1.0));
+  declareParameter("robot_base_frame",
+                   rclcpp::ParameterValue(std::string("base_link")));
 
   auto node = node_.lock();
   if (!node) {
@@ -62,9 +65,13 @@ void SaftyLayer::onInitialize() {
   node->get_parameter(name_ + "." + "observation_sources", topics_string);
   node->get_parameter(name_ + "." + "forward_offset", forward_offset_);
   node->get_parameter(name_ + "." + "region_size", region_size_);
+  node->get_parameter(name_ + "." + "robot_base_frame", robot_base_frame_);
 
   dyn_params_handler_ = node->add_on_set_parameters_callback(std::bind(
       &SaftyLayer::dynamicParametersCallback, this, std::placeholders::_1));
+
+  polygon_pub_ = node->create_publisher<geometry_msgs::msg::PolygonStamped>(
+      "vision_costmap_polygon_stamped", 1);
 
   RCLCPP_INFO(logger_, "Subscribed to Topics: %s", topics_string.c_str());
 
@@ -133,7 +140,6 @@ void SaftyLayer::onInitialize() {
     node->get_parameter(name_ + "." + source + "." + "inf_is_valid",
                         inf_is_valid);
     node->get_parameter(name_ + "." + source + "." + "clearing", clearing);
-
     if (!(data_type == "PointCloud2")) {
       RCLCPP_FATAL(
           logger_,
@@ -210,28 +216,21 @@ void SaftyLayer::publishPolygonMarker() {
   auto nh = node_.lock();
   if (!nh) return;
 
-  visualization_msgs::msg::Marker marker;
-  marker.header.frame_id = robot_base_frame_;
-  marker.header.stamp = nh->now();
-  marker.ns = "vision_costmap";
-  marker.id = 0;
-  marker.type = visualization_msgs::msg::Marker::LINE_STRIP;
-  marker.action = visualization_msgs::msg::Marker::ADD;
-  marker.scale.x = 0.05;
-  marker.color.r = 0.0;
-  marker.color.g = 1.0;
-  marker.color.b = 0.0;
-  marker.color.a = 1.0;
-
-  for (auto& pt : polygon_points_) {
-    geometry_msgs::msg::Point p;
-    p.x = pt.first;
-    p.y = pt.second;
-    p.z = 0.0;
-    marker.points.push_back(p);
+  // Also publish as PolygonStamped so it can be displayed like a footprint
+  if (polygon_pub_) {
+    geometry_msgs::msg::PolygonStamped poly_msg;
+    poly_msg.header.frame_id = global_frame_;
+    poly_msg.header.stamp = nh->now();
+    poly_msg.polygon.points.reserve(polygon_points_.size());
+    for (auto &pt : polygon_points_) {
+      geometry_msgs::msg::Point32 p32;
+      p32.x = static_cast<float>(pt.first);
+      p32.y = static_cast<float>(pt.second);
+      p32.z = 0.0f;
+      poly_msg.polygon.points.push_back(p32);
+    }
+    polygon_pub_->publish(poly_msg);
   }
-  marker.points.push_back(marker.points.front());
-  marker_pub_->publish(marker);
 }
 
 rcl_interfaces::msg::SetParametersResult SaftyLayer::dynamicParametersCallback(
@@ -363,28 +362,28 @@ void SaftyLayer::updateBounds(double robot_x, double robot_y, double robot_yaw,
   }
 
   updateFootprint(robot_x, robot_y, robot_yaw, min_x, min_y, max_x, max_y);
-  // double half = region_size_ / 2.0;
-  // double c = cos(robot_yaw);
-  // double s = sin(robot_yaw);
-  // double cx = robot_x + forward_offset_ * c;
-  // double cy = robot_y + forward_offset_ * s;
+  double half = region_size_ / 2.0;
+  double c = cos(robot_yaw);
+  double s = sin(robot_yaw);
+  double cx = robot_x + forward_offset_ * c;
+  double cy = robot_y + forward_offset_ * s;
 
-  // // 计算旋转正方形四个顶点
-  // polygon_points_.clear();
-  // polygon_points_.push_back(
-  //     std::make_pair(cx - half * c + half * s,
-  //                    cy - half * s - half * c));
-  // polygon_points_.push_back(
-  //     std::make_pair(cx + half * c + half * s,
-  //                    cy + half * s - half * c));
-  // polygon_points_.push_back(
-  //     std::make_pair(cx + half * c - half * s,
-  //                    cy + half * s + half * c));
-  // polygon_points_.push_back(
-  //     std::make_pair(cx - half * c - half * s,
-  //                    cy - half * s + half * c));
+  // 计算旋转正方形四个顶点
+  polygon_points_.clear();
+    polygon_points_.emplace_back(
+      cx - half * c + half * s,
+      cy - half * s - half * c);
+    polygon_points_.emplace_back(
+      cx + half * c + half * s,
+      cy + half * s - half * c);
+    polygon_points_.emplace_back(
+      cx + half * c - half * s,
+      cy + half * s + half * c);
+    polygon_points_.emplace_back(
+      cx - half * c - half * s,
+      cy - half * s + half * c);
 
-  // publishPolygonMarker();
+  publishPolygonMarker();
 }
 
 void SaftyLayer::updateFootprint(double robot_x, double robot_y,
@@ -419,7 +418,51 @@ void SaftyLayer::updateCosts(nav2_costmap_2d::Costmap2D& master_grid, int min_i,
     setConvexPolygonCost(transformed_footprint_, nav2_costmap_2d::FREE_SPACE);
   }
 
-  updateWithMax(master_grid, min_i+20, min_j+20, max_i-20, max_j-20);
+  updateWithMax(master_grid, min_i, min_j, max_i, max_j);
+}
+
+void SaftyLayer::updateWithMax(nav2_costmap_2d::Costmap2D& master_grid,
+                               int min_i, int min_j, int max_i,
+                               int max_j) {
+  // Update only cells whose world coordinates fall inside polygon_points_.
+  unsigned int mx, my;
+  double wx, wy;
+
+  auto pointInPolygon = [&](double x, double y) -> bool {
+    bool inside = false;
+    size_t n = polygon_points_.size();
+    if (n < 3) return false;
+    for (size_t i = 0, j = n - 1; i < n; j = i++) {
+      double xi = polygon_points_[i].first, yi = polygon_points_[i].second;
+      double xj = polygon_points_[j].first, yj = polygon_points_[j].second;
+      bool intersect = ((yi > y) != (yj > y)) &&
+                       (x < (xj - xi) * (y - yi) / (yj - yi + 1e-20) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  };
+
+  unsigned char* master_array = master_grid.getCharMap();
+
+  for (int i = min_i; i < max_i; ++i) {
+    for (int j = min_j; j < max_j; ++j) {
+      master_grid.mapToWorld(i, j, wx, wy);
+      if (!pointInPolygon(wx, wy)) continue;
+      if (!worldToMap(wx, wy, mx, my)) continue;
+
+      unsigned int layer_index = getIndex(mx, my);
+      unsigned char layer_cost = costmap_[layer_index];
+      if (layer_cost == NO_INFORMATION) continue;
+
+      unsigned int master_index = master_grid.getIndex(i, j);
+      unsigned char old_cost = master_array[master_index];
+
+      if (old_cost == NO_INFORMATION || layer_cost > old_cost) {
+        master_array[master_index] = layer_cost;
+      }
+    }
+  }
+  current_ = true;
 }
 
 void SaftyLayer::addStaticObservation(nav2_costmap_2d::Observation& obs, bool marking, bool clearing) {
@@ -467,6 +510,7 @@ void SaftyLayer::activate() {
       observation_subscribers_[i]->subscribe();
     }
   }
+
   resetBuffersLastUpdated();
   RCLCPP_INFO(logger_, "SaftyLayer plugin activated");
 }
