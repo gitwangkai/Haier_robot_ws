@@ -34,6 +34,7 @@ find_package(tf2_ros REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(aid_robot_msgs REQUIRED)
+find_package(tf2_eigen REQUIRED)
 find_package(sensor_msgs REQUIRED)
 
 link_directories(${PCL_LIBRARY_DIRS})
@@ -49,6 +50,7 @@ set(dep_pkgs
     tf2_ros
     tf2_geometry_msgs
     pcl_ros
+    tf2_eigen
     sensor_msgs
     aid_robot_msgs)
 
@@ -60,6 +62,7 @@ add_library(${lib_name} SHARED
             src/obstacle_layer.cpp
             src/voxel_layer.cpp
             src/cliff_layer.cpp
+            src/safty_layer.cpp
             src/range_sensor_layer.cpp
             )
 include_directories(include)

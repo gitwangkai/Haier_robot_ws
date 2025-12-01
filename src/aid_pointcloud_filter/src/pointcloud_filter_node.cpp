@@ -249,7 +249,8 @@ void PointCloudFilter::RampRemove(CloudT::Ptr in_cloud_ptr,
  * @param out_cloud_ptr 输出点云指针，存储不包含平面的点云数据
  */
 void PointCloudFilter::PlanRemove(CloudT::Ptr& in_cloud_ptr,
-                                  CloudT::Ptr& out_cloud_ptr) {
+                                  CloudT::Ptr& out_cloud_ptr,
+                                  CloudT::Ptr& ground_cloud_ptr) {
   pcl::ModelCoefficients::Ptr coefficients(new pcl::ModelCoefficients);
   pcl::PointIndices::Ptr inliers(new pcl::PointIndices);
   pcl::SACSegmentation<PointT> seg;
@@ -272,8 +273,16 @@ void PointCloudFilter::PlanRemove(CloudT::Ptr& in_cloud_ptr,
   pcl::ExtractIndices<PointT> extract;
   extract.setInputCloud(in_cloud_ptr);
   extract.setIndices(inliers);
+
+  if (ground_cloud_ptr == nullptr)
+    return;
+  extract.setNegative(false);  // Extract the inliers
+  extract.filter(*ground_cloud_ptr);  // ground_cloud_ptr contains the plane
+
   extract.setNegative(true);       // Extract the inliers
   extract.filter(*out_cloud_ptr);  // pointcloudPlane contains the plane
+
+
 }
 
 /**
@@ -339,6 +348,9 @@ nav2_util::CallbackReturn PointCloudFilter::on_configure(
   pub_cloud_clear_ = this->create_publisher<sensor_msgs::msg::PointCloud2>(
       cfg_->pub_cloud_topic_ + "_clean",
       sensor_qos); 
+    pub_cloud_ground_ = this->create_publisher<sensor_msgs::msg::PointCloud2>(
+      cfg_->pub_cloud_topic_ + "_ground",
+      sensor_qos);
   pub_cloud_all_ = this->create_publisher<aid_robot_msgs::msg::FilterCloud>(
       cfg_->pub_cloud_topic_ + "_all", sensor_qos);
      map_sub_ =
@@ -365,6 +377,7 @@ nav2_util::CallbackReturn PointCloudFilter::on_deactivate(
   pub_cloud_filter_->on_deactivate();
   pub_cloud_all_->on_deactivate();
   pub_cloud_clear_->on_deactivate();
+  pub_cloud_ground_->on_deactivate();
   destroyBond();
   // pub_cloud_filter_->on_deactivate();
   // sub_odom_->on_deactivate();
@@ -377,6 +390,7 @@ nav2_util::CallbackReturn PointCloudFilter::on_activate(
   pub_cloud_filter_->on_activate();
   pub_cloud_all_->on_activate();
   pub_cloud_clear_->on_activate();
+  pub_cloud_ground_->on_activate();
   RCLCPP_INFO(get_logger(), "Activating");
   return nav2_util::CallbackReturn::SUCCESS;
 }
@@ -514,13 +528,18 @@ void PointCloudFilter::CloudCallback(
     RampRemove(part_down, part_down);
   }
   if (cfg_->is_remove_ground_) {
-  // 去除平面点云
-    PlanRemove(part_down, part_down);
 
-    // removeGroundByCurvature(part_down, part_ground, part_down);
+    PlanRemove(part_down, part_down, part_ground);
+    if (pub_cloud_ground_ && part_ground->size() > 0) {
+      auto ground_msg = std::make_unique<sensor_msgs::msg::PointCloud2>();
+      pcl::toROSMsg(*part_ground, *ground_msg);
+      ground_msg->header.frame_id = cfg_->pub_frame_;
+      ground_msg->header.stamp = msg->header.stamp;
+      pub_cloud_ground_->publish(std::move(ground_msg));
+    }
   }
 
-  RadiusOutlierRemoval(part_down, ror_radius_, ror_min_pts_);
+
   *cloud_merge = *part_up + *part_down;
 
   if (cfg_->is_filter_body_cloud_) {
