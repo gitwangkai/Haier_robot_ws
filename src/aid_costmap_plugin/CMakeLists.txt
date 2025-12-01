@@ -34,11 +34,8 @@ find_package(tf2_ros REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(aid_robot_msgs REQUIRED)
-<<<<<<< HEAD
 find_package(tf2_eigen REQUIRED)
-=======
 find_package(sensor_msgs REQUIRED)
->>>>>>> 254ef8ca3b6456002dd6c23303738b75335aed3c
 
 link_directories(${PCL_LIBRARY_DIRS})
 add_definitions(${PCL_DEFINITIONS})
