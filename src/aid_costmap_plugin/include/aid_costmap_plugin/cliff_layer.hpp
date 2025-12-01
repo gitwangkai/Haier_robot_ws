@@ -51,7 +51,7 @@ private:
   std::vector<rclcpp::Subscription<aid_robot_msgs::msg::BoolSensor>::SharedPtr> subs_;
   std::map<std::string, bool> sensors_;
   std::vector<std::pair<double, double>> active_points_;
-  std::mutex mutex_;
+  bool was_reset_;
 };
 
 }  // namespace aid_costmap_plugin
