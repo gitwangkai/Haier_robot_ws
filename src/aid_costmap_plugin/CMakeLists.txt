@@ -50,7 +50,7 @@ set(dep_pkgs
     tf2_ros
     tf2_geometry_msgs
     pcl_ros
-    tf2_eigen)
+    tf2_eigen
     sensor_msgs
     aid_robot_msgs)
 
