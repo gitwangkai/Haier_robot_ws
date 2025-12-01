@@ -13,5 +13,7 @@
   </class>
   <class name="aid_costmap_plugin/SaftyLayer" type="aid_costmap_plugin::SaftyLayer"   base_class_type="nav2_costmap_2d::Layer">
     <description>Safty layer to avoid dangerous areas based on sensor data.</description>
+  <class name="aid_costmap_plugin/RangeSensorLayer" type="aid_costmap_plugin::RangeSensorLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>A range-sensor (sonar, IR) based obstacle layer for costmap_2d</description>
   </class>
 </library>
