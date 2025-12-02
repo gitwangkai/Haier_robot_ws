@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+import os
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, TimerAction, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, ThisLaunchFileDir
+from launch_ros.actions import Node
+
+
+def sensor_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
+    sequence += [
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/camera_rear.launch.py"])
+        ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                os.path.join(get_package_share_directory('robot_bringup'), 'launch'),
+                '/sensor_driver.launch.py'
+            ])
+        ),
+        Node(
+            prefix=prefix, package='ultrasonics_can',
+            executable='dyp_ultrasonics_node', output='screen',
+            arguments=['--ros-args', '--log-level', "WARN"],
+            parameters=[{'use_sim_time': use_sim_time}]
+        ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"])
+        ),
+    ]
+def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
+    sequence += [
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                os.path.join(get_package_share_directory('laser_undistortion'), 'launch'),
+                "/laser_undistortion.launch.py"
+            ])
+        ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/robot_state_publisher.launch.py'])
+        ),
+
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/robot_docking_with_apriltag_real.launch.py"])
+        ),
+        Node(prefix=prefix, package='rgbd_calibration',
+             executable='rgbd_pose_calibration_node', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
+
+        Node(prefix=prefix, package='rgbd_calibration',
+             executable='dual_depth_calibrator_node', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
+
+        Node(prefix=prefix, package='robot_bringup',
+             executable='robot_pose_pub_node', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
+
+        Node(prefix=prefix, package='robot_bringup',
+             executable='editor_map_node', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
+
+        Node(prefix=prefix, package='aid_robot_py',
+             executable='map_manager_node', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
+
+        Node(prefix=prefix, package='robot_bringup',
+             executable='robot_status_manager_node', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
+
+        Node(prefix=prefix, package='aid_robot_py',
+             executable='map_transform_node', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
+
+        Node(prefix=prefix, package='robot_bringup',
+             executable='forbidden_map_create_node', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
+
+        Node(prefix=prefix, package='aid_robot_py',
+             executable='waypoint_manage_node', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
+    ]
+
+def generate_launch_description():
+
+    use_sim_time = LaunchConfiguration('use_sim_time')
+    prefix = ["taskset -c 3-7"]
+
+
+    sensor_sequence = []
+    timed_actions = []
+
+    timed_actions.append(
+        TimerAction(
+            period=0.0,
+            actions=[
+                Node(prefix=prefix, package='aid_sensor_monitor',
+                    executable='system_init_manager.py', output='screen',
+                    parameters=[{'use_sim_time': use_sim_time}])
+            ]
+        )
+    )
+  
+    timed_actions.append(
+        TimerAction(
+            period=0.5,
+            actions=[
+                IncludeLaunchDescription(
+                    PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/rosbridge_websocket_launch.py"])
+                )
+            ]
+        )
+    )
+
+    sensor_nodes(sequence=sensor_sequence,use_sim_time=use_sim_time,prefix=prefix)
+    interval = 3.0
+    for index, action in enumerate(sensor_sequence):
+        timed_actions.append(
+            TimerAction(
+                period=index * interval,
+                actions=[action]
+            )
+        )
+    sensor_time = len(sensor_sequence)*interval #4*3.0
+    normal_sequence = []
+    normal_nodes(sequence=normal_sequence,use_sim_time=use_sim_time,prefix=prefix)
+    interval = 0.5
+    sensor_time += 0.5
+
+    for index, action in enumerate(normal_sequence):
+        timed_actions.append(
+            TimerAction(
+                period= sensor_time + index * interval,
+                actions=[action]
+            )
+        )
+
+    total_time = sensor_time + len(normal_sequence)*interval + interval #12.5 + 13*0.5 + 0.5
+    timed_actions.append(
+        TimerAction(
+            period= total_time + 5.0,
+            actions=[
+                Node(prefix=prefix, package='aid_robot_py',
+                executable='launch_manager_node', output='screen',
+                parameters=[{'use_sim_time': use_sim_time}]),
+            ]
+        )
+    )
+    total_time = total_time + 5.0
+    timed_actions.append(
+        TimerAction(
+            period= total_time,
+            actions=[
+                IncludeLaunchDescription(
+                    PythonLaunchDescriptionSource([
+                        os.path.join(get_package_share_directory('aid_sensor_monitor'), 'launch'),
+                        "/aid_sensor_monitor.launch.py"
+                    ])
+                ),
+            ]
+        )
+    )
+    return LaunchDescription([
+        DeclareLaunchArgument('use_sim_time', default_value='False'),
+        *timed_actions,  # 依次启动
+    ])
