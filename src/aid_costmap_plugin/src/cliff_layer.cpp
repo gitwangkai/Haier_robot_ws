@@ -85,6 +85,9 @@ namespace aid_costmap_plugin
                                int, int, int, int)
   {
     std::lock_guard<Costmap2D::mutex_t> guard(*getMutex());
+    if (!enabled_) {
+      return;
+    }
 
     if (!current_ && was_reset_) {
       was_reset_ = false;
