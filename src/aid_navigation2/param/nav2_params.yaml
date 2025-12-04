@@ -116,7 +116,7 @@ controller_server:
     controller_frequency: 10.0
     FollowPath:
       plugin: "nav2_mppi_controller::MPPIController"
-      time_steps: 80
+      time_steps: 50
       model_dt: 0.11
       batch_size: 500
       iteration_count: 1
@@ -160,25 +160,25 @@ controller_server:
         critical_cost: 300.0
         consider_footprint: false
         collision_cost: 1000000.0
-        near_goal_distance: 0.5
+        near_goal_distance: 1.0
         inflation_layer_name: ""
 
       GoalCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 5.0
+        cost_weight: 10.0
         threshold_to_consider: 1.4
 
       GoalAngleCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 3.0
+        cost_weight: 1.0
         threshold_to_consider: 0.5
 
       PreferForwardCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 10.0
+        cost_weight: 20.0
         threshold_to_consider: 0.5
 
       ObstaclesCritic:
@@ -198,16 +198,16 @@ controller_server:
         cost_power: 1
         cost_weight: 5.0
         max_path_occupancy_ratio: 0.05
-        trajectory_point_step: 2
+        trajectory_point_step: 4
         threshold_to_consider: 0.5
-        offset_from_furthest: 20
+        offset_from_furthest: 10
         use_path_orientations: false
 
       PathFollowCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 3.0
-        offset_from_furthest: 2
+        cost_weight: 10.0
+        offset_from_furthest: 5
         threshold_to_consider: 0.4
 
       PathAngleCritic:
@@ -282,6 +282,8 @@ local_costmap:
         max_obstacle_height: 0.75
         combination_method: 1
         robot_base_frame: "base_footprint"
+        max_ground_height: 0.03
+        min_ground_height: -0.03
         rgbd:
           topic: /aurora_2/points2_filted_ground
           obstacle_max_range: 5.0

@@ -41,8 +41,8 @@ void SaftyLayer::onInitialize() {
 
   declareParameter("enabled", rclcpp::ParameterValue(true));
   declareParameter("footprint_clearing_enabled", rclcpp::ParameterValue(true));
-  declareParameter("min_ground_height", rclcpp::ParameterValue(0.0));
-  declareParameter("max_ground_height", rclcpp::ParameterValue(2.0));
+  declareParameter("min_ground_height", rclcpp::ParameterValue(-0.05));
+  declareParameter("max_ground_height", rclcpp::ParameterValue(0.05));
   declareParameter("combination_method", rclcpp::ParameterValue(1));
   declareParameter("observation_sources",
                    rclcpp::ParameterValue(std::string("")));
