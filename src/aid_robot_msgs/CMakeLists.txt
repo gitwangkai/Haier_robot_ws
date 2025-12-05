@@ -48,6 +48,7 @@ set(srv_files
   "srv/PointGet.srv"
   "srv/PathNav.srv"
   "srv/PoseNav.srv"
+  "srv/GeneralInterface.srv"
 )
 
 rosidl_generate_interfaces(${PROJECT_NAME}
