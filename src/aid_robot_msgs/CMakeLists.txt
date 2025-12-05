@@ -31,6 +31,7 @@ set(srv_files
   "srv/OperationAdd.srv"
   "srv/OperationGet.srv"
   "srv/ForbiddenGet.srv"
+  "srv/ForbiddenSet.srv"
   "srv/OperationDelete.srv"
   "srv/OperationUpdate.srv"
   "srv/MapOperation.srv"

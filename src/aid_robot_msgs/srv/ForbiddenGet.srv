@@ -1,4 +1,5 @@
 uint32 map_id
 ---
 bool success
-StartToEndPoint[] message
+string message
+StartToEndPoint[] lines

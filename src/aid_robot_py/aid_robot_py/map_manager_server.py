@@ -24,6 +24,7 @@ from aid_robot_msgs.msg import StartToEndPoint as ForbiddenLine
 from aid_robot_msgs.srv import GetDockPose, SetDockPose
 from aid_robot_msgs.msg import AidPoses,AidPose
 from aid_robot_msgs.srv import PointGet
+from aid_robot_msgs.srv import ForbiddenSet
 
 from geometry_msgs.msg import Pose, Point, Quaternion, PoseStamped
 from nav_msgs.msg import OccupancyGrid, Path, MapMetaData
@@ -71,14 +72,63 @@ class MapManagerNode(Node):
 
         # 禁行线操作
         self.create_service(ForbiddenGet, "get_forbidden", self.get_forbidden_callback)
-        self.create_service(OperationAdd, "add_forbidden", self.add_data_callback)
+        self.create_service(ForbiddenSet, "set_forbidden", self.set_forbidden_callback)
         self.create_service(OperationDelete, "delete_forbidden", self.delete_data_callback)
-        self.create_service(OperationUpdate, "update_forbidden", self.update_data_callback)
-        self.create_service(MapLinkedDataList, "get_map_forbidden_list", self.get_data_list_callback)
         self.create_service(GetCurrentForbidden, "get_current_forbidden", self.get_current_forbidden)
 
         self.add_service = self.create_service(SetDockPose, 'set_dock_pose', self.set_dock_pose_callback)
         self.get_service = self.create_service(GetDockPose, 'get_dock_pose', self.get_dock_pose_callback)
+
+    def is_map_id_exist(self, map_id: int) -> bool:
+        """
+        Check if a map_id exists in the map table
+        """
+        sql_check_map_id = "SELECT 1 FROM map WHERE id = ?"
+        result = self.conn.execSQL(sql_check_map_id, (map_id,))
+        return len(result) > 0
+
+    def set_forbidden_callback(self, request, response):
+        """
+        Handle service requests to add forbidden lines
+        """
+
+        if not self.is_map_id_exist(request.map_id):
+            response.success = False
+            response.message = f"Map ID {request.map_id} does not exist."
+            self.get_logger().error(response.message)
+            return response
+
+        try:
+            # Normalize incoming lines to a JSON-serializable list
+            if hasattr(request, 'lines') and isinstance(request.lines, list) and len(request.lines) > 0:
+                first = request.lines[0]
+                if hasattr(first, 'start') and hasattr(first, 'end'):
+                    point_list = self.__forbiddenlines_to_point_list(request.lines)
+                else:
+                    point_list = request.lines
+            else:
+                point_list = []
+
+            # Enforce one forbidden entry per map_id: update if exists, otherwise insert
+            sql_check = "select id from forbidden where map_id=?"
+            existing = self.conn.execSQL(sql_check, (request.map_id,))
+            now = int(time.time())
+            if len(existing) > 0:
+                sql_update = "update forbidden set frame_id=?, point_list=?, edit_timestamp=? where map_id=?"
+                self.conn.execSQL(sql_update, (request.frame_id, json.dumps(point_list), now, request.map_id))
+            else:
+                sql_insert = "insert into forbidden(map_id, frame_id, point_list, create_timestamp, edit_timestamp, creator_id) values(?, ?, ?, ?, ?, ?)"
+                self.conn.execSQL(sql_insert, (request.map_id, request.frame_id, json.dumps(point_list), now, now, 0))
+            response.success = True
+            response.message = f"Successfully added forbidden lines: {request.map_id}"
+            self.get_logger().info(response.message)
+        except Exception as e:
+            response.success = False
+            response.message = f"Failed to add forbidden lines: {str(e)}"
+            self.get_logger().error(response.message)
+
+        return response
+
     def set_dock_pose_callback(self, request, response):
         """
         Handle service requests to add dock pose
@@ -439,19 +489,20 @@ class MapManagerNode(Node):
                     print(f"pl is {pl}")
 
                     if isinstance(pl, list) and len(pl):
-                        response.message = self.__point_list_to_forbiddenlines(pl)
+                        response.lines = self.__point_list_to_forbiddenlines(pl)
+                        response.message = "success"
                         print("get_forbidden_callback done")
                         break
             else:
                 print("get_forbidden_callback no data") # debug print
-                response.message = []  # "forbidden not found"
+                response.message = "get_forbidden_callback no data"  # "forbidden not found"
         except Exception as e:
             print("get_forbidden_callback error") # debug print
             # todo: 记录详细错误信息到日志
             print(e)
 
             response.success = False
-            response.message = []
+            response.message = "error" + str(e)
 
         return response
 
