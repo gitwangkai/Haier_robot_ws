@@ -15,7 +15,7 @@ if [ -f ${ENVFILE} ] ; then
   source /opt/ros/${ROS_DISTRO}/setup.bash
   source ${ENVFILE}
   #nohup ros2 run aid_robot_py launch_manager_node &
-  ros2 launch robot_bringup robot.launch.py
+  ros2 launch robot_bringup robot_timer.launch.py
 else
   echo "ros robot ws not found"
 fi
