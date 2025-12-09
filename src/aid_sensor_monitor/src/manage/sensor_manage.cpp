@@ -25,6 +25,8 @@ SensorManage::~SensorManage(void){
 void SensorManage::InitSensorManage(void){
     LoadSensorParam();
     sensor_status_pub_ = node_->create_publisher<std_msgs::msg::String>("/real_sensor_status", 5);
+    group_reentrant_ = node_->create_callback_group(rclcpp::CallbackGroupType::Reentrant);
+    group_mutually_ = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 }
 
 void SensorManage::LoadSensorParam(void){
@@ -123,26 +125,35 @@ void SensorManage::LoadSensorParam(void){
 
 bool SensorManage::GeneratorSensor(const std::string& sensor_type,SensorInfo& info){
     std::shared_ptr<CommonBase> sensor = nullptr;
+    rclcpp::CallbackGroup::SharedPtr group = nullptr;
     if(sensor_type == "camera"){
         sensor = std::make_shared<CameraSensor>();
+        group = group_mutually_;
     }else if(sensor_type == "imu"){
         sensor = std::make_shared<ImuSensor>();
+        group = group_reentrant_;
     }else if(sensor_type == "odom"){
         sensor = std::make_shared<OdomSensor>();
+        group = group_reentrant_;
     }else if(sensor_type == "cliff"){
         sensor = std::make_shared<CliffSensor>();
+        group = group_reentrant_;
     }else if(sensor_type == "laser"){
         sensor = std::make_shared<LaserSensor>();
+        group = group_reentrant_;
     }else if(sensor_type == "ultrasonic"){
         sensor = std::make_shared<UltrasonicSensor>();
+        group = nullptr;
     }else if(sensor_type == "pointcloud2"){
         sensor = std::make_shared<PointCloud2Sensor>();
+        group = group_mutually_;
     }else if(sensor_type == "pointcloud"){
         sensor = std::make_shared<PointCloudSensor>();
+        group = group_mutually_;
     }else{
         LOG_WARN(LOGGER, "传感器类型 {} 不支持", sensor_type.c_str());
     }
-    sensor->set_info(node_,info.config);
+    sensor->set_info(node_,info.config,group);
     info.sensor = std::move(sensor);
     return true;
 

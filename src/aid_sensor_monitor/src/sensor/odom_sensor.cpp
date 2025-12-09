@@ -13,8 +13,17 @@ void OdomSensor::BaseInit(void){
     auto node = node_weak_.lock();
     if(node){
         using std::placeholders::_1;
-        odom_sub_ = node->create_subscription<nav_msgs::msg::Odometry>(
-            config_.topic, rclcpp::SensorDataQoS(),  std::bind(&OdomSensor::OdomDataCallBack, this, _1));
+
+                    auto gruop = group_.lock();
+        if(gruop == nullptr){
+            odom_sub_ = node->create_subscription<nav_msgs::msg::Odometry>(
+                config_.topic, rclcpp::SensorDataQoS(),  std::bind(&OdomSensor::OdomDataCallBack, this, _1));
+        }else{
+            auto options = rclcpp::SubscriptionOptions();
+            options.callback_group = gruop;
+            odom_sub_ = node->create_subscription<nav_msgs::msg::Odometry>(
+                config_.topic, rclcpp::SensorDataQoS(),  std::bind(&OdomSensor::OdomDataCallBack, this, _1),options);
+        }
     }
 }  
 

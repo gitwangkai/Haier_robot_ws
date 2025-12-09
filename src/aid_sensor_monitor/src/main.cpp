@@ -13,7 +13,7 @@ int main(int argc, char** argv) {
     auto node = std::make_shared<Manage>("aid_sensor_monitor",options);
     node->InitManage();
 
-    rclcpp::executors::MultiThreadedExecutor executor;
+    rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions(), 4);
     executor.add_node(node);;
     executor.spin();
     node->ExitManage();

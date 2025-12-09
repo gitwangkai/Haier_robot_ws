@@ -31,6 +31,8 @@ private:
 private:
     rclcpp::Node::SharedPtr node_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr sensor_status_pub_;
+    rclcpp::CallbackGroup::SharedPtr group_mutually_;
+    rclcpp::CallbackGroup::SharedPtr group_reentrant_;
     std::unordered_map<std::string,SensorInfo> sensor_list_;
 };
 

@@ -12,10 +12,11 @@ CommonBase::~CommonBase(void){
 
 }
 
-void CommonBase::set_info(rclcpp::Node::SharedPtr node,const SensorConfig& config){
+void CommonBase::set_info(rclcpp::Node::SharedPtr node,const SensorConfig& config,rclcpp::CallbackGroup::SharedPtr group){
     config_ = config;
     node_weak_ = node;
     time_ = node->now();
+    group_ = group;
     LOG_WARN(LOGGER,"sensor topic:{} desc:{}",config_.topic,config_.switch_status);
 }
 
