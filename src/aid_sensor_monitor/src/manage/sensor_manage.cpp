@@ -25,7 +25,7 @@ SensorManage::~SensorManage(void){
 void SensorManage::InitSensorManage(void){
     LoadSensorParam();
     sensor_status_pub_ = node_->create_publisher<std_msgs::msg::String>("/real_sensor_status", 5);
-    group_reentrant_ = node_->create_callback_group(rclcpp::CallbackGroupType::Reentrant);
+    group_reentrant_ = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
     group_mutually_ = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 }
 
