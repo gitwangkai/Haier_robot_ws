@@ -592,7 +592,6 @@ void PointCloudFilter::CloudCallback(
 
 int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
-  PointCloudFilter pointcloud_merge_node;
   std::shared_ptr<PointCloudFilter> node = std::make_shared<PointCloudFilter>();
   rclcpp::spin(node->get_node_base_interface());
   rclcpp::shutdown();
