@@ -13,8 +13,17 @@ void PointCloud2Sensor::BaseInit(void){
     auto node = node_weak_.lock();
     if(node){
         using std::placeholders::_1;
-        pointcloud2_sub_ = node->create_subscription<sensor_msgs::msg::PointCloud2>(
-            config_.topic, rclcpp::SensorDataQoS(), std::bind(&PointCloud2Sensor::PointCloud2DataCallBack, this, _1));
+
+        auto gruop = group_.lock();
+        if(gruop == nullptr){
+            pointcloud2_sub_ = node->create_subscription<sensor_msgs::msg::PointCloud2>(
+                config_.topic, rclcpp::SensorDataQoS(), std::bind(&PointCloud2Sensor::PointCloud2DataCallBack, this, _1));
+        }else{
+            auto options = rclcpp::SubscriptionOptions();
+            options.callback_group = gruop;
+            pointcloud2_sub_ = node->create_subscription<sensor_msgs::msg::PointCloud2>(
+                config_.topic, rclcpp::SensorDataQoS(), std::bind(&PointCloud2Sensor::PointCloud2DataCallBack, this, _1),options);
+        }
     }
 }  
 
