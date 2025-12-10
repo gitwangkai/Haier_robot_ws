@@ -1,0 +1,122 @@
+aid_sensor_monitor_node:
+  ros__parameters:
+    sensor_list:
+        camera:
+            "0": 
+              topic: /rear_camera/image_raw
+              desc: "回充摄像头"
+              timeout: 0.5
+              switch: true
+        imu:
+          "0": 
+              topic: /imu1/data
+              desc: "陀螺仪"
+              timeout: 0.5
+              switch: true
+        odom:
+          "0": 
+              topic: /odom
+              desc: "里程计"
+              timeout: 0.5
+              switch: true
+        cliff:
+          "0": 
+              topic: /cliff_front_left
+              desc: "左前方防跌落"
+              timeout: 0.5
+              switch: true
+          "1": 
+              topic: /cliff_front_right
+              desc: "右前方防跌落"
+              timeout: 0.5
+              switch: true
+          "2": 
+              topic: /cliff_rear_left
+              desc: "左后方防跌落"
+              timeout: 0.5
+              switch: true
+          "3": 
+              topic: /cliff_rear_right
+              desc: "右后方防跌落"
+              timeout: 0.5
+              switch: true
+        laser:
+          "0": 
+              topic: /scan
+              desc: "激光雷达"
+              timeout: 0.5
+              switch: true
+        ultrasonic:
+          "0": 
+              topic: /ultrasonic/range
+              desc: "超声波"
+              timeout: 0.5
+              switch: true
+        pointcloud2:
+          "0": 
+              topic: /aurora_1/points2
+              desc: "下方深度相机"
+              timeout: 0.5
+              switch: true
+          "1": 
+              topic: /aurora_2/points2
+              desc: "上方深度相机"
+              timeout: 0.5
+              switch: true
+    node_list:
+      "0": 
+          node: apriltag_node 
+          desc: "二维码检测节点"
+          switch: true
+      "1": 
+          node: can0_bridge_node
+          desc: "can0转发节点"
+          switch: true
+      "2": 
+          node: can1_bridge_node
+          desc: "can1转发节点"
+          switch: true
+      "3": 
+          node: damiao_motor_control
+          desc: "头部电机控制节点"
+          switch: true
+      "4": 
+          node: diff_drive_controller
+          desc: "底盘电机控制节点"
+          switch: true
+      "5": 
+          node: dm_imu1_can_node
+          desc: "陀螺仪驱动节点"
+          switch: true
+      "6": 
+          node: dock_service_server
+          desc: "回充服务节点"
+          switch: true
+      "7": 
+          node: docking_server
+          desc: "回充节点"
+          switch: true
+      "8": 
+          node: laser_undistortion_node
+          desc: "雷达去畸变节点"
+          switch: true
+      "9": 
+          node: rosbridge_websocket
+          desc: "websocket数据节点"
+          switch: true
+      "10": 
+          node: ultrasonic_can_node
+          desc: "超声波数据节点"
+          switch: true
+      "11": 
+          node: can_sensor_node
+          desc: "can数据节点"
+          switch: true
+      "12": 
+          node: bluesea_node
+          desc: "雷达驱动"
+          switch: true
+      "13": 
+          node: map_manager_server
+          desc: "数据库管理节点"
+          switch: true
