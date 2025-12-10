@@ -14,7 +14,7 @@ void UltrasonicSensor::BaseInit(void){
     if(node){
         using std::placeholders::_1;
 
-                    auto gruop = group_.lock();
+        auto gruop = group_.lock();
         if(gruop == nullptr){
             ultrasonic_sub_ = node->create_subscription<sensor_msgs::msg::Range>(
                 config_.topic, rclcpp::SensorDataQoS(),  std::bind(&UltrasonicSensor::UltrasonicDataCallBack, this, _1));
