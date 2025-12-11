@@ -1,6 +1,6 @@
 #ifndef _READER_
 #define _READER_
-
+#define GLOG_NO_ABBREVIATED_SEVERITIES
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
@@ -20,7 +20,8 @@
 #include <signal.h>
 #include <pthread.h>
 #include "parser.h"
-
+#include "glog/logging.h"
+#include <filesystem>
 HReader StartUartReader(const char* type ,const char* port, int baudrate, Parser*hParser, PubHub*);
 bool SendUartCmd(HReader, int len, char*);
 bool SendVpcCmd(HReader hr, int len, char* cmd);
