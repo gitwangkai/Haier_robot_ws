@@ -20,6 +20,7 @@ namespace aid_costmap_plugin
     std::vector<std::string> topics;
     node->get_parameter(name_ + "." + "enabled", enabled_);
     node->get_parameter(name_ + "." + "sensor_topics", topics);
+
     if (enabled_)
     {
       RCLCPP_INFO(logger_, "CliffLayer enabled");
@@ -39,12 +40,19 @@ namespace aid_costmap_plugin
     }
 
   }
-  CliffLayer::~CliffLayer() = default;
+  CliffLayer::~CliffLayer() { 
+
+  }
   void CliffLayer::updateBounds(double origin_x, double origin_y, double origin_yaw,
                                 double *min_x, double *min_y, double *max_x, double *max_y)
   {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<Costmap2D::mutex_t> guard(*getMutex());
 
+    if (!enabled_) {
+      return;
+    }
+    useExtraBounds(min_x, min_y, max_x, max_y);
+    current_ = true;
     for (auto &s : sensors_)
     {
       if (!s.second)
@@ -76,6 +84,15 @@ namespace aid_costmap_plugin
   void CliffLayer::updateCosts(nav2_costmap_2d::Costmap2D &master_grid,
                                int, int, int, int)
   {
+    std::lock_guard<Costmap2D::mutex_t> guard(*getMutex());
+    if (!enabled_) {
+      return;
+    }
+
+    if (!current_ && was_reset_) {
+      was_reset_ = false;
+      current_ = true;
+    }
     unsigned char cost = nav2_costmap_2d::LETHAL_OBSTACLE;
     for (auto &p : active_points_)
     {
@@ -89,7 +106,7 @@ namespace aid_costmap_plugin
   void CliffLayer::sensorCallback(const aid_robot_msgs::msg::BoolSensor::SharedPtr msg)
   {
     // 保存每个传感器的状态
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<Costmap2D::mutex_t> guard(*getMutex());
     if (msg->header.frame_id.empty())
     {
       RCLCPP_WARN(logger_, "CliffLayer::sensorCallback frame_id is empty");
@@ -98,18 +115,27 @@ namespace aid_costmap_plugin
 
     sensors_[msg->header.frame_id] = msg->triggered;
   }
+  void CliffLayer::activate() {
+
+    // if we're stopped we need to re-subscribe to topics
+
+    RCLCPP_INFO(logger_, "SaftyLayer plugin activated");
+  }
 
   void CliffLayer::deactivate()
   {
+
     RCLCPP_INFO(logger_, "CliffLayer::deactivate()");
   }
 
-  void CliffLayer::activate()
-  {
-    RCLCPP_INFO(logger_, "CliffLayer::activate()");
-  }
   void CliffLayer::reset()
   {
+    std::lock_guard<Costmap2D::mutex_t> guard(*getMutex());
+    sensors_.clear();
+    active_points_.clear();
+    resetMaps();
+    current_ = false;
+    was_reset_ = true;
     RCLCPP_INFO(logger_, "CliffLayer::reset()");
   }
 } // namespace aid_costmap_plugin

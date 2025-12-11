@@ -432,6 +432,8 @@ class DockServiceServer : public rclcpp::Node {
           node2, future_result, std::chrono::seconds(10)) == rclcpp::FutureReturnCode::SUCCESS)
       {
         auto result = future_result.get();
+        RCLCPP_INFO(node2->get_logger(), "Undock succeeded");
+        current_status_ = "undock";
         return true;
         
       } else {

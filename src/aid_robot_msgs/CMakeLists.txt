@@ -31,6 +31,7 @@ set(srv_files
   "srv/OperationAdd.srv"
   "srv/OperationGet.srv"
   "srv/ForbiddenGet.srv"
+  "srv/ForbiddenSet.srv"
   "srv/OperationDelete.srv"
   "srv/OperationUpdate.srv"
   "srv/MapOperation.srv"
@@ -47,6 +48,7 @@ set(srv_files
   "srv/PointGet.srv"
   "srv/PathNav.srv"
   "srv/PoseNav.srv"
+  "srv/GeneralInterface.srv"
 )
 
 rosidl_generate_interfaces(${PROJECT_NAME}

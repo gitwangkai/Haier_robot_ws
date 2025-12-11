@@ -89,6 +89,8 @@ class PointCloudFilter : public nav2_util::LifecycleNode {
       pub_cloud_filter_;
   rclcpp_lifecycle::LifecyclePublisher<sensor_msgs::msg::PointCloud2>::SharedPtr
       pub_cloud_clear_;
+  rclcpp_lifecycle::LifecyclePublisher<sensor_msgs::msg::PointCloud2>::SharedPtr
+      pub_cloud_ground_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr sub_odom_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr
       laser_cloud_sub_;
@@ -136,7 +138,7 @@ class PointCloudFilter : public nav2_util::LifecycleNode {
   void OdomCallback(const nav_msgs::msg::Odometry::SharedPtr odom_ptr);
   void CreateBodyCloud(CloudT::Ptr in_cloud_ptr);
   void CropBlindAreaCloud(CloudT::Ptr input_cloud_ptr);
-  void PlanRemove(CloudT::Ptr& in_cloud_ptr, CloudT::Ptr& out_cloud_ptr);
+  void PlanRemove(CloudT::Ptr& in_cloud_ptr, CloudT::Ptr& out_cloud_ptr, CloudT::Ptr& ground_cloud_ptr);
   void CropCloud(CloudT::Ptr input_cloud_ptr, CloudT::Ptr roi_in_cloud_ptr,
                  Rectangle rectangle);
   void RampRemove(CloudT::Ptr in_cloud_ptr, CloudT::Ptr out_cloud_ptr);
