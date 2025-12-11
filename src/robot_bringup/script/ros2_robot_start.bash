@@ -1,6 +1,6 @@
 ROS_DISTRO=humble
 export ROS_DOMAIN_ID=100
-sleep 11
+sleep 12
 ifconfig eth0 192.168.1.120
 
 
