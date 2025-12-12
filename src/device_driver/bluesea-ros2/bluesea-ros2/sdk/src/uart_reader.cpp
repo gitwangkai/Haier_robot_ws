@@ -91,7 +91,8 @@ bool uart_talk(int fd, int n, const char *cmd, int nhdr, const char *hdr_str, in
 	}
 	delete[] buf;
 
-	ERROR((int)CMD_NO_ANSWER, Error::GetErrorString(CMD_NO_ANSWER).c_str());
+	// ERROR((int)CMD_NO_ANSWER, Error::GetErrorString(CMD_NO_ANSWER).c_str());
+	LOG(ERROR) <<"CMD_NO_ANSWER" << CMD_NO_ANSWER << " " << Error::GetErrorString(CMD_NO_ANSWER);
 	// DEBUG("read %d bytes, not found %s", nr, hdr_str);
 	return false;
 }
@@ -174,6 +175,7 @@ bool vpc_talk(int hcom, int mode, short sn, int len, const char *cmd, int nfetch
 	}
 	// printf("read %d bytes, not found %s\n", nr, cmd);
 	ERROR((int)CMD_NO_ANSWER, Error::GetErrorString(CMD_NO_ANSWER).c_str());
+	LOG(ERROR) <<"CMD_NO_ANSWER" << CMD_NO_ANSWER << " " << Error::GetErrorString(CMD_NO_ANSWER);
 	return false;
 }
 
@@ -184,6 +186,7 @@ int open_serial_port(const char *port, unsigned int baudrate)
 	{
 		// DEBUG("open %s error", port);
 		ERROR((int)COM_OPEN_ERR, Error::GetErrorString(COM_OPEN_ERR).c_str());
+		LOG(ERROR) <<"COM_OPEN_ERR" << COM_OPEN_ERR << " " << Error::GetErrorString(COM_OPEN_ERR);
 		return -1;
 	}
 
@@ -198,6 +201,7 @@ int open_serial_port(const char *port, unsigned int baudrate)
 	{
 		// DEBUG("get attrs failed");
 		ERROR((int)GET_COM_ARG_ERR, Error::GetErrorString(GET_COM_ARG_ERR).c_str());
+		LOG(ERROR) <<"GET_COM_ARG_ERR" << GET_COM_ARG_ERR << " " << Error::GetErrorString(GET_COM_ARG_ERR);
 		return -1;
 	}
 
@@ -258,7 +262,8 @@ int open_serial_port(const char *port, unsigned int baudrate)
 	{
 		close(fd);
 		// DEBUG("tcsetattr err");
-		ERROR((int)SET_COM_ARG_ERR, Error::GetErrorString(SET_COM_ARG_ERR).c_str());
+		// ERROR((int)SET_COM_ARG_ERR, Error::GetErrorString(SET_COM_ARG_ERR).c_str());
+		LOG(ERROR) <<"SET_COM_ARG_ERR" << SET_COM_ARG_ERR << " " << Error::GetErrorString(SET_COM_ARG_ERR);
 		return -1;
 	}
 
@@ -266,7 +271,8 @@ int open_serial_port(const char *port, unsigned int baudrate)
 	{
 		close(fd);
 		// DEBUG("fail to set baudrate %d", baudrate);
-		ERROR((int)CHANGE_BAUDRATE_ERR, Error::GetErrorString(CHANGE_BAUDRATE_ERR).c_str());
+		// ERROR((int)CHANGE_BAUDRATE_ERR, Error::GetErrorString(CHANGE_BAUDRATE_ERR).c_str());
+		LOG(ERROR) <<"CHANGE_BAUDRATE_ERR" << CHANGE_BAUDRATE_ERR << " " << Error::GetErrorString(CHANGE_BAUDRATE_ERR);
 		return -1;
 	}
 
@@ -286,6 +292,7 @@ bool setup_lidar_uart(Parser *hP, int handle)
 		{
 			std::string sn = stringfilter(buf, 16);
 			DEBUG("version:%s\n", sn.c_str());
+			LOG(INFO) << "Get device version by UART: " << sn;
 			break;
 		}
 	}
@@ -311,6 +318,7 @@ bool setup_lidar_uart(Parser *hP, int handle)
 		{
 			std::string sn = stringfilter(buf, 16);
 			DEBUG("product model:%s\n", sn.c_str());
+			LOG(INFO) << "device model by UART: " << sn;
 			break;
 		}
 	}
@@ -322,6 +330,7 @@ bool setup_lidar_uart(Parser *hP, int handle)
 		if (uart_talk(handle, cmdLength, parser->cmd.unit_mm, 10, "SET LiDAR ", 12, buf))
 		{
 			DEBUG("set LiDAR unit %s\n", buf);
+			LOG(INFO) << "Set LiDAR unit to mm by UART: " << buf;
 			break;
 		}
 	}
@@ -546,7 +555,8 @@ int UartReader(UartInfo *info)
 		if (ret < 0)
 		{
 			// printf("select error\n");
-			ERROR((int)SOCKET_ERR, Error::GetErrorString(SOCKET_ERR).c_str());
+			// ERROR((int)SOCKET_ERR, Error::GetErrorString(SOCKET_ERR).c_str());
+			LOG(ERROR) << Error::GetErrorString(SOCKET_ERR) << " SOCKET_ERR: " << SOCKET_ERR;
 			break;
 		}
 		// read UART data
@@ -557,7 +567,8 @@ int UartReader(UartInfo *info)
 			if (nr <= 0)
 			{
 				//printf("read port error %d\n", nr);
-				ERROR((int)COM_READ_ERR, Error::GetErrorString(COM_READ_ERR).c_str());
+				// ERROR((int)COM_READ_ERR, Error::GetErrorString(COM_READ_ERR).c_str());
+				LOG(ERROR) << Error::GetErrorString(COM_READ_ERR) << " COM_READ_ERR: " << COM_READ_ERR;
 				break;
 			}
 			int nfan = ParserRunStream(info->hParser, nr, buf, &(fans[0]));
@@ -580,6 +591,7 @@ void *UartThreadProc(void *p)
 		if (access(info->port, R_OK))
 		{
 			ERROR((int)DEVICE_OFFLINE, Error::GetErrorString(DEVICE_OFFLINE).c_str());
+			LOG(ERROR) << "DEVICE_OFFLINE" << DEVICE_OFFLINE << " " << Error::GetErrorString(DEVICE_OFFLINE);
 			sleep(3);
 			continue;
 		}
@@ -592,7 +604,8 @@ void *UartThreadProc(void *p)
 			baudrate = info->baudrate;
 
 		int fd = open_serial_port(info->port, baudrate);
-		DEBUG("Connection info:uartname %s baudrate %d", info->port, baudrate);
+		// DEBUG("Connection info:uartname %s baudrate %d", info->port, baudrate);
+		LOG(INFO) << "Connection info: uartname " << info->port << " baudrate " << baudrate;
 		if (fd > 0)
 		{
 			info->fd_uart = fd;
@@ -697,8 +710,10 @@ int GetDevInfoByUART(const char *port_str, unsigned int speed)
 		// 	break;
 		// }
 	}
-	if (zeroNum <= 10)
-		printf("read max byte %ld break\n", rf);
+	if (zeroNum <= 10){
+		// printf("read max byte %ld break\n", rf);
+		LOG(INFO) << "read max byte " << rf << " break";		
+	}
 	if (rf > 12)
 	{
 		for (unsigned int idx = 0; idx < rf - 12; idx++)
@@ -706,7 +721,8 @@ int GetDevInfoByUART(const char *port_str, unsigned int speed)
 			if (memcmp((char *)buf + idx, "MCU VERSION:", 12) == 0)
 			{
 				bOK = 1;
-				DEBUG("OK");
+				// DEBUG("OK");
+				LOG(INFO) << "Get device info by UART success.";
 				break;
 			}
 		}

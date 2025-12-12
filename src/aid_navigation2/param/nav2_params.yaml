@@ -114,15 +114,16 @@ bt_navigator_navigate_to_pose_rclcpp_node:
 controller_server:
   ros__parameters:
     controller_frequency: 10.0
+    controller_plugins: ["FollowPath"]
     FollowPath:
       plugin: "nav2_mppi_controller::MPPIController"
       time_steps: 50
       model_dt: 0.11
-      batch_size: 500
+      batch_size: 600  
       iteration_count: 1
-      prune_distance: 5.0
+      prune_distance: 1.7  
       transform_tolerance: 0.1
-      temperature: 0.5
+      temperature: 0.9  
       gamma: 0.015
       motion_model: "DiffDrive"
       visualize: true
@@ -136,9 +137,9 @@ controller_server:
       vx_min: -0.01
       vy_max: 0.3
       wz_max: 1.5
-      vx_std: 0.2
-      vy_std: 0.2
-      wz_std: 0.6
+      vx_std: 0.3  
+      vy_std: 0.3  
+      wz_std: 1.0  
 
       TrajectoryVisualizer:
         trajectory_step: 10
@@ -166,19 +167,19 @@ controller_server:
       GoalCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 10.0
+        cost_weight: 30.0 
         threshold_to_consider: 1.4
 
       GoalAngleCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 1.0
+        cost_weight: 5.0  
         threshold_to_consider: 0.5
 
       PreferForwardCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 20.0
+        cost_weight: 5.0  
         threshold_to_consider: 0.5
 
       ObstaclesCritic:
@@ -196,9 +197,9 @@ controller_server:
       PathAlignCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 5.0
+        cost_weight: 30.0 
         max_path_occupancy_ratio: 0.05
-        trajectory_point_step: 4
+        trajectory_point_step: 2  
         threshold_to_consider: 0.5
         offset_from_furthest: 10
         use_path_orientations: false
@@ -206,18 +207,37 @@ controller_server:
       PathFollowCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 10.0
-        offset_from_furthest: 5
-        threshold_to_consider: 0.4
+        cost_weight: 3.0  
+        offset_from_furthest: 2  
+        threshold_to_consider: 0.5 
 
       PathAngleCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 5.0
+        cost_weight: 20.0  
         offset_from_furthest: 4
         threshold_to_consider: 0.5
         max_angle_to_furthest: 1.0
         forward_preference: true
+
+    failure_tolerance: 0.0
+    goal_checker_plugins: ["goal_checker"]
+    goal_checker:
+      plugin: "nav2_controller::SimpleGoalChecker"
+      stateful: true
+      xy_goal_tolerance: 0.25
+      yaw_goal_tolerance: 0.25
+    min_x_velocity_threshold: 0.0001
+    min_y_velocity_threshold: 0.0001
+    min_theta_velocity_threshold: 0.0001
+    progress_checker_plugin: "progress_checker"
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      movement_time_allowance: 10.0
+      required_movement_radius: 0.5
+    publish_zero_velocity: true
+    speed_limit_topic: "speed_limit"
+    use_sim_time: false
 
 local_costmap:
   local_costmap:
@@ -233,7 +253,7 @@ local_costmap:
       resolution: 0.05
       robot_radius: 0.23     # 机器人半径 0.2 m
       footprint_padding: 0.0
-      plugins: ["static_layer", "stvl_voxel_layer", "safty_layer", "obstacle_layer", "inflation_layer"]
+      plugins: ["static_layer", "stvl_voxel_layer", "safty_layer", "obstacle_layer", "keepout_layer", "inflation_layer"]
 
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -427,6 +447,10 @@ local_costmap:
           decay_acceleration: 0.0    # default 0, 1/s^2. If laser scanner MUST be 0
           model_type: 0                # default 0, model type for frustum. 0=depth camera, 1=3d lidar like VLP16 or similar
           filter: "voxel"
+      keepout_layer:
+        plugin: "aid_costmap_plugin/KeepoutLayer"
+        enabled: True
+        filter_info_topic: "/costmap_filter_info"
 
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"

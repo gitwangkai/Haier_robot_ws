@@ -337,13 +337,14 @@ private:
 
 	      battery_msg.power_supply_status =
 	          sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_NOT_CHARGING;
-	      if (std::fabs(battery_msg.charge) > 1e-1f && battery_msg.percentage < 0.99) {
+	      if (std::fabs(battery_msg.charge) > 1e-1f) {
 	        battery_msg.power_supply_status =
 	            sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_CHARGING;
-	      } else if (battery_msg.percentage >= 0.99) {
-	        battery_msg.power_supply_status =
-	            sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_FULL;
-	      }
+				if (battery_msg.percentage >= 0.99) {
+					battery_msg.power_supply_status =
+						sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_FULL;
+				}	
+	      } 
 			battery_state_pub_->publish(battery_msg);
 		}
 		// 解析超声波数据 (ID: 0x101)
