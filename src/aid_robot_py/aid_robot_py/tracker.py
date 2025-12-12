@@ -34,8 +34,9 @@ def yaw_from_quat(q):
 class BodyTracker(Node):
     def __init__(self):
         super().__init__("body_tracker")
-        self.declare_parameter("device_index", 4)
-        self.device_index = int(self.get_parameter("device_index").value)
+        # self.declare_parameter("device_index", 4)
+        # self.device_index = int(self.get_parameter("device_index").value)
+        self.device_index = '/dev/video_header'
         self.declare_parameter("fps", 24.0)
         self.fps = float(self.get_parameter("fps").value)
         self.declare_parameter("debug_mode", False)
@@ -145,7 +146,7 @@ class BodyTracker(Node):
         self.cap = cv2.VideoCapture(self.device_index)
         if not self.cap.isOpened():
             self.get_logger().error(
-                f"Failed to open camera /dev/video{self.device_index}"
+                f"Failed to open camera {self.device_index}"
             )
         else:
             self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.img_w)
@@ -174,7 +175,7 @@ class BodyTracker(Node):
                     self.get_logger().warn(f"Failed to open VideoWriter for {out_path}")
 
             self.get_logger().info(
-                f"Camera /dev/video{self.device_index} opened, "
+                f"Camera {self.device_index} opened, "
                 f"size=({self.img_w}x{self.frame_h}), fps={self.fps}"
             )
 
