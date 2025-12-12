@@ -646,7 +646,7 @@ int main(int argc, char *argv[])
     FLAGS_max_log_size = 100;                               //设置单个日志大小
     FLAGS_stderrthreshold = 0;                              //0-3几个级别，0是info，1是warn 2是error
     FLAGS_stop_logging_if_full_disk = true;                 //磁盘满了停止记录
-    std::string log_dir ="/home/aidlux/laser_test/glog/bluesea";    //设置日志路径
+    std::string log_dir ="./glog/bluesea";    //设置日志路径
     std::filesystem::create_directories(log_dir);           //创建日志目录
     FLAGS_log_dir = log_dir;                                //设置日志文件路径
     google::InstallFailureSignalHandler();                  //安装崩溃信号处理器
@@ -698,6 +698,7 @@ int main(int argc, char *argv[])
 			control_srv[i] = node->create_service<base::srv::Control>(serviceName, control_motor);
 		}
 	}
+	LOG(INFO) << "Bluesea ROS2 Node init successful.";
 	rclcpp::WallRate loop_rate(100);
 
 	while (rclcpp::ok())
