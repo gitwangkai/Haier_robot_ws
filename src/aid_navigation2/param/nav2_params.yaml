@@ -253,7 +253,7 @@ local_costmap:
       resolution: 0.05
       robot_radius: 0.23     # 机器人半径 0.2 m
       footprint_padding: 0.0
-      plugins: ["static_layer", "stvl_voxel_layer", "safty_layer", "obstacle_layer", "keepout_layer", "inflation_layer"]
+      plugins: ["stvl_voxel_layer", "safty_layer", "obstacle_layer", "keepout_layer", "inflation_layer"]
 
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -469,7 +469,7 @@ global_costmap:
       resolution: 0.05
       robot_radius: 0.23     # 机器人半径 0.2 m
       footprint_padding: 0.0
-      plugins: ["static_layer","keepout_layer","obstacle_layer","inflation_layer"]
+      plugins: ["static_layer", "keepout_layer" ,"inflation_layer"]
 
       track_unknown_space: true
       obstacle_layer:
