@@ -602,7 +602,6 @@ void *UartThreadProc(void *p)
 		}
 		else
 			baudrate = info->baudrate;
-
 		int fd = open_serial_port(info->port, baudrate);
 		// DEBUG("Connection info:uartname %s baudrate %d", info->port, baudrate);
 		LOG(INFO) << "Connection info: uartname " << info->port << " baudrate " << baudrate;
@@ -680,11 +679,13 @@ void StopUartReader(HReader hr)
 }
 int GetDevInfoByUART(const char *port_str, unsigned int speed)
 {
+
 	int zeroNum = 0;
 	unsigned int check_size = 1024;
 	int hPort = open_serial_port(port_str, speed);
 	if (hPort <= 0)
 	{
+		LOG(ERROR) << "Failed to open serial port: " << port_str;
 		return false;
 	}
 	char cmd[] = "LVERSH";
@@ -695,6 +696,7 @@ int GetDevInfoByUART(const char *port_str, unsigned int speed)
 	while (rf < check_size)
 	{
 		int tmp = read(hPort, buf + rf, check_size - rf);
+		logChangeSerial(tmp,no_data_serial_flag_);
 		if (tmp > 0)
 		{
 			rf += tmp;
@@ -754,4 +756,19 @@ int GetComBaud(std::string uartname)
 		}
 	}
 	return 0;
+}
+void logChangeSerial(int &read_byte,bool &change_flag){
+	bool temp_flag = change_flag;
+	if (read_byte == 0){
+		change_flag = true;
+	} else {
+		change_flag = false;
+	}
+	if (temp_flag != change_flag){
+		if (change_flag){
+			LOG(ERROR) << "No data read from serial port";
+		} else {
+			LOG(INFO) << "Data read from serial port resumed.";
+		}
+	}
 }
