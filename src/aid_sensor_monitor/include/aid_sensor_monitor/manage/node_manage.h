@@ -26,6 +26,7 @@ public:
     void set_check_node_status(bool status);
 private:
     void LoadNodeParam(void);
+    std::vector<std::string> get_ros2_node_list();
 private:
     rclcpp::Node::SharedPtr node_;
     std::unordered_map<std::string,NodeConfig> node_list_;
