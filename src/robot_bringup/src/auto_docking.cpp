@@ -7,6 +7,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "std_msgs/msg/string.hpp"
+#include "sensor_msgs/msg/battery_state.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
 #include "tf2/utils.h"
@@ -25,11 +26,35 @@ class DockServiceServer : public rclcpp::Node {
     // Initialize TF buffer and listener
     tf_buffer_ = std::make_shared<tf2_ros::Buffer>(this->get_clock());
     tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
+    
+    // Declare parameters
+    this->declare_parameter<double>("tf_timeout", 1.0);
+    this->declare_parameter<double>("service_timeout", 5.0);
+    this->declare_parameter<double>("action_timeout", 30.0);
+    this->declare_parameter<double>("charging_threshold", 0.01);
+    
+    charging_threshold_ = this->get_parameter("charging_threshold").as_double();
+    
     // Create service servers
     dock_service_ = create_service<aid_robot_msgs::srv::SetString>(
         "cmd_dock", std::bind(&DockServiceServer::handleCmdDockService, this,
                               std::placeholders::_1, std::placeholders::_2));
-          
+    battery_state_sub_ = this->create_subscription<sensor_msgs::msg::BatteryState>(
+      "battery_state", 1,
+      [this](const sensor_msgs::msg::BatteryState::SharedPtr state) {
+        is_charging_ = state->current > charging_threshold_;
+        
+        // Update current_status_ based on battery state
+        if (is_charging_ && current_status_ != "goto_dock_pose") {
+          // If charging detected and not actively docking, update status to charging
+          if (current_status_ == "undock" || current_status_ == "charging") {
+            current_status_ = "charging";
+          }
+        } else if (!is_charging_ && current_status_ == "charging") {
+          // If not charging but status is charging, update to undock
+          current_status_ = "undock";
+        }
+      });  
     set_dock_pose_service_ = create_service<aid_robot_msgs::srv::SetString>(
         "detect_set_dock_pose",
         std::bind(&DockServiceServer::handleSetDockPoseService, this,
@@ -49,10 +74,6 @@ class DockServiceServer : public rclcpp::Node {
         std::chrono::milliseconds(100),
         std::bind(&DockServiceServer::timer_publish, this));
 
-    // Declare parameters
-    this->declare_parameter<double>("tf_timeout", 1.0);
-    this->declare_parameter<double>("service_timeout", 5.0);
-    this->declare_parameter<double>("action_timeout", 30.0);
     current_status_ = "undock";
     last_status_ = "undock";
 
@@ -70,6 +91,8 @@ class DockServiceServer : public rclcpp::Node {
   rclcpp_action::Client<Dock>::SharedPtr dock_action_client_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_publisher_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr result_publisher_;
+  rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr
+        battery_state_sub_;
   GoalHandleDock::SharedPtr goal_handle_;
   rclcpp::TimerBase::SharedPtr status_timer_;
   std::string current_status_;
@@ -83,6 +106,9 @@ class DockServiceServer : public rclcpp::Node {
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
 
   uint8_t last_sub_status_cnt_ = 0;
+  bool is_charging_ = false;
+  double charging_threshold_ = 0.01;
+  
   void timer_publish() {
     auto msg = std_msgs::msg::String();
     msg.data = current_status_;
