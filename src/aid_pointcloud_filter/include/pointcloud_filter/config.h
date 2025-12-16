@@ -52,6 +52,13 @@ class Config {
   double base_max_y_;
   double base_min_y_;
 
+  // Progressive Morphological Filter (PMF) ground removal parameters
+  double pmf_cell_size_;
+  int pmf_max_window_size_;
+  double pmf_slope_;
+  double pmf_initial_distance_;
+  double pmf_max_distance_;
+
 
   std::vector<double> blind_area_min_point_;
   std::vector<double> blind_area_max_point_;
@@ -113,6 +120,13 @@ class Config {
     READ_PARAM(double, "base_max_x", base_max_x_, 1.5);
     READ_PARAM(double, "base_max_y", base_max_y_, 0.7);
     READ_PARAM(double, "base_min_y", base_min_y_, -0.7);
+
+    // PMF parameters (tune per sensor / mounting height)
+    READ_PARAM(double, "pmf_cell_size", pmf_cell_size_, 0.2);
+    READ_PARAM(int, "pmf_max_window_size", pmf_max_window_size_, 20);
+    READ_PARAM(double, "pmf_slope", pmf_slope_, 0.1);
+    READ_PARAM(double, "pmf_initial_distance", pmf_initial_distance_, 0.05);
+    READ_PARAM(double, "pmf_max_distance", pmf_max_distance_, 0.2);
 
     nav2_util::declare_parameter_if_not_declared(
         node, "blind_area_min_point",

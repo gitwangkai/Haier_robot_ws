@@ -251,36 +251,49 @@ void PointCloudFilter::RampRemove(CloudT::Ptr in_cloud_ptr,
 void PointCloudFilter::PlanRemove(CloudT::Ptr& in_cloud_ptr,
                                   CloudT::Ptr& out_cloud_ptr,
                                   CloudT::Ptr& ground_cloud_ptr) {
-  pcl::ModelCoefficients::Ptr coefficients(new pcl::ModelCoefficients);
-  pcl::PointIndices::Ptr inliers(new pcl::PointIndices);
-  pcl::SACSegmentation<PointT> seg;
+  if (!in_cloud_ptr || in_cloud_ptr->empty()) {
+    if (out_cloud_ptr) {
+      out_cloud_ptr->clear();
+    }
+    if (ground_cloud_ptr) {
+      ground_cloud_ptr->clear();
+    }
+    return;
+  }
 
-  // 设置输入点云数据
-  seg.setInputCloud(in_cloud_ptr);
+  // Progressive Morphological Filter (PMF) to extract ground indices.
+  // Note: PMF works on height differences over an XY grid.
+  pcl::ProgressiveMorphologicalFilter<PointT> pmf;
+  pmf.setInputCloud(in_cloud_ptr);
+  pmf.setCellSize(cfg_->pmf_cell_size_);
+  pmf.setMaxWindowSize(cfg_->pmf_max_window_size_);
+  pmf.setSlope(cfg_->pmf_slope_);
+  pmf.setInitialDistance(cfg_->pmf_initial_distance_);
+  pmf.setMaxDistance(cfg_->pmf_max_distance_);
 
-  // 设置平面模型类型
-  seg.setModelType(pcl::SACMODEL_PERPENDICULAR_PLANE);
+  pcl::PointIndices::Ptr ground_indices(new pcl::PointIndices);
+  pmf.extract(ground_indices->indices);
 
-  // 设置最大迭代次数等参数
-  seg.setMethodType(pcl::SAC_RANSAC);
-  seg.setMaxIterations(50);
-  seg.setDistanceThreshold(cfg_->ground_thresh_);
-  seg.setAxis(Eigen::Vector3f(0., 0., 1.));
-  seg.setEpsAngle(0.2);
-  seg.segment(*inliers, *coefficients);
-
-  // Extract inliers
   pcl::ExtractIndices<PointT> extract;
   extract.setInputCloud(in_cloud_ptr);
-  extract.setIndices(inliers);
+  extract.setIndices(ground_indices);
 
-  if (ground_cloud_ptr == nullptr)
-    return;
-  extract.setNegative(false);  // Extract the inliers
-  extract.filter(*ground_cloud_ptr);  // ground_cloud_ptr contains the plane
+  // Avoid in-place aliasing (CloudCallback passes the same ptr for in/out)
+  CloudT::Ptr non_ground_tmp(new CloudT());
+  CloudT::Ptr ground_tmp(new CloudT());
 
-  extract.setNegative(true);       // Extract the inliers
-  extract.filter(*out_cloud_ptr);  // pointcloudPlane contains the plane
+  extract.setNegative(false);
+  extract.filter(*ground_tmp);
+
+  extract.setNegative(true);
+  extract.filter(*non_ground_tmp);
+
+  if (ground_cloud_ptr) {
+    *ground_cloud_ptr = *ground_tmp;
+  }
+  if (out_cloud_ptr) {
+    *out_cloud_ptr = *non_ground_tmp;
+  }
 
 
 }
