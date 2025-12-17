@@ -43,6 +43,7 @@ class Config {
   bool is_remove_ground_ = false;
   double transform_tolerance_;
   double ground_thresh_;
+  double ground_curvature_threshold_;
   double voxel_grid_size_;
   double diff_distance_threshold_;
   double ramp_voxel_grid_size_;
@@ -58,6 +59,9 @@ class Config {
   double pmf_slope_;
   double pmf_initial_distance_;
   double pmf_max_distance_;
+
+  // Curvature-based ground removal parameters
+  int curvature_k_search_;
 
 
   std::vector<double> blind_area_min_point_;
@@ -111,6 +115,7 @@ class Config {
     READ_PARAM(double, "transform_tolerance", transform_tolerance_, 0.5);
     READ_PARAM(bool, "is_remove_ground", is_remove_ground_, false);
     READ_PARAM(double, "ground_thresh", ground_thresh_, 0.05);
+    READ_PARAM(double, "ground_curvature_threshold", ground_curvature_threshold_, 0.05);
     READ_PARAM(double, "voxel_grid_size", voxel_grid_size_, 0.05);
     READ_PARAM(double, "diff_distance_threshold", diff_distance_threshold_,
                0.05);
@@ -127,6 +132,9 @@ class Config {
     READ_PARAM(double, "pmf_slope", pmf_slope_, 0.1);
     READ_PARAM(double, "pmf_initial_distance", pmf_initial_distance_, 0.05);
     READ_PARAM(double, "pmf_max_distance", pmf_max_distance_, 0.2);
+
+    // Curvature ground removal parameters
+    READ_PARAM(int, "curvature_k_search", curvature_k_search_, 30);
 
     nav2_util::declare_parameter_if_not_declared(
         node, "blind_area_min_point",
