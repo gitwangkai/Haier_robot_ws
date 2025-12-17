@@ -15,6 +15,8 @@
 #include "can_msgs/msg/frame.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include <linux/can.h>
+#include "glog/logging.h"
+#include <filesystem>
 namespace damiao
 {
 struct CanFrameStamp
@@ -227,7 +229,7 @@ class Motor_Control
     void can_callback(const can_msgs::msg::Frame::SharedPtr msg);
     void can_publish(const can_frame &frame);
     void control_cmd(uint16_t id , uint8_t cmd);
-
+    void data_check_callback();
     void write_motor_param(Motor &DM_Motor,uint8_t RID,const uint8_t data[4]);
     static bool is_in_ranges(int number) {
         return (7 <= number && number <= 10) ||
@@ -261,6 +263,9 @@ class Motor_Control
     rclcpp::Publisher<can_msgs::msg::Frame>::SharedPtr can_pub_;
     rclcpp::Subscription<can_msgs::msg::Frame>::SharedPtr can_sub_;
     rclcpp::Node* node_;
+    int no_data_count_{0};
+    rclcpp::Time data_recv_time_;
+    rclcpp::TimerBase::SharedPtr data_check_timer_;
 };
 
 };
