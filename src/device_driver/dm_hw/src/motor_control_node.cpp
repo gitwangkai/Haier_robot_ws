@@ -69,17 +69,20 @@ public:
             if (motor_control_->GetMotorPtr(can_id, motor) == false)
             {
                 RCLCPP_ERROR(this->get_logger(), "Motor with ID %d not found", can_id);
+                LOG(ERROR) << "Motor with ID " << can_id << " not found";
                 return;
             }
             motor_control_->switchControlMode(*motor, damiao::Control_Mode_Code::POS_FORCE);
 
             RCLCPP_INFO(this->get_logger(), "Motor initialized successfully on bus %s, ID: %d",
                         can_bus_name.c_str(), can_id);
+            LOG(INFO) << "Motor initialized successfully on bus " << can_bus_name << ", ID: " << can_id;
             homing_status_ = 1;
         }
         catch (const std::exception &e)
         {
             RCLCPP_FATAL(this->get_logger(), "Failed to initialize motor: %s", e.what());
+            LOG(ERROR) << "Failed to initialize motor: " << e.what();
             rclcpp::shutdown();
             return;
         }
@@ -98,6 +101,7 @@ public:
             std::bind(&DamiaoMotorNode::timerCallback, this));
 
         RCLCPP_INFO(this->get_logger(), "Damiao motor control node started");
+        LOG(INFO) << "Damiao motor control node started";
     }
 
     ~DamiaoMotorNode()
@@ -135,11 +139,12 @@ private:
         }
         case 2: // 寻找下限位
         {
-
+            // LOG(INFO) << "MOTOR POS: " << motor->Get_Position() << " TORQUE: " << motor->Get_tau();
             if (abs(motor->Get_tau()) >= 3.0)
             {
                 lower_limit_ = motor->Get_Position() + 0.03;
                 RCLCPP_INFO(this->get_logger(), "Lower limit found at position: %f", lower_limit_);
+                LOG(INFO) << "Lower limit found at position: " << lower_limit_;
                 homing_status_ = 3;
                 start_time = this->now();
                 break;
@@ -148,6 +153,7 @@ private:
             {
                 homing_status_ = 0;
                 RCLCPP_ERROR(this->get_logger(), "Homing timeout while searching for lower limit");
+                LOG(ERROR) << "Homing timeout while searching for lower limit";
             }
             break;
         }
@@ -167,6 +173,7 @@ private:
             {
                 upper_limit_ = motor->Get_Position() - 0.03;
                 RCLCPP_INFO(this->get_logger(), "Upper limit found at position: %f", upper_limit_);
+                LOG(INFO) << "Upper limit found at position: " << upper_limit_;
                 homing_status_ = 5;
                 break;
             }
@@ -174,6 +181,7 @@ private:
             {
                 homing_status_ = 0;
                 RCLCPP_ERROR(this->get_logger(), "Homing timeout while searching for upper limit");
+                LOG(ERROR) << "Homing timeout while searching for upper limit";
             }
             break;
         }
@@ -189,6 +197,7 @@ private:
             upper_limit_pub_->publish(upper_limit_msg);
             lower_limit_pub_->publish(lower_limit_msg);
             RCLCPP_INFO(this->get_logger(), "Homing sequence completed successfully");
+            LOG(INFO) << "Homing sequence completed successfully";
             break;
         }
         default:
@@ -202,6 +211,7 @@ private:
             if (!homing_complete_)
             {
                 RCLCPP_WARN(this->get_logger(), "Ignoring position command - homing not complete");
+                LOG(WARNING) << "Ignoring position command - homing not complete";
                 return;
             }
 
@@ -211,6 +221,7 @@ private:
             if (motor_control_->GetMotorPtr(can_id, motor) == false)
             {
                 RCLCPP_ERROR(this->get_logger(), "Motor with ID %d not found", can_id);
+                LOG(ERROR) << "Motor with ID " << can_id << " not found";
                 return;
             }
 
@@ -219,6 +230,7 @@ private:
             {
                 RCLCPP_WARN(this->get_logger(), "Position command %f out of limits [%f, %f]",
                             msg->data, lower_limit_, upper_limit_);
+                LOG(WARNING) << "Position command " << msg->data << " out of limits [" << lower_limit_ << ", " << upper_limit_ << "]";
                 return;
             }
 
@@ -236,6 +248,7 @@ private:
             if (motor_control_->GetMotorPtr(can_id, motor) == false)
             {
                 RCLCPP_ERROR(this->get_logger(), "Motor with ID %d not found", can_id);
+                LOG(ERROR) << "Motor with ID " << can_id << " not found";
                 return;
             }
 
@@ -281,6 +294,18 @@ private:
 
     int main(int argc, char **argv)
     {
+        //初始化glog步骤
+        google::InitGoogleLogging(argv[0]);                     //初始化google logging
+        FLAGS_logtostderr = false;                              //不直接输出到标准错误流
+        FLAGS_colorlogtostderr = true;                          //带颜色的日志输出
+        FLAGS_logbufsecs = 0;                                   //立即刷新日志
+        FLAGS_max_log_size = 100;                               //设置单个日志大小
+        FLAGS_stderrthreshold = 0;                              //0-3几个级别，0是info，1是warn 2是error
+        FLAGS_stop_logging_if_full_disk = true;                 //磁盘满了停止记录
+        std::string log_dir ="./glog/motor_control";            //设置日志路径
+        std::filesystem::create_directories(log_dir);           //创建日志目录
+        FLAGS_log_dir = log_dir;                                //设置日志文件路径
+        google::InstallFailureSignalHandler();                  //安装崩溃信号处理器
         rclcpp::init(argc, argv);
         auto node = std::make_shared<DamiaoMotorNode>();
         rclcpp::spin(node);
