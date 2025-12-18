@@ -7,6 +7,7 @@
 #include <pcl/sample_consensus/model_types.h>
 #include <pcl/segmentation/sac_segmentation.h>
 #include <pcl/segmentation/segment_differences.h>
+#include <pcl/segmentation/progressive_morphological_filter.h>
 #include <pcl_conversions/pcl_conversions.h>
 #include <pcl/features/normal_3d.h>
 
@@ -121,12 +122,16 @@ class PointCloudFilter : public nav2_util::LifecycleNode {
   std::deque<CloudT> deque_body_cloud_;
   double ror_radius_;
   int ror_min_pts_;
+    int curvature_k_search_;
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
   tf2::Duration transform_tolerance_;
   std::unique_ptr<nav2_costmap_2d::FootprintSubscriber> footprint_sub_;
   rclcpp::Logger logger_{rclcpp::get_logger("point_cloud_filter")};
   bool is_odom_data_received_;
+  
+  // Dynamic parameter callback
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_callback_handle_;
 
   void CloudCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg);
 
@@ -143,6 +148,10 @@ class PointCloudFilter : public nav2_util::LifecycleNode {
                  Rectangle rectangle);
   void RampRemove(CloudT::Ptr in_cloud_ptr, CloudT::Ptr out_cloud_ptr);
   void MapCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg);
+  
+  // Dynamic parameter callback
+  rcl_interfaces::msg::SetParametersResult dynamicParametersCallback(
+      const std::vector<rclcpp::Parameter>& parameters);
   void removeGroundByCurvature(
     const CloudT::Ptr& input_cloud,
     CloudT::Ptr& ground_cloud,

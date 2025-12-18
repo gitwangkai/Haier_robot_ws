@@ -43,6 +43,7 @@ class Config {
   bool is_remove_ground_ = false;
   double transform_tolerance_;
   double ground_thresh_;
+  double ground_curvature_threshold_;
   double voxel_grid_size_;
   double diff_distance_threshold_;
   double ramp_voxel_grid_size_;
@@ -51,6 +52,16 @@ class Config {
   double base_max_x_;
   double base_max_y_;
   double base_min_y_;
+
+  // Progressive Morphological Filter (PMF) ground removal parameters
+  double pmf_cell_size_;
+  int pmf_max_window_size_;
+  double pmf_slope_;
+  double pmf_initial_distance_;
+  double pmf_max_distance_;
+
+  // Curvature-based ground removal parameters
+  int curvature_k_search_;
 
 
   std::vector<double> blind_area_min_point_;
@@ -104,6 +115,7 @@ class Config {
     READ_PARAM(double, "transform_tolerance", transform_tolerance_, 0.5);
     READ_PARAM(bool, "is_remove_ground", is_remove_ground_, false);
     READ_PARAM(double, "ground_thresh", ground_thresh_, 0.05);
+    READ_PARAM(double, "ground_curvature_threshold", ground_curvature_threshold_, 0.05);
     READ_PARAM(double, "voxel_grid_size", voxel_grid_size_, 0.05);
     READ_PARAM(double, "diff_distance_threshold", diff_distance_threshold_,
                0.05);
@@ -113,6 +125,16 @@ class Config {
     READ_PARAM(double, "base_max_x", base_max_x_, 1.5);
     READ_PARAM(double, "base_max_y", base_max_y_, 0.7);
     READ_PARAM(double, "base_min_y", base_min_y_, -0.7);
+
+    // PMF parameters (tune per sensor / mounting height)
+    READ_PARAM(double, "pmf_cell_size", pmf_cell_size_, 0.2);
+    READ_PARAM(int, "pmf_max_window_size", pmf_max_window_size_, 20);
+    READ_PARAM(double, "pmf_slope", pmf_slope_, 0.1);
+    READ_PARAM(double, "pmf_initial_distance", pmf_initial_distance_, 0.05);
+    READ_PARAM(double, "pmf_max_distance", pmf_max_distance_, 0.2);
+
+    // Curvature ground removal parameters
+    READ_PARAM(int, "curvature_k_search", curvature_k_search_, 30);
 
     nav2_util::declare_parameter_if_not_declared(
         node, "blind_area_min_point",

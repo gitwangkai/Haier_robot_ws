@@ -26,15 +26,47 @@ void PointCloudFilter::removeGroundByCurvature(
     CloudT::Ptr& non_ground_cloud,
     float curvature_threshold)  // 曲率阈值（需调整）
 {
+  if (!input_cloud || input_cloud->empty()) {
+    if (ground_cloud) {
+      ground_cloud->clear();
+    }
+    if (non_ground_cloud) {
+      non_ground_cloud->clear();
+    }
+    return;
+  }
+
     // 1. 法线估计（同时计算曲率）
     pcl::NormalEstimation<PointT, NormalT> ne;
     pcl::search::KdTree<PointT>::Ptr tree(new pcl::search::KdTree<PointT>());
     ne.setInputCloud(input_cloud);
     ne.setSearchMethod(tree);
-    ne.setKSearch(5);  // 使用最近50个点计算法线和曲率
+
+    // 使用最近邻点计算法线和曲率（曲率更稳定，计算更慢）
+    int k_search = curvature_k_search_ > 0 ? curvature_k_search_ : 30;
+    // KSearch 不能大于点数，否则法线估计可能失败
+    if (static_cast<size_t>(k_search) > input_cloud->size()) {
+      k_search = static_cast<int>(input_cloud->size());
+    }
+    // KSearch 最小需要 >= 3
+    if (k_search < 3) {
+      k_search = 3;
+    }
+    ne.setKSearch(k_search);
 
     NormalCloudT::Ptr normals(new NormalCloudT);
     ne.compute(*normals);  // 计算法线和曲率（曲率存储在normal点的curvature字段）
+
+    if (!normals || normals->empty() || normals->size() != input_cloud->size()) {
+      // 法线估计失败时，不做地面剔除，避免输出空点云
+      if (ground_cloud) {
+        ground_cloud->clear();
+      }
+      if (non_ground_cloud) {
+        *non_ground_cloud = *input_cloud;
+      }
+      return;
+    }
 
     // 2. 根据曲率分割点云
     pcl::PointIndices::Ptr ground_indices(new pcl::PointIndices);
@@ -251,36 +283,49 @@ void PointCloudFilter::RampRemove(CloudT::Ptr in_cloud_ptr,
 void PointCloudFilter::PlanRemove(CloudT::Ptr& in_cloud_ptr,
                                   CloudT::Ptr& out_cloud_ptr,
                                   CloudT::Ptr& ground_cloud_ptr) {
-  pcl::ModelCoefficients::Ptr coefficients(new pcl::ModelCoefficients);
-  pcl::PointIndices::Ptr inliers(new pcl::PointIndices);
-  pcl::SACSegmentation<PointT> seg;
+  if (!in_cloud_ptr || in_cloud_ptr->empty()) {
+    if (out_cloud_ptr) {
+      out_cloud_ptr->clear();
+    }
+    if (ground_cloud_ptr) {
+      ground_cloud_ptr->clear();
+    }
+    return;
+  }
 
-  // 设置输入点云数据
-  seg.setInputCloud(in_cloud_ptr);
+  // Progressive Morphological Filter (PMF) to extract ground indices.
+  // Note: PMF works on height differences over an XY grid.
+  pcl::ProgressiveMorphologicalFilter<PointT> pmf;
+  pmf.setInputCloud(in_cloud_ptr);
+  pmf.setCellSize(cfg_->pmf_cell_size_);
+  pmf.setMaxWindowSize(cfg_->pmf_max_window_size_);
+  pmf.setSlope(cfg_->pmf_slope_);
+  pmf.setInitialDistance(cfg_->pmf_initial_distance_);
+  pmf.setMaxDistance(cfg_->pmf_max_distance_);
 
-  // 设置平面模型类型
-  seg.setModelType(pcl::SACMODEL_PERPENDICULAR_PLANE);
+  pcl::PointIndices::Ptr ground_indices(new pcl::PointIndices);
+  pmf.extract(ground_indices->indices);
 
-  // 设置最大迭代次数等参数
-  seg.setMethodType(pcl::SAC_RANSAC);
-  seg.setMaxIterations(50);
-  seg.setDistanceThreshold(cfg_->ground_thresh_);
-  seg.setAxis(Eigen::Vector3f(0., 0., 1.));
-  seg.setEpsAngle(0.2);
-  seg.segment(*inliers, *coefficients);
-
-  // Extract inliers
   pcl::ExtractIndices<PointT> extract;
   extract.setInputCloud(in_cloud_ptr);
-  extract.setIndices(inliers);
+  extract.setIndices(ground_indices);
 
-  if (ground_cloud_ptr == nullptr)
-    return;
-  extract.setNegative(false);  // Extract the inliers
-  extract.filter(*ground_cloud_ptr);  // ground_cloud_ptr contains the plane
+  // Avoid in-place aliasing (CloudCallback passes the same ptr for in/out)
+  CloudT::Ptr non_ground_tmp(new CloudT());
+  CloudT::Ptr ground_tmp(new CloudT());
 
-  extract.setNegative(true);       // Extract the inliers
-  extract.filter(*out_cloud_ptr);  // pointcloudPlane contains the plane
+  extract.setNegative(true);
+  extract.filter(*ground_tmp);
+
+  extract.setNegative(false);
+  extract.filter(*non_ground_tmp);
+
+  if (ground_cloud_ptr) {
+    *ground_cloud_ptr = *ground_tmp;
+  }
+  if (out_cloud_ptr) {
+    *out_cloud_ptr = *non_ground_tmp;
+  }
 
 
 }
@@ -303,6 +348,7 @@ nav2_util::CallbackReturn PointCloudFilter::on_configure(
   RCLCPP_INFO(get_logger(), "Configuring done");
   ror_radius_ = cfg_->ror_radius_;
   ror_min_pts_ = cfg_->ror_min_pts_;
+  curvature_k_search_ = cfg_->curvature_k_search_;
   is_odom_data_received_ = false;
   
   blind_area_max_point_ =
@@ -367,6 +413,10 @@ nav2_util::CallbackReturn PointCloudFilter::on_configure(
                 cfg_->pub_frame_.c_str(), ex.what());
     nav2_util::CallbackReturn::ERROR;
   }
+
+  // Register dynamic parameter callback
+  param_callback_handle_ = this->add_on_set_parameters_callback(
+      std::bind(&PointCloudFilter::dynamicParametersCallback, this, std::placeholders::_1));
 
   return nav2_util::CallbackReturn::SUCCESS;
 }
@@ -529,7 +579,12 @@ void PointCloudFilter::CloudCallback(
   }
   if (cfg_->is_remove_ground_) {
 
-    PlanRemove(part_down, part_down, part_ground);
+    // 使用“平面曲率(法线曲率)”方式滤除地面：
+    // ground_curvature_threshold 作为曲率阈值(越小越严格，地面越“平”)
+    CloudT::Ptr non_ground_tmp(new CloudT());
+    removeGroundByCurvature(part_down, part_ground, non_ground_tmp,
+                            static_cast<float>(cfg_->ground_curvature_threshold_));
+    part_down = non_ground_tmp;
     if (pub_cloud_ground_ && part_ground->size() > 0) {
       auto ground_msg = std::make_unique<sensor_msgs::msg::PointCloud2>();
       pcl::toROSMsg(*part_ground, *ground_msg);
@@ -588,6 +643,87 @@ void PointCloudFilter::CloudCallback(
   pub_cloud_all_->publish(std::move(all_cloud));
   rclcpp::Time time2 = now();
   // std::cout << "dt" << (time2 - time1).seconds() << std::endl;
+}
+
+rcl_interfaces::msg::SetParametersResult PointCloudFilter::dynamicParametersCallback(
+    const std::vector<rclcpp::Parameter>& parameters) {
+  rcl_interfaces::msg::SetParametersResult result;
+  result.successful = true;
+  
+  for (const auto& param : parameters) {
+    const std::string& name = param.get_name();
+    
+    // PMF parameters
+    if (name == "pmf_cell_size" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->pmf_cell_size_ = param.as_double();
+      RCLCPP_INFO(get_logger(), "Updated pmf_cell_size to: %f", cfg_->pmf_cell_size_);
+    }
+    else if (name == "pmf_max_window_size" && param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
+      cfg_->pmf_max_window_size_ = param.as_int();
+      RCLCPP_INFO(get_logger(), "Updated pmf_max_window_size to: %d", cfg_->pmf_max_window_size_);
+    }
+    else if (name == "pmf_slope" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->pmf_slope_ = param.as_double();
+      RCLCPP_INFO(get_logger(), "Updated pmf_slope to: %f", cfg_->pmf_slope_);
+    }
+    else if (name == "pmf_initial_distance" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->pmf_initial_distance_ = param.as_double();
+      RCLCPP_INFO(get_logger(), "Updated pmf_initial_distance to: %f", cfg_->pmf_initial_distance_);
+    }
+    else if (name == "pmf_max_distance" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->pmf_max_distance_ = param.as_double();
+      RCLCPP_INFO(get_logger(), "Updated pmf_max_distance to: %f", cfg_->pmf_max_distance_);
+    }
+    // Other filter parameters
+    else if (name == "voxel_grid_size" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->voxel_grid_size_ = param.as_double();
+      voxel_grid_size_ = cfg_->voxel_grid_size_;
+      RCLCPP_INFO(get_logger(), "Updated voxel_grid_size to: %f", cfg_->voxel_grid_size_);
+    }
+    else if (name == "ground_curvature_threshold" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->ground_curvature_threshold_ = param.as_double();
+      RCLCPP_INFO(get_logger(), "Updated ground_curvature_threshold to: %f", cfg_->ground_curvature_threshold_);
+    }
+    else if (name == "diff_distance_threshold" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->diff_distance_threshold_ = param.as_double();
+      diff_distance_threshold_ = cfg_->diff_distance_threshold_;
+      RCLCPP_INFO(get_logger(), "Updated diff_distance_threshold to: %f", cfg_->diff_distance_threshold_);
+    }
+    else if (name == "ror_radius" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->ror_radius_ = param.as_double();
+      ror_radius_ = cfg_->ror_radius_;
+      RCLCPP_INFO(get_logger(), "Updated ror_radius to: %f", cfg_->ror_radius_);
+    }
+    else if (name == "ror_min_pts_" && param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
+      cfg_->ror_min_pts_ = param.as_int();
+      ror_min_pts_ = cfg_->ror_min_pts_;
+      RCLCPP_INFO(get_logger(), "Updated ror_min_pts_ to: %d", cfg_->ror_min_pts_);
+    }
+    else if (name == "curvature_k_search" && param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
+      cfg_->curvature_k_search_ = param.as_int();
+      curvature_k_search_ = cfg_->curvature_k_search_;
+      RCLCPP_INFO(get_logger(), "Updated curvature_k_search to: %d", cfg_->curvature_k_search_);
+    }
+    else if (name == "base_max_x" && param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
+      cfg_->base_max_x_ = param.as_int();
+      RCLCPP_INFO(get_logger(), "Updated base_max_x to: %f", cfg_->base_max_x_);
+    }
+    else if (name == "base_max_y" && param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
+      cfg_->base_max_y_ = param.as_int();
+      RCLCPP_INFO(get_logger(), "Updated base_max_y to: %f", cfg_->base_max_y_);
+    }
+    else if (name == "base_min_y" && param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
+      cfg_->base_min_y_ = param.as_int();
+      RCLCPP_INFO(get_logger(), "Updated base_min_y to: %f", cfg_->base_min_y_);
+    }
+    else if (name == "ground_thresh" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->ground_thresh_ = param.as_double();
+      RCLCPP_INFO(get_logger(), "Updated ground_thresh to: %f", cfg_->ground_thresh_);
+    }
+
+  }
+  
+  return result;
 }
 
 int main(int argc, char** argv) {
