@@ -104,6 +104,9 @@ target_link_libraries(auto_docking robot_bringup_lib)
 
 add_executable(robot_pose_pub_node src/robot_pose_pub.cpp)
 ament_target_dependencies(robot_pose_pub_node ${DEPENDENCIES})
+
+add_executable(cartographer_relocalization_bridge src/cartographer_relocalization_bridge.cpp)
+ament_target_dependencies(cartographer_relocalization_bridge ${DEPENDENCIES})
 ################################################################################
 # Install
 ################################################################################
@@ -115,7 +118,7 @@ install(TARGETS
   RUNTIME DESTINATION bin
 )
 install(TARGETS robot_status_manager_node forbidden_map_create_node 
-ptz_motor_control can_sensor_node editor_map_node dock_pose_detector auto_docking robot_pose_pub_node
+ptz_motor_control can_sensor_node editor_map_node dock_pose_detector auto_docking robot_pose_pub_node cartographer_relocalization_bridge
 DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch param script urdf maps
   DESTINATION share/${PROJECT_NAME}
