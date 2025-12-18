@@ -36,6 +36,7 @@
 #include <string>
 
 #include "rclcpp/rclcpp.hpp"
+#include "rcl/time.h"
 #include "tf2/exceptions.h"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
@@ -69,6 +70,26 @@ class LidarMotionCalibrator : public rclcpp::Node {
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_{nullptr};
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
 
+  struct PoseSample {
+    rclcpp::Time stamp;
+    tf2::Transform pose;
+    bool valid{false};
+  };
+
+  PoseSample last_pose_;
+  PoseSample prev_pose_;
+
+  int consecutive_tf_failures_{0};
+  int max_consecutive_tf_failures_{10};
+  int tf_failure_warn_throttle_ms_{2000};
+
+  rcl_clock_type_t clock_type_{RCL_SYSTEM_TIME};
+
+  bool drop_out_of_order_scan_output_{true};
+  int64_t out_of_order_tolerance_ns_{0};
+  int scan_order_warn_throttle_ms_{2000};
+  rclcpp::Time last_published_scan_stamp_{0, 0, RCL_SYSTEM_TIME};
+
 #if debug_
   // Visualize point cloud objects
   pcl::PointCloud<pcl::PointXYZRGB> visual_cloud_;
@@ -78,6 +99,11 @@ class LidarMotionCalibrator : public rclcpp::Node {
   // ScanCallBack
   LidarMotionCalibrator() : Node("laser_undistortion_node") {
 
+    clock_type_ = this->get_clock()->get_clock_type();
+    last_published_scan_stamp_ = rclcpp::Time(0, 0, clock_type_);
+    last_pose_.stamp = rclcpp::Time(0, 0, clock_type_);
+    prev_pose_.stamp = rclcpp::Time(0, 0, clock_type_);
+
     scanCloudTopicName_ = this->declare_parameter<std::string>(
         "laser_cloud_topic_name", "laser_motion_undistortion");
     scan_pub_name_ = this->declare_parameter<std::string>("scan_pub_name",
@@ -85,6 +111,21 @@ class LidarMotionCalibrator : public rclcpp::Node {
     scan_sub_name_ =
         this->declare_parameter<std::string>("scan_sub_name", "scan");
     odom_name_ = this->declare_parameter<std::string>("odom_name", "odom");
+
+    max_consecutive_tf_failures_ =
+      this->declare_parameter<int>("max_consecutive_tf_failures", 10);
+    tf_failure_warn_throttle_ms_ =
+      this->declare_parameter<int>("tf_failure_warn_throttle_ms", 2000);
+
+    // Cartographer requires strictly non-decreasing timestamps per sensor stream.
+    // If upstream occasionally produces out-of-order stamps, drop those frames here
+    // (without rewriting the stamp) to avoid ordered_multi_queue.cc FATAL.
+    drop_out_of_order_scan_output_ =
+      this->declare_parameter<bool>("drop_out_of_order_scan_output", true);
+    out_of_order_tolerance_ns_ =
+      this->declare_parameter<int64_t>("out_of_order_tolerance_ns", 0);
+    scan_order_warn_throttle_ms_ =
+      this->declare_parameter<int>("scan_order_warn_throttle_ms", 2000);
 
     rclcpp::QoS qos(rclcpp::KeepLast(20));
     qos.best_effort();
@@ -106,10 +147,10 @@ class LidarMotionCalibrator : public rclcpp::Node {
   // Get the original laser data for processing
   void ScanCallBack(const sensor_msgs::msg::LaserScan::SharedPtr scan_msg) {
     // Transform to the data needed for correction
-    rclcpp::Time startTime, endTime;
+    rclcpp::Time startTime(0, 0, clock_type_), endTime(0, 0, clock_type_);
     // A frame of scan data comes first, the timestamp at the beginning and end,
     // the size of the data
-    startTime = scan_msg->header.stamp;
+    startTime = rclcpp::Time(scan_msg->header.stamp, clock_type_);
     sensor_msgs::msg::LaserScan laserScanMsg = *scan_msg;
     // Time to get the final point
     int beamNum = laserScanMsg.ranges.size();
@@ -144,8 +185,14 @@ class LidarMotionCalibrator : public rclcpp::Node {
     // Before data correction, point cloud visualization, red
     visual_cloud_scan(ranges, angles, 255, 0, 0);
 #endif
-    // Correct
-    Lidar_Calibration(ranges, angles, startTime, endTime);
+    // Correct (may use predicted odom pose if TF temporarily missing)
+    const bool calibrated_ok = Lidar_Calibration(ranges, angles, startTime, endTime);
+    if (!calibrated_ok && consecutive_tf_failures_ >= max_consecutive_tf_failures_) {
+      // Drop this frame after too many consecutive TF failures.
+      RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("laser_undistortion"), *this->get_clock(),
+                            2000, "Dropping scan due to TF missing for %d consecutive frames", consecutive_tf_failures_);
+      return;
+    }
 // After data correction, the packaging plan is to point cloud visualization,
 // green Convert to pcl::pointcloud for visuailization
 #if debug_
@@ -216,7 +263,25 @@ class LidarMotionCalibrator : public rclcpp::Node {
 #endif
     //====================================================
     //=========================== release
+    const rclcpp::Time stamp(tempScan.header.stamp, clock_type_);
+    if (drop_out_of_order_scan_output_ && last_published_scan_stamp_.nanoseconds() != 0) {
+      const int64_t delta = stamp.nanoseconds() - last_published_scan_stamp_.nanoseconds();
+      if (delta < -out_of_order_tolerance_ns_) {
+        RCLCPP_WARN_THROTTLE(
+            rclcpp::get_logger("laser_undistortion"), *this->get_clock(),
+            scan_order_warn_throttle_ms_,
+            "Dropping out-of-order scan_undistortion output (stamp went backwards): last=%ld.%09ld now=%ld.%09ld (delta=%ld ns)",
+            static_cast<long>(last_published_scan_stamp_.seconds()),
+            static_cast<long>(last_published_scan_stamp_.nanoseconds() % 1000000000LL),
+            static_cast<long>(stamp.seconds()),
+            static_cast<long>(stamp.nanoseconds() % 1000000000LL),
+            static_cast<long>(delta));
+        return;
+      }
+    }
+
     scan_pub_->publish(tempScan);
+    last_published_scan_stamp_ = stamp;
   }
 
 #if debug_
@@ -276,12 +341,73 @@ class LidarMotionCalibrator : public rclcpp::Node {
       r.setZ(transform.transform.rotation.z);
       r.setW(transform.transform.rotation.w);
       odom_pose.setRotation(r);
-
+      // Update pose history for prediction.
+      prev_pose_ = last_pose_;
+      last_pose_.stamp = dt;
+      last_pose_.pose = odom_pose;
+      last_pose_.valid = true;
+      if (!prev_pose_.valid) {
+        prev_pose_.valid = false;
+      }
+      consecutive_tf_failures_ = 0;
       return true;
     } catch (tf2::TransformException& ex) {
-      RCLCPP_ERROR_STREAM(rclcpp::get_logger("laser_undistortion"),
-                          "Error getting transform: " << ex.what());
-      //throw;
+      // Temporarily missing TF: try to predict odom pose using last known velocity.
+      if (last_pose_.valid) {
+        tf2::Vector3 v(0.0, 0.0, 0.0);
+        double w = 0.0;
+        if (prev_pose_.valid) {
+          const double dt_hist = (last_pose_.stamp - prev_pose_.stamp).seconds();
+          if (dt_hist > 1e-6) {
+            const tf2::Vector3 p_last = last_pose_.pose.getOrigin();
+            const tf2::Vector3 p_prev = prev_pose_.pose.getOrigin();
+            v = (p_last - p_prev) / dt_hist;
+
+            const double yaw_last = getYawFromQuaternion(last_pose_.pose.getRotation());
+            const double yaw_prev = getYawFromQuaternion(prev_pose_.pose.getRotation());
+            const double dyaw = tf2NormalizeAngle(yaw_last - yaw_prev);
+            w = dyaw / dt_hist;
+          }
+        }
+
+        const double dt_pred = (dt - last_pose_.stamp).seconds();
+        tf2::Transform predicted = last_pose_.pose;
+        predicted.setOrigin(last_pose_.pose.getOrigin() + v * dt_pred);
+        const double yaw_last = getYawFromQuaternion(last_pose_.pose.getRotation());
+        const double yaw_pred = tf2NormalizeAngle(yaw_last + w * dt_pred);
+        tf2::Quaternion q;
+        q.setRPY(0.0, 0.0, yaw_pred);
+        predicted.setRotation(q);
+
+        odom_pose = predicted;
+        consecutive_tf_failures_++;
+        if (consecutive_tf_failures_ < max_consecutive_tf_failures_) {
+          RCLCPP_WARN_THROTTLE(rclcpp::get_logger("laser_undistortion"), *this->get_clock(),
+                               tf_failure_warn_throttle_ms_,
+                               "TF missing (%d/%d). Using predicted odom pose. Last error: %s",
+                               consecutive_tf_failures_, max_consecutive_tf_failures_, ex.what());
+          return true;
+        }
+
+        RCLCPP_ERROR_STREAM(rclcpp::get_logger("laser_undistortion"),
+                            "TF missing for too long (" << consecutive_tf_failures_
+                            << "/" << max_consecutive_tf_failures_
+                            << "). Last error: " << ex.what());
+        return false;
+      }
+
+      consecutive_tf_failures_++;
+      if (consecutive_tf_failures_ >= max_consecutive_tf_failures_) {
+        RCLCPP_ERROR_STREAM(rclcpp::get_logger("laser_undistortion"),
+                            "TF missing and no history to predict (" << consecutive_tf_failures_
+                            << "/" << max_consecutive_tf_failures_
+                            << "). Last error: " << ex.what());
+      } else {
+        RCLCPP_WARN_THROTTLE(rclcpp::get_logger("laser_undistortion"), *this->get_clock(),
+                             tf_failure_warn_throttle_ms_,
+                             "TF missing and no history to predict (%d/%d). Last error: %s",
+                             consecutive_tf_failures_, max_consecutive_tf_failures_, ex.what());
+      }
       return false;
     }
 
@@ -447,7 +573,7 @@ class LidarMotionCalibrator : public rclcpp::Node {
    * @param endTime　Timestamp of the last laser
    * @param *tf_listener_
    */
-  void Lidar_Calibration(std::vector<double>& ranges,
+  bool Lidar_Calibration(std::vector<double>& ranges,
                          std::vector<double>& angles, rclcpp::Time startTime,
                          rclcpp::Time endTime) {
     // Count the number of laser beams
@@ -455,7 +581,7 @@ class LidarMotionCalibrator : public rclcpp::Node {
     if (beamNumber != angles.size()) {
       RCLCPP_ERROR_STREAM(rclcpp::get_logger("laser_undistortion"),
                           "Error:ranges not match to the angles");
-      return;
+      return false;
     }
 
     // 5000us to segment
@@ -483,13 +609,13 @@ class LidarMotionCalibrator : public rclcpp::Node {
     if (!getLaserPose(frame_start_pose, startTime)) {
       RCLCPP_WARN_STREAM(rclcpp::get_logger("laser_undistortion"),
                          "Not Start Pose,Can not Calib");
-      return;
+      return false;
     }
 
     if (!getLaserPose(frame_end_pose, endTime)) {
       RCLCPP_WARN_STREAM(rclcpp::get_logger("laser_undistortion"),
                          "Not End Pose, Can not Calib");
-      return;
+      return false;
     }
     // Count error report
     int cnt = 0;
@@ -507,7 +633,7 @@ class LidarMotionCalibrator : public rclcpp::Node {
         if (!getLaserPose(frame_mid_pose, rclcpp::Time(mid_time))) {
           RCLCPP_ERROR_STREAM(rclcpp::get_logger("laser_undistortion"),
                               "Mid Pose Error");
-          return;
+          return false;
         }
         // Interpolate the current starting point and ending point
         // The number of points in the interpolation_time_duration segment
@@ -527,6 +653,7 @@ class LidarMotionCalibrator : public rclcpp::Node {
         frame_start_pose = frame_mid_pose;
       }
     }
+    return true;
   }
 };
 

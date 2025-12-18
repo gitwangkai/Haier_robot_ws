@@ -71,4 +71,16 @@ def generate_launch_description():
                               'publish_period_sec': publish_period_sec}.items(),
         ),
 
+        Node(
+            package='robot_bringup',
+            executable='cartographer_relocalization_bridge',
+            name='cartographer_relocalization_bridge',
+            output='screen',
+            parameters=[{
+                'configuration_directory': cartographer_config_dir,
+                'configuration_basename': configuration_basename,
+                'initialpose_topic': '/initialpose',
+            }],
+        ),
+
     ])
