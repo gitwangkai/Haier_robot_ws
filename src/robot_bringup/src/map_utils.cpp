@@ -1,4 +1,5 @@
 #include "robot_bringup/map_utils.hpp"
+#include <fstream>
 #include "cartographer/io/proto_stream.h"
 #include "cartographer/io/proto_stream_deserializer.h"
 #include "cartographer/io/submap_painter.h"
@@ -195,6 +196,15 @@ bool PbstreamToRosMap(const std::string& pbstream_filename, const std::string& m
 
     ::cartographer::io::StreamFileWriter yaml_writer(map_filestem + ".yaml");
     cartographer_ros::WriteYaml(resolution, origin, pgm_writer.GetFilename(), &yaml_writer);
+    
+    // 追加 mode: trinary 参数，确保未知区域被正确处理
+    std::ofstream yaml_append(map_filestem + ".yaml", std::ios::app);
+    if (yaml_append.is_open()) {
+      yaml_append << "mode: trinary" << std::endl;
+      yaml_append.close();
+      RCLCPP_INFO(rclcpp::get_logger("PbstreamToRosMap"),
+                  "Added mode: trinary to yaml file");
+    }
   } catch (const std::runtime_error& e) {
     RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
                  "Exception caught while converting pbstream to ROS map: %s", e.what());
