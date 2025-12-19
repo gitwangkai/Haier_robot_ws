@@ -630,7 +630,7 @@ class LidarMotionCalibrator : public rclcpp::Node {
         cnt++;
         // Get the posture of the temporary end frame_mid_pose in the odometer,
         // corresponding to a laser beam
-        if (!getLaserPose(frame_mid_pose, rclcpp::Time(mid_time))) {
+        if (!getLaserPose(frame_mid_pose, rclcpp::Time(mid_time, clock_type_))) {
           RCLCPP_ERROR_STREAM(rclcpp::get_logger("laser_undistortion"),
                               "Mid Pose Error");
           return false;
