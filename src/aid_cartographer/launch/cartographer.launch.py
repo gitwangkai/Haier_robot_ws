@@ -62,6 +62,15 @@ def generate_launch_description():
             PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/occupancy_grid.launch.py']),
             launch_arguments={'use_sim_time': use_sim_time, 'resolution': resolution,
                               'publish_period_sec': publish_period_sec}.items(),
-        ), 
+        ),
+        
+        # 发布 map -> carto_map 的静态变换，补偿IMU高度
+        Node(
+            package='aid_cartographer',
+            executable='map_to_cartomap_publisher.py',
+            name='map_to_cartomap_publisher',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}],
+        ),
 
     ])
