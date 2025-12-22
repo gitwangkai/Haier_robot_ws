@@ -22,10 +22,18 @@ class MapToCartoMapPublisher(Node):
         # 等待TF树建立
         self.get_logger().info('等待 base_footprint -> imu_body_link 变换...')
         
-        # 尝试获取高度偏移
-        self.timer = self.create_timer(0.1, self.publish_transform)
+        # 保存获取到的Z轴偏移
+        self.z_offset = None
+        self.tf_acquired = False
         
-    def publish_transform(self):
+        # 先以较慢频率尝试获取TF
+        self.timer = self.create_timer(0.1, self.try_get_transform)
+        
+    def try_get_transform(self):
+        """尝试获取TF变换，成功后切换到静态发布模式"""
+        if self.tf_acquired:
+            return
+            
         try:
             # 获取 base_footprint 到 imu_body_link 的变换
             transform = self.tf_buffer.lookup_transform(
@@ -35,30 +43,44 @@ class MapToCartoMapPublisher(Node):
                 timeout=rclpy.duration.Duration(seconds=0.5)
             )
             
-            # 创建 map -> carto_map 的静态变换
-            # Z轴取负值以补偿IMU的高度
-            t = TransformStamped()
-            t.header.stamp = self.get_clock().now().to_msg()
-            t.header.frame_id = 'map'
-            t.child_frame_id = 'carto_map'
+            # 保存Z轴偏移
+            self.z_offset = transform.transform.translation.z
+            self.tf_acquired = True
             
-            # X, Y 保持为0（水平对齐）
-            t.transform.translation.x = 0.0
-            t.transform.translation.y = 0.0
-            # Z轴补偿IMU的高度（取负值将carto_map降低到base_footprint水平）
-            t.transform.translation.z = transform.transform.translation.z
+            self.get_logger().info(f'成功获取TF变换，Z偏移: {self.z_offset:.4f}m，切换到100Hz静态发布模式')
             
-            # 姿态保持一致
-            t.transform.rotation.x = 0.0
-            t.transform.rotation.y = 0.0
-            t.transform.rotation.z = 0.0
-            t.transform.rotation.w = 1.0
-            
-            self.tf_broadcaster.sendTransform(t)
+            # 销毁旧定时器，创建新的100Hz定时器
+            self.timer.cancel()
+            self.timer = self.create_timer(0.01, self.publish_static_transform)  # 100Hz
             
         except Exception as e:
             # 在获取到TF之前会一直报错，这是正常的
             pass
+    
+    def publish_static_transform(self):
+        """以100Hz频率发布静态变换"""
+        if not self.tf_acquired or self.z_offset is None:
+            return
+            
+        # 创建 map -> carto_map 的静态变换
+        t = TransformStamped()
+        t.header.stamp = self.get_clock().now().to_msg()
+        t.header.frame_id = 'map'
+        t.child_frame_id = 'carto_map'
+        
+        # X, Y 保持为0（水平对齐）
+        t.transform.translation.x = 0.0
+        t.transform.translation.y = 0.0
+        # Z轴补偿IMU的高度
+        t.transform.translation.z = self.z_offset
+        
+        # 姿态保持一致
+        t.transform.rotation.x = 0.0
+        t.transform.rotation.y = 0.0
+        t.transform.rotation.z = 0.0
+        t.transform.rotation.w = 1.0
+        
+        self.tf_broadcaster.sendTransform(t)
 
 
 def main(args=None):
