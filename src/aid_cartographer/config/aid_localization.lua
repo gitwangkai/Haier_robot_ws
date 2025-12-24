@@ -4,8 +4,8 @@ include "trajectory_builder.lua"
 options = {
   map_builder = MAP_BUILDER,
   trajectory_builder = TRAJECTORY_BUILDER,
-  map_frame = "carto_map",  -- Cartographer使用carto_map坐标系
-  tracking_frame = "imu_body_link",  -- 改为IMU坐标系以启用IMU数据
+  map_frame = "map",  -- Cartographer使用carto_map坐标系
+  tracking_frame = "base_footprint",  -- 改为IMU坐标系以启用IMU数据
   published_frame = "odom",  -- 发布carto_map->odom变换
   odom_frame = "odom",
   provide_odom_frame = false,
@@ -36,7 +36,7 @@ TRAJECTORY_BUILDER_2D.submaps.num_range_data = 20  -- 大幅降低减少计算�
 TRAJECTORY_BUILDER_2D.min_range = 0.3
 TRAJECTORY_BUILDER_2D.max_range = 12.0  -- 匹配雷达实际最大距离
 TRAJECTORY_BUILDER_2D.missing_data_ray_length = 3.0  -- 增大以平滑1度抖动
-TRAJECTORY_BUILDER_2D.use_imu_data = true  -- 启用高精度IMU提升定位质量
+TRAJECTORY_BUILDER_2D.use_imu_data = false  -- 启用高精度IMU提升定位质量
 TRAJECTORY_BUILDER_2D.use_online_correlative_scan_matching = false  -- 关闭节省CPU
 
 -- 实时相关扫描匹配器参数（考虑1度抖动）

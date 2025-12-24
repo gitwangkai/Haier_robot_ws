@@ -139,13 +139,13 @@ def generate_launch_description():
             executable='waypoint_manage_node',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
-        Node(
-            package='aid_cartographer',
-            executable='map_to_cartomap_publisher.py',
-            name='map_to_cartomap_publisher',
-            output='screen',
-            parameters=[{'use_sim_time': use_sim_time}],
-        ),
+        # Node(
+        #     package='aid_cartographer',
+        #     executable='map_to_cartomap_publisher.py',
+        #     name='map_to_cartomap_publisher',
+        #     output='screen',
+        #     parameters=[{'use_sim_time': use_sim_time}],
+        # ),
         # Node(
         #     package='aid_robot_py',
         #     executable='ai_manager_node',
