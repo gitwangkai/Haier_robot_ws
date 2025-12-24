@@ -112,6 +112,12 @@ def generate_launch_description():
     declare_log_level_cmd = DeclareLaunchArgument(
         'log_level', default_value='info',
         description='log level')
+    
+    declare_map_cmd = DeclareLaunchArgument(
+        'map',
+        default_value='',
+        description='Full path to map yaml file to load')
+    
     # start_costmap_filter_info_server_cmd = Node(
     #         package='nav2_map_server',
     #         executable='costmap_filter_info_server',
@@ -355,6 +361,7 @@ def generate_launch_description():
     ld.add_action(declare_container_name_cmd)
     ld.add_action(declare_use_respawn_cmd)
     ld.add_action(declare_log_level_cmd)
+    ld.add_action(declare_map_cmd)
     # ld.add_action(start_costmap_filter_info_server_cmd)
     # Add the actions to launch all of the navigation nodes
     ld.add_action(load_nodes)

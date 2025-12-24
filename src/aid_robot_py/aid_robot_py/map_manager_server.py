@@ -399,7 +399,7 @@ class MapManagerNode(Node):
                     #print("delete_data 3") # debug print
 
                     # 删除文件系统里对应地图文件
-                    rm_cmd = f"rm -f {result[0]['file_path']}.*"
+                    rm_cmd = f"rm -f {result[0]['file_path']}*"
                     print(rm_cmd)
                     os.system(rm_cmd)
 

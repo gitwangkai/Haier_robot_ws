@@ -53,7 +53,7 @@ bt_navigator:
     # nav2_bt_navigator/navigate_through_poses_w_replanning_and_recovery.xml
     # They can be set here or via a RewrittenYaml remap from a parent launch file to Nav2.
     # default_nav_through_poses_bt_xml: $(find-pkg-share aid_navigation2)/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml
-    default_nav_to_pose_bt_xml: $(find-pkg-share aid_navigation2)/behavior_trees/nav_to_pose_with_consistent_replanning_and_if_path_becomes_invalid.xml
+    default_nav_to_pose_bt_xml: $(find-pkg-share aid_navigation2)/behavior_trees/navigate_w_recovery_and_replanning_only_if_path_becomes_invalid.xml
     plugin_lib_names:
       - nav2_compute_path_to_pose_action_bt_node
       - nav2_compute_path_through_poses_action_bt_node
@@ -118,7 +118,7 @@ controller_server:
       plugin: "nav2_mppi_controller::MPPIController"
       time_steps: 30
       model_dt: 0.11
-      batch_size: 2000
+      batch_size: 4000
       iteration_count: 1
       prune_distance: 1.7
       transform_tolerance: 0.1
@@ -303,11 +303,11 @@ local_costmap:
         max_obstacle_height: 1.35
         unknown_threshold: 15
         mark_threshold: 0
-        observation_sources: rgbd1_mark rgbd1_clear rgbd2_mark rgbd2_clear
+        observation_sources:  rgbd1_mark rgbd1_clear rgbd2_mark rgbd2_clear
         combination_method: 1
         rgbd1_mark:  # no frame set, uses frame from message
-          topic: /aurora_1/points2_filted
-          max_obstacle_height: 1.3
+          topic: /aurora_1/points2
+          max_obstacle_height: 1.35
           min_obstacle_height: 0.0
           obstacle_max_range: 2.5
           obstacle_min_range: 0.05
@@ -318,7 +318,7 @@ local_costmap:
           data_type: "PointCloud2"
           transport_type: "raw"  # raw or/ with compression (zlib, draco, zstd)
         rgbd1_clear:  # no frame set, uses frame from message
-          topic: /aurora_1/points2_filted_clear
+          topic: /aurora_1/points2
           max_obstacle_height: 1.35
           min_obstacle_height: 0.0
           obstacle_max_range: 2.5
@@ -331,7 +331,7 @@ local_costmap:
           transport_type: "raw"  # raw or/ with compression (zlib, draco, zstd)
         rgbd2_mark:
           topic: /aurora_2/points2_filted
-          max_obstacle_height: 1.3
+          max_obstacle_height: 1.35
           min_obstacle_height: 0.0
           obstacle_max_range: 2.5
           obstacle_min_range: 0.05
@@ -377,7 +377,7 @@ local_costmap:
           marking: true
           clearing: false
           obstacle_range: 3.0          # meters
-          min_obstacle_height: -0.05    # default 0, meters
+          min_obstacle_height: 0.05    # default 0, meters
           max_obstacle_height: 1.35     # default 3, meters
           expected_update_rate: 0.0    # default 0, if not updating at this rate at least, remove from buffer
           observation_persistence: 0.0 # default 0, use all measurements taken during now-value, 0=latest
@@ -392,7 +392,9 @@ local_costmap:
           marking: false
           clearing: true
           max_z: 3.0                  # default 0, meters
-          min_z: -0.05                  # default 10, meters
+          min_z: 0.05                  # default 10, meters
+          min_obstacle_height: 0.05     # default 0, meters
+          max_obstacle_height: 1.50    # default 3, meters
           vertical_fov_angle: 1.5  # default 0.7, radians
           horizontal_fov_angle: 1.5 # default 1.04, radians
           decay_acceleration: 0.0    # default 0, 1/s^2. If laser scanner MUST be 0
@@ -405,7 +407,7 @@ local_costmap:
           marking: true
           clearing: true
           obstacle_range: 1.5          # meters
-          min_obstacle_height: -0.05     # default 0, meters
+          min_obstacle_height: 0.05     # default 0, meters
           max_obstacle_height: 1.35     # default 3, meters
           expected_update_rate: 0.0    # default 0, if not updating at this rate at least, remove from buffer
           observation_persistence: 0.0 # default 0, use all measurements taken during now-value, 0=latest
@@ -420,7 +422,9 @@ local_costmap:
           marking: false
           clearing: true
           max_z: 3.0                  # default 0, meters
-          min_z: -0.05                  # default 10, meters
+          min_z: 0.05                  # default 10, meters
+          min_obstacle_height: 0.05     # default 0, meters
+          max_obstacle_height: 1.50    # default 3, meters
           vertical_fov_angle: 1.5  # default 0.7, radians
           horizontal_fov_angle: 1.5 # default 1.04, radians
           decay_acceleration: 0.0    # default 0, 1/s^2. If laser scanner MUST be 0
