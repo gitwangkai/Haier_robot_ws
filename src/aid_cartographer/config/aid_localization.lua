@@ -70,7 +70,7 @@ POSE_GRAPH.optimization_problem.local_slam_pose_translation_weight = 5e1  -- 降
 POSE_GRAPH.optimization_problem.local_slam_pose_rotation_weight = 5e1  -- 降低，减少雷达抖动影响
 
 TRAJECTORY_BUILDER.pure_localization_trimmer = { 
-    max_submaps_to_keep = 3,  -- 从6降到3，减少内存和CPU占用
+    max_submaps_to_keep = 10,
    }  
 
 
