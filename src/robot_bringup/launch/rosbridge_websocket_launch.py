@@ -50,7 +50,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'delay_between_messages',
-            default_value='0',
+            default_value='0.0',
             description='Delay between messages in seconds'
         ),
         DeclareLaunchArgument(
