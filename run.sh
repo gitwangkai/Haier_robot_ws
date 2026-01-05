@@ -25,6 +25,7 @@ docker run -it \
   --device /dev/nvidia0:/dev/nvidia0 \
   --device /dev/nvidiactl:/dev/nvidiactl \
   --device /dev/nvidia-uvm:/dev/nvidia-uvm \
+  --device /dev/ttyUSB0:/dev/ttyUSB0 \
   --security-opt seccomp=unconfined \
   --privileged \
     aidlux/ros_amd64:haier_robot_base \
