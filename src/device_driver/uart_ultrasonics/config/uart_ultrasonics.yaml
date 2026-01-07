@@ -1,0 +1,24 @@
+/**:
+  ros__parameters:
+    # UART配置
+    serial_port: "/dev/ttyUSB0"
+    baud_rate: 115200
+    flow_control: "none"  # none, hardware, software
+    parity: "none"  # none, odd, even
+    stop_bits: "1"  # 1, 1.5, 2
+    
+    # 传感器配置
+    sensor_address: 1  # 传感器地址 (1-4)
+    trigger_mode: "single"  # "auto" 或 "single"
+    
+    # 发布频率(Hz)
+    publish_rate: 10.0
+    
+    # ROS话题配置
+    frame_id: "ultrasonic_link"
+    range_topic: "ultrasonic/range"
+    
+    # Range传感器参数
+    min_range: 0.1  # 最小测距范围(米)
+    max_range: 1.55   # 最大测距范围(米)
+    field_of_view: 1.0  # 视场角(弧度)
