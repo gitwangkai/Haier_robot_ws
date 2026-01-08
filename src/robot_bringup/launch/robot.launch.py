@@ -62,6 +62,11 @@ def generate_launch_description():
                 [robot_bringup_pkg_dir, '/sensor_driver.launch.py']),
             launch_arguments={}.items(),
         ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                [ThisLaunchFileDir(), '/collision_monitor.launch.py']),
+            launch_arguments={'use_sim_time': use_sim_time}.items(),
+        ),
 
 
         Node(

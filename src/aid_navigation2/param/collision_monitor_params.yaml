@@ -1,0 +1,59 @@
+collision_monitor:
+  ros__parameters:
+    use_sim_time: false
+    base_frame_id: "base_footprint"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_remote_ctrl"
+    cmd_vel_out_topic: "cmd_vel_remote_ctrl_safe"
+    state_topic: "collision_monitor_state"
+    transform_tolerance: 0.5
+    source_timeout: 5.0
+    base_shift_correction: True
+    stop_pub_timeout: 2.0
+    # Polygons represent zone geometry
+    polygons: ["FootprintApproach", "VelocityPolygon", "SafetyZone"]
+    FootprintApproach:
+      type: "polygon"
+      footprint_topic: "/local_costmap/published_footprint"
+      action_type: "approach"
+      min_points: 4
+      visualize: True
+      enabled: True
+      # Slow down when within this zone
+      approach_time_before_collision: 2.0  # time to collision (seconds)
+    VelocityPolygon:
+      type: "velocity_polygon"
+      action_type: "slowdown"
+      min_points: 6
+      visualize: True
+      enabled: True
+      velocity_polygon_name: "slowdown_zone"
+      polygon_pub_topic: "slowdown_polygon"
+      slowdown_ratio: 0.5
+      # Linear and angular velocity thresholds
+      linear_min: 0.0
+      linear_max: 1.0
+      theta_min: -1.0
+      theta_max: 1.0
+      direction_end_angle: 1.5708  # 90 degrees
+      direction_start_angle: -1.5708 # -90 degrees
+    SafetyZone:
+      type: "circle"
+      action_type: "stop"
+      radius: 0.3
+      visualize: True
+      enabled: True
+    observation_sources: ["scan", "pointcloud"]
+    scan:
+      type: "scan"
+      topic: "/scan"
+      min_height: 0.05
+      max_height: 2.0
+      enabled: True
+    pointcloud:
+      type: "pointcloud"
+      topic: "/camera/depth/color/points"
+      min_height: 0.05
+      max_height: 2.0
+      enabled: True
+      obstacles_angle: 1.5708  # 90 degrees, range of angles to check
