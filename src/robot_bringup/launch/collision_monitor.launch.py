@@ -18,7 +18,7 @@ def generate_launch_description():
     params_file = LaunchConfiguration('params_file')
     log_level = LaunchConfiguration('log_level')
     autostart = LaunchConfiguration('autostart')
-    lifecycle_nodes = ['collision_monitor']
+    lifecycle_nodes = ['collision_monitor', 'cloud_filter_up_rgbd_node']
 
     declare_use_sim_time_cmd = DeclareLaunchArgument(
         'use_sim_time',
@@ -55,7 +55,20 @@ def generate_launch_description():
             {'use_sim_time': ParameterValue(use_sim_time, value_type=bool)},
         ],
         arguments=['--ros-args', '--log-level', log_level])
-
+    cloud_filter_up_rgbd_node = LifecycleNode(
+                    prefix=["taskset -c 3-7"],
+                    package='aid_pointcloud_filter',
+                    executable='aid_pointcloud_filter_node',
+                    name='cloud_filter_up_rgbd_node',
+                    output='screen',
+                    respawn=True,
+                    respawn_delay=3.0,
+                    namespace='',
+                    parameters=[params_file,
+                    {'use_sim_time': ParameterValue(use_sim_time, value_type=bool),
+                    }],
+                    arguments=['--ros-args', '--log-level', log_level]
+                )
     # Automatically bring collision_monitor through lifecycle transitions
     lifecycle_manager_node = Node(
         prefix=["taskset -c 3-7"],
@@ -82,5 +95,6 @@ def generate_launch_description():
     # Add collision monitor node
     ld.add_action(collision_monitor_node)
     ld.add_action(lifecycle_manager_node)
+    ld.add_action(cloud_filter_up_rgbd_node)
     
     return ld
