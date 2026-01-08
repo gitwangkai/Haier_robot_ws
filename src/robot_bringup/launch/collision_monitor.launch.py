@@ -12,7 +12,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description():
     # Get the launch directory
-    bringup_dir = get_package_share_directory('aid_navigation2')
+    bringup_dir = get_package_share_directory('robot_bringup')
     
     use_sim_time = LaunchConfiguration('use_sim_time')
     params_file = LaunchConfiguration('params_file')
@@ -27,7 +27,7 @@ def generate_launch_description():
 
     declare_params_file_cmd = DeclareLaunchArgument(
         'params_file',
-        default_value=os.path.join(bringup_dir, 'param', 'nav2_params.yaml'),
+        default_value=os.path.join(bringup_dir, 'param', 'collision_monitor_params.yaml'),
         description='Full path to the ROS2 parameters file to use')
 
     declare_log_level_cmd = DeclareLaunchArgument(
@@ -46,6 +46,8 @@ def generate_launch_description():
         package='nav2_collision_monitor',
         executable='collision_monitor',
         name='collision_monitor',
+        respawn=True,
+        respawn_delay=2.0,
         namespace='',
         output='screen',
         parameters=[

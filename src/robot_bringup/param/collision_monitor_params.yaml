@@ -10,8 +10,9 @@ collision_monitor:
     source_timeout: 5.0
     base_shift_correction: True
     stop_pub_timeout: 2.0
+    bond_heartbeat_period: 0.1
     # Polygons represent zone geometry
-    polygons: ["FootprintApproach", "VelocityPolygon", "SafetyZone"]
+    polygons: ["FootprintApproach", "SafetyZone"]
     FootprintApproach:
       type: "polygon"
       footprint_topic: "/local_costmap/published_footprint"
@@ -21,28 +22,14 @@ collision_monitor:
       enabled: True
       # Slow down when within this zone
       approach_time_before_collision: 2.0  # time to collision (seconds)
-    VelocityPolygon:
-      type: "velocity_polygon"
-      action_type: "slowdown"
-      min_points: 6
-      visualize: True
-      enabled: True
-      velocity_polygon_name: "slowdown_zone"
-      polygon_pub_topic: "slowdown_polygon"
-      slowdown_ratio: 0.5
-      # Linear and angular velocity thresholds
-      linear_min: 0.0
-      linear_max: 1.0
-      theta_min: -1.0
-      theta_max: 1.0
-      direction_end_angle: 1.5708  # 90 degrees
-      direction_start_angle: -1.5708 # -90 degrees
     SafetyZone:
       type: "circle"
-      action_type: "stop"
-      radius: 0.3
+      action_type: "approach"
+      radius: 0.25
       visualize: True
       enabled: True
+      # Allow backing away: only intervene when time-to-collision is small
+      approach_time_before_collision: 0.5
     observation_sources: ["scan", "pointcloud"]
     scan:
       type: "scan"
@@ -52,8 +39,8 @@ collision_monitor:
       enabled: True
     pointcloud:
       type: "pointcloud"
-      topic: "/camera/depth/color/points"
+      topic: "/aurora_2/points2_filted"
       min_height: 0.05
-      max_height: 2.0
+      max_height: 1.5
       enabled: True
       obstacles_angle: 1.5708  # 90 degrees, range of angles to check
