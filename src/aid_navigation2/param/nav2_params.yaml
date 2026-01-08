@@ -861,14 +861,23 @@ collision_monitor:
       approach_time_before_collision: 2.0  # time to collision (seconds)
     SafetyZone:
       type: "circle"
-      action_type: "stop"
-      radius: 0.3
+      action_type: "approach"
+      radius: 0.25
       visualize: True
       enabled: True
-    observation_sources: ["scan"]
+      # Allow backing away: only intervene when time-to-collision is small
+      approach_time_before_collision: 0.5
+    observation_sources: ["scan", "pointcloud"]
     scan:
       type: "scan"
       topic: "/scan"
       min_height: 0.05
       max_height: 2.0
       enabled: True
+    pointcloud:
+      type: "pointcloud"
+      topic: "/aurora_2/points2_filted"
+      min_height: 0.05
+      max_height: 1.5
+      enabled: True
+      obstacles_angle: 1.5708  # 90 degrees, range of angles to check

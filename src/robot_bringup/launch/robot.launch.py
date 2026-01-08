@@ -53,6 +53,10 @@ def generate_launch_description():
             launch_arguments={}.items(),
         ),
         IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/collision_monitor.launch.py']),
+            launch_arguments={'use_sim_time': use_sim_time}.items(),
+        ),
+        IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 [ThisLaunchFileDir(), '/robot_docking_with_apriltag_real.launch.py']),
             launch_arguments={}.items(),
@@ -62,12 +66,6 @@ def generate_launch_description():
                 [robot_bringup_pkg_dir, '/sensor_driver.launch.py']),
             launch_arguments={}.items(),
         ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                [ThisLaunchFileDir(), '/collision_monitor.launch.py']),
-            launch_arguments={'use_sim_time': use_sim_time}.items(),
-        ),
-
 
         Node(
             prefix=["taskset -c 3-7"],
