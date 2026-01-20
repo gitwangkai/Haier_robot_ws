@@ -1,0 +1,15 @@
+uart_bms_node:
+  ros__parameters:
+    serial_port: /dev/ttyUSB0
+    baud_rate: 9600
+    flow_control: none
+    parity: none
+    stop_bits: "1"
+    basic_info_rate: 1.0
+    cell_voltage_rate: 0.5
+    hw_version_rate: 0.05
+    frame_id: battery_link
+    battery_topic: battery_state
+    cell_voltage_topic: battery/cell_voltage
+    temperature_topic: battery/temperatures
+    hw_version_topic: battery/hw_version

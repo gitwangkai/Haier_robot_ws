@@ -11,8 +11,8 @@ def generate_launch_description():
     rate_arg = DeclareLaunchArgument('rate', default_value='200.0')
     enable_on_start_arg = DeclareLaunchArgument('enable_on_start', default_value='true')
     disable_on_end_arg = DeclareLaunchArgument('disable_on_end', default_value='true')
-    can_socket_interface_arg = DeclareLaunchArgument('can_socket_interface', default_value='can1')
-    can_bitrate_arg = DeclareLaunchArgument('can_bitrate', default_value='1000000')
+    can_socket_interface_arg = DeclareLaunchArgument('can_socket_interface', default_value='can3')
+    can_bitrate_arg = DeclareLaunchArgument('can_bitrate', default_value='250000')
 
 
 
@@ -21,7 +21,7 @@ def generate_launch_description():
     ros2can_bridge_node = Node(
         package='ros2socketcan_bridge',
         executable='ros2can_bridge',
-        name='can1_bridge_node',
+        name='can3_bridge_node',
         output='screen',
         prefix=["taskset -c 7"],
         parameters=[
