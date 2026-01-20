@@ -29,12 +29,12 @@ def generate_launch_description():
     print("Current ROS2 Version: ",ROS_DISTRO)
     if ROS_DISTRO[0] <= 'e':
         try:
-            driver_node = LifecycleNode(prefix=["taskset -c 3-7"], node_name='bluesea_node', node_namespace='/', package='bluesea2', node_executable='bluesea2_node', output='screen', parameters=[parameter_file])
+            driver_node = LifecycleNode( node_name='bluesea_node', node_namespace='/', package='bluesea2', node_executable='bluesea2_node', output='screen', parameters=[parameter_file])
         except:
             pass
     else :
         try:
-            driver_node = LifecycleNode(prefix=["taskset -c 3-7"], name='bluesea_node', namespace='/', package='bluesea2', executable='bluesea2_node', output='screen', emulate_tty=True, parameters=[parameter_file])
+            driver_node = LifecycleNode( name='bluesea_node', namespace='/', package='bluesea2', executable='bluesea2_node', output='screen', emulate_tty=True, parameters=[parameter_file])
         except:
             pass
 

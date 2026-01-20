@@ -49,8 +49,6 @@
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "robot_bringup/map_utils.hpp"
-
-#include "glog/logging.h"
 #include <filesystem>
 
 using namespace std::chrono_literals;
@@ -598,7 +596,6 @@ class StatusManagerNode : public rclcpp::Node {
           "/lifecycle_manager_navigation/is_active");
     start_launch_client_ =
         node_->create_client<aid_robot_msgs::srv::ControlLaunch>("start_launch");
-    LOG(INFO) << "Creating start_launch_client_";
     start_launch_client_ = node_->create_client<aid_robot_msgs::srv::ControlLaunch>(
       "start_launch",
       rmw_qos_profile_services_default, 
@@ -633,7 +630,6 @@ class StatusManagerNode : public rclcpp::Node {
       RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
                          "Get current map failed, use default map");
       map_filename_ = map_filepath_ + "/default";
-      LOG(INFO) << "Use default map: " << map_filename_;
     }
 
     auto run_status = StartLaunch(localization_launch_file,
@@ -641,8 +637,9 @@ class StatusManagerNode : public rclcpp::Node {
     if (run_status == true) {
       slam_status_ = "localization";
     } else {
-      LOG(INFO) << "RUN STATUS: " << run_status << " " << "slam_status_: " << slam_status_
-                << " Start localization false. " << localization_launch_file << " "<<map_filename_;
+      RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
+                         "RUN STATUS: " << run_status << " " << "slam_status_: " << slam_status_
+                         << " Start localization false. " << localization_launch_file << " "<<map_filename_);
     }
     
     if(StartLaunch(navigation_launch_file, "map:=" + map_filename_+".yaml")==false){
@@ -655,16 +652,16 @@ class StatusManagerNode : public rclcpp::Node {
                        "patrol mode set failed");
     }
     RCLCPP_INFO(this->get_logger(), "robot_status init success");
-    LOG(INFO) << "robot_status_manager_node started successfully.";
+
   }
 
   bool StartLaunch(std::string file, std::string param = "") {
   while (!start_launch_client_->wait_for_service(std::chrono::seconds(5))) {
       if (!rclcpp::ok()) {
-        LOG(ERROR)<<"Interruped while waiting for the server.";
+        RCLCPP_ERROR(rclcpp::get_logger("robot_status_manager_node"), "Interruped while waiting for the server.");
         return false;
       }
-      LOG(INFO)<<"Server not available, waiting again...";
+      RCLCPP_INFO(rclcpp::get_logger("robot_status_manager_node"), "Server not available, waiting again...");
     }
     auto request =
         std::make_shared<aid_robot_msgs::srv::ControlLaunch::Request>();
@@ -675,16 +672,16 @@ class StatusManagerNode : public rclcpp::Node {
     //处理返回结果
     if (result == rclcpp::FutureReturnCode::SUCCESS) {
       auto response = future.get();
-      LOG(INFO) << "Received response from start_launch service. result: "<< response->success
-                << ", message: " << response->message;
+      RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"), "Received response from start_launch service. result: "<< response->success
+                << ", message: " << response->message);
       if(response->success){
-        LOG(INFO)<<"start launch success!:  " << response->message;
+        RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"), "start launch success!:  " << response->message);
       } else {
-        LOG(INFO)<<"start launch failed!" << response->message;
+        RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"), "start launch failed!" << response->message);
         return false;
       }
     } else {
-      LOG(INFO)<<"start launch time out!";
+      RCLCPP_INFO(rclcpp::get_logger("robot_status_manager_node"), "start launch time out!");
       return false;
     }
     return true;
@@ -719,18 +716,7 @@ class StatusManagerNode : public rclcpp::Node {
 };
 
 int main(int argc, char **argv) {
-  //初始化glog步骤
-  google::InitGoogleLogging(argv[0]);                     //初始化google logging
-  FLAGS_logtostderr = false;                              //不直接输出到标准错误流
-  FLAGS_colorlogtostderr = true;                          //带颜色的日志输出
-  FLAGS_logbufsecs = 0;                                   //立即刷新日志
-  FLAGS_max_log_size = 100;                               //设置单个日志大小
-  FLAGS_stderrthreshold = 0;                              //0-3几个级别，0是info，1是warn 2是error
-  FLAGS_stop_logging_if_full_disk = true;                 //磁盘满了停止记录
-  std::string log_dir ="/home/aidlux/Haier_robot_ws/glog/robot_status_manager";            //设置日志路径
-  std::filesystem::create_directories(log_dir);           //创建日志目录
-  FLAGS_log_dir = log_dir;                                //设置日志文件路径
-  google::InstallFailureSignalHandler();                  //安装崩溃信号处理器
+
   rclcpp::init(argc, argv);
   auto node = std::make_shared<StatusManagerNode>();
   rclcpp::spin(node->get_node_base_interface());

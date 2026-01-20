@@ -200,9 +200,6 @@ bool BlueSeaLidarDriver::checkIsRun(int index)
 			hub->offsetidx = idx;
 			m_parsers[index]->isrun = true;
 			DEBUG("lidar start work,offset angle %d offset idx %d raw_bytes:%d\n", hub->offsetangle / 10, hub->offsetidx, m_parsers[index]->raw_mode);
-			LOG(INFO) << "Lidar start work, offset angle " 
-				<< hub->offsetangle / 10 << " offset idx " << hub->offsetidx 
-				<< " raw_bytes: " << m_parsers[index]->raw_mode;
 			return true;
 		}
 	}
@@ -286,8 +283,8 @@ int BlueSeaLidarDriver::GetAllFans(PubHub *pub, ArgData argdata, int8_t &counter
 		{
 			// clean imcomplent datas
 			if(!circle)
-				// ERROR((int)DROP_PACKET, Error::GetErrorString(DROP_PACKET).c_str());
-				LOG(ERROR) << Error::GetErrorString(DROP_PACKET) << " DROP_PACKET: " << DROP_PACKET;
+				ERROR((int)DROP_PACKET, Error::GetErrorString(DROP_PACKET).c_str());
+
 			for (int i = 0; i < cnt; i++)
 				delete fans[i];
 			cnt = 0;

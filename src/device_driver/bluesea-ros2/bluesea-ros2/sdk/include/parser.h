@@ -1,6 +1,5 @@
 #ifndef _PARSER_
 #define _PARSER_
-#define GLOG_NO_ABBREVIATED_SEVERITIES
 #include <arpa/inet.h>
 #include <string>
 #include<iostream>
@@ -11,7 +10,7 @@
 #include"common_data.h"
 #include"usererror.h"
 #include"alarm.h"
-#include "glog/logging.h"
+
 Parser* ParserOpen(int raw_bytes, bool with_chksum,int dev_id,
 				   int error_circle, double error_scale, bool from_zero,int time_mode,CommandList cmd, char *ip, int port);
 

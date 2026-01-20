@@ -1,6 +1,6 @@
 #ifndef _READER_
 #define _READER_
-#define GLOG_NO_ABBREVIATED_SEVERITIES
+
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
@@ -20,8 +20,7 @@
 #include <signal.h>
 #include <pthread.h>
 #include "parser.h"
-#include "glog/logging.h"
-#include <filesystem>
+
 HReader StartUartReader(const char* type ,const char* port, int baudrate, Parser*hParser, PubHub*);
 bool SendUartCmd(HReader, int len, char*);
 bool SendVpcCmd(HReader hr, int len, char* cmd);
@@ -59,6 +58,5 @@ bool udp_talk_GS_PACK(int fd_udp, const char *ip, int port, int n, const char *c
 
 //common
 void PublishData(PubHub* pub, int n, RawData **fans);
-void logChangeSerial(int &read_byte,bool &change_flag);
-inline bool no_data_serial_flag_ = false;
+
 #endif

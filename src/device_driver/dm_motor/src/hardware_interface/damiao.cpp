@@ -111,14 +111,10 @@ namespace damiao
         {
             rclcpp::sleep_for(std::chrono::milliseconds(100));
         }
-        data_recv_time_ = node_->get_clock()->now();
+
         enable_all(); // 使能该接口下的所有电机
-        data_check_timer_ = node_->create_wall_timer(
-            std::chrono::milliseconds(1000),
-            std::bind(&Motor_Control::data_check_callback, this));
         // usleep(1000000);//1s
         std::cout << "Motor_Control init success!" << std::endl;
-        LOG(INFO) << "Motor_Control init success!";
     }
     void Motor_Control::can_callback(const can_msgs::msg::Frame::SharedPtr msg)
     {
@@ -129,15 +125,8 @@ namespace damiao
         {
             frame.data[i] = msg->data[i];
         }
-        data_recv_time_ = node_->get_clock()->now();
+
         canframeCallback(frame);
-    }
-    void Motor_Control::data_check_callback()
-    {
-        auto duration = (node_->get_clock()->now() - data_recv_time_).seconds();
-        if (duration > 2.0) {
-            LOG(ERROR) << "No head motor data received for more than 2 seconds.";
-        }
     }
     void Motor_Control::can_publish(const can_frame &frame)
     {
@@ -156,7 +145,6 @@ namespace damiao
         std::cout << "enter ~Motor_Control" << std::endl;
 
         disable_all(); // 使能该接口下的所有电机
-        LOG(INFO) << "enter ~Motor_Control";
     }
 
     /**
@@ -167,9 +155,6 @@ namespace damiao
     {
         motors.insert({DM_Motor->GetCanId(), DM_Motor});
         motors.insert({DM_Motor->GetMasterId(), DM_Motor});
-        LOG(INFO) << "DM_Motor->GetCanId(): " << DM_Motor->GetCanId() 
-            << " DM_Motor->GetCanId() :" << DM_Motor->GetMasterId()
-            <<"MOTOR SIZE: " << motors.size();
     }
 
     void Motor_Control::enable_all()
@@ -194,7 +179,6 @@ namespace damiao
                 usleep(2000);
             }
         }
-        LOG(INFO) << "All motors disabled.";
     }
 
     /*
@@ -222,7 +206,6 @@ namespace damiao
         frame.data[6] = 0x00;
         frame.data[7] = 0x00;
         can_publish(frame);
-        LOG(INFO) << "Read motor param sent, Motor ID: " << id << " RID: " << +RID;
         return 0;
     }
 
@@ -236,7 +219,6 @@ namespace damiao
         uint16_t id = DM_Motor.GetCanId();
         uint16_t mode = DM_Motor.GetMotorMode();
         control_cmd(id + mode, 0xFD); // 失能
-        LOG(INFO) << "Save motor param disable cmd sent, Motor ID: " << id + mode << " CMD: " << +0xFD;
         usleep(10000);
         read_write_save = true; // 发送保存参数命令，返回的数据和常规返回的不一样，需要单独处理
 
@@ -256,7 +238,6 @@ namespace damiao
         frame.data[6] = 0x00;
         frame.data[7] = 0x00;
         can_publish(frame);
-        LOG(INFO) << "Save motor param sent, Motor ID: " << id;
         usleep(100000);
     }
 
@@ -315,13 +296,11 @@ namespace damiao
         frame.data[6] = data[2];
         frame.data[7] = data[3];
         can_publish(frame);
-        LOG(INFO) << "Write motor param sent, Motor ID: " << id << " RID: " << +RID;
     }
 
     void Motor_Control::set_zero_position(Motor &DM_Motor)
     {
         control_cmd(DM_Motor.GetCanId() + DM_Motor.GetMotorMode(), 0xFE);
-        LOG(INFO) << "Set zero position cmd sent, Motor ID: " << DM_Motor.GetCanId() + DM_Motor.GetMotorMode() << " CMD: " << +0xFE;
     }
 
     void Motor_Control::control_mit(Motor &DM_Motor, float kp, float kd, float q, float dq, float tau)
@@ -338,8 +317,6 @@ namespace damiao
         if (motors.find(id) == motors.end())
         {
             std::cerr << "[Error] In control_mit,no motor with id " << DM_Motor.GetCanId() << " is registered." << std::endl;
-            LOG(ERROR) << "[Error] In control_mit,no motor with id " 
-                       << DM_Motor.GetCanId() << " is registered.";
             std::exit(-1); // 终止程序，返回非 0 表示错误
         }
         auto &m = motors[id];
@@ -363,7 +340,6 @@ namespace damiao
         frame.data[7] = tau_uint & 0xff;
 
         can_publish(frame);
-        LOG(INFO) << "Control mit sent, Motor ID: " << id;
     }
 
     void Motor_Control::control_pos_vel(Motor &DM_Motor, float pos, float vel)
@@ -372,8 +348,6 @@ namespace damiao
         if (motors.find(id) == motors.end())
         {
             std::cerr << "[Error] In control_pos_vel,no motor with id " << DM_Motor.GetCanId() << " is registered." << std::endl;
-            LOG(ERROR) << "[Error] In control_pos_vel,no motor with id " 
-                       << DM_Motor.GetCanId() << " is registered.";
             std::exit(-1); // 终止程序，返回非 0 表示错误
         }
         can_frame frame{};
@@ -433,8 +407,6 @@ namespace damiao
         if (motors.find(id) == motors.end())
         {
             std::cerr << "[Error] In control_vel,no motor with id " << DM_Motor.GetCanId() << " is registered." << std::endl;
-            LOG(ERROR) << "[Error] In control_vel,no motor with id " 
-                       << DM_Motor.GetCanId() << " is registered.";
             std::exit(-1); // 终止程序，返回非 0 表示错误
         }
         can_frame frame{};
@@ -449,7 +421,6 @@ namespace damiao
         frame.data[3] = *(vbuf + 3);
 
         can_publish(frame);
-        LOG(INFO) << "Control vel sent, Motor ID: " << id;
     }
 
     void Motor_Control::receive_param(uint8_t *data)
@@ -459,8 +430,6 @@ namespace damiao
         if (motors.find(canID) == motors.end())
         {
             std::cerr << "[Error] In receive_param,no motor with id " << canID << " is registered." << std::endl;
-            LOG(ERROR) << "[Error] In receive_param,no motor with id " 
-                       << canID << " is registered.";
             std::exit(-1); // 终止程序，返回非 0 表示错误
         }
         if (is_in_ranges(RID))
@@ -507,8 +476,6 @@ namespace damiao
         if (motors.find(DM_Motor.GetCanId()) == motors.end())
         {
             std::cerr << "[Error] In switchControlMode,no motor with id " << DM_Motor.GetCanId() << " is registered." << std::endl;
-            LOG(ERROR) << "[Error] In switchControlMode,no motor with id " 
-                       << DM_Motor.GetCanId() << " is registered.";
             std::exit(-1); // 终止程序
             return false;
         }
@@ -543,8 +510,6 @@ namespace damiao
         if (motors.find(DM_Motor.GetCanId()) == motors.end())
         {
             std::cerr << "[Error] In change_motor_param,no motor with id " << DM_Motor.GetCanId() << " is registered." << std::endl;
-            LOG(ERROR) << "[Error] In change_motor_param,no motor with id " 
-                       << DM_Motor.GetCanId() << " is registered.";
             std::exit(-1); // 终止程序，返回非 0 表示错误
             return false;
         }
@@ -571,8 +536,6 @@ namespace damiao
             if (motors.find(motor_id) == motors.end())
             {
                 std::cerr << "[Error] In write,no motor with id " << motor_id << " is registered." << std::endl;
-                LOG(ERROR) << "[Error] In write,no motor with id " 
-                           << motor_id << " is registered.";
                 std::exit(-1); // 终止程序，返回非 0 表示错误
             }
             auto &it = motors[motor_id];
@@ -599,8 +562,6 @@ namespace damiao
             if (motors.find(motor_id) == motors.end())
             {
                 std::cerr << "[Error] In read,no motor with id " << motor_id << " is registered." << std::endl;
-                LOG(ERROR) << "[Error] In read,no motor with id " 
-                           << motor_id << " is registered.";
                 std::exit(-1); // 终止程序，返回非 0 表示错误
             }
             auto &it = motors[motor_id];
@@ -610,7 +571,6 @@ namespace damiao
             m.second.effort = it->Get_tau();
             // std::cerr<<"MotorType: "<<it->GetMotorType()<<std::endl;
             std::cerr << "pos: " << m.second.pos << " vel: " << m.second.vel << " effort: " << m.second.effort << std::endl;
-            LOG(ERROR) << "pos: " << m.second.pos << " vel: " << m.second.vel << " effort: " << m.second.effort;
         }
     }
 
@@ -637,13 +597,9 @@ namespace damiao
             can_frame frame = frame_stamp.frame;
             if (motors.find(frame.can_id) == motors.end())
             {
-                no_data_count_++;
-                if(no_data_count_ >= 20) {
-                    LOG(ERROR) << "No motor data received for CAN ID: " << frame.can_id;
-                }
                 continue;
             }
-            no_data_count_ = 0;
+
             uint16_t canID = (uint16_t(frame.data[1]) << 8) | frame.data[0];
 
             if (read_write_save == true && motors.find(canID) != motors.end())
@@ -653,7 +609,6 @@ namespace damiao
                     if (frame.data[2] == 0x33 || frame.data[2] == 0x55)
                     {
                         receive_param(&frame.data[0]);
-                        LOG(INFO) << "params set successfully for motor ID: " << canID;
                     }
                     read_write_save == false;
                 }

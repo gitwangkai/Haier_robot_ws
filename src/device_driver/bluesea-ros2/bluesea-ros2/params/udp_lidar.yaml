@@ -1,7 +1,7 @@
 bluesea_node:
   ros__parameters:
   #ROS2#
-    frame_id: "map"
+    frame_id: "base_scan"
     scan_topic: "scan"
     cloud_topic: "cloud"
   #DATA#

@@ -74,7 +74,7 @@ void PublishLaserScan(rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr 
 	// make  min_ang max_ang  convert to mask
 	msg.header.stamp.sec = hub->ts_beg[0];
 	msg.header.stamp.nanosec = hub->ts_beg[1];
-	//计算扫描时间
+
 	double ti = double(hub->ts_beg[0]) + double(hub->ts_beg[1]) / 1000000000.0;
 	double tx = double(hub->ts_end[0]) + double(hub->ts_end[1]) / 1000000000.0;
 
@@ -82,13 +82,12 @@ void PublishLaserScan(rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr 
 	msg.time_increment = msg.scan_time / N;
 
 	msg.header.frame_id = argdata.frame_id;
-	//处理角度限制
+
 	double min_deg = argdata.min_angle * 180 / M_PI;
 	double max_deg = argdata.max_angle * 180 / M_PI;
 
 	msg.range_min = argdata.min_dist;
 	msg.range_max = argdata.max_dist; // 8.0;
-	//角度过滤
 	if (argdata.with_angle_filter)
 	{
 		double min_pos, max_pos;
@@ -181,7 +180,7 @@ void PublishLaserScan(rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr 
 	}
 	laser_pub->publish(msg);
 }
-//负责将新的激光数据有效地添加到 PubHub 中，同时在达到最大容量时安全地丢弃旧数据
+
 void PublishData(HPublish pub, int n, RawData **fans)
 {
 	int skip = 0;
@@ -224,7 +223,7 @@ int angle_cmp(const void* p1, const void* p2)
 	return (*pp1)->ros_angle - (*pp2)->ros_angle;
 }
 #endif
-//o用于从pubhub中获取激光数据
+
 bool GetFan(HPublish pub, bool with_resample, double resample_res, RawData **fans)
 {
 	bool got = false;
@@ -252,8 +251,7 @@ bool GetFan(HPublish pub, bool with_resample, double resample_res, RawData **fan
 		}
 		else if (NN > fans[0]->N)
 		{
-			// printf("fan %d less than %d\n", fans[0]->N, NN);
-			LOG(INFO) << "fan " << fans[0]->N << " less than " << NN;
+			printf("fan %d less than %d\n", fans[0]->N, NN);
 		}
 	}
 	return got;
@@ -267,7 +265,7 @@ struct CloutPointData
 	uint8_t c;
 };
 
-//将激光数据转换为 ROS 2 的 PointCloud2 消息格式并发布
+
 void PublishCloud(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_pub2,HPublish pub, ArgData argdata, uint8_t counterclockwise)
 {
 	PubHub *hub = (PubHub *)pub;
@@ -448,14 +446,13 @@ bool control_motor(const std::shared_ptr<base::srv::Control::Request> req, std::
 	}
 	else
 	{
-		// DEBUG("unknown action:%s", req->func.c_str());
-		LOG(INFO) << "unknown action:" << req->func.c_str();
+		DEBUG("unknown action:%s", req->func.c_str());
 		res->code = -1;
 		res->value = "unknown cmd";
 		return true;
 	}
-	// DEBUG("action:%s  cmd:%s  proto:%u", req->func.c_str(), cmd.c_str(), proto);
-	LOG(INFO) << "action:" << req->func.c_str() << " cmd:" << cmd.c_str() <<  " proto:" << proto;
+
+	DEBUG("action:%s  cmd:%s  proto:%u", req->func.c_str(), cmd.c_str(), proto);
 	res->code = m_driver->sendCmd(req->topic, cmd, proto);
 	if (res->code <= 0)
 		res->value = "Command delivery failed, check the node terminal printout";
@@ -469,7 +466,7 @@ bool control_motor(const std::shared_ptr<base::srv::Control::Request> req, std::
 	VAR = INIT;                               \
 	node->declare_parameter<TYPE>(NAME, VAR); \
 	node->get_parameter(NAME, VAR);
-//获取范围参数
+
 bool get_range_param(std::shared_ptr<rclcpp::Node> node, const char *name, Range &range)
 {
 	std::string mask;
@@ -488,7 +485,7 @@ bool get_range_param(std::shared_ptr<rclcpp::Node> node, const char *name, Range
 	}
 	return false;
 }
-//初始化程序的配置参数
+
 bool ProfileInit(std::shared_ptr<rclcpp::Node> node, ArgData &argdata)
 {
 	READ_PARAM(int, "number", argdata.num, 1);
@@ -496,8 +493,7 @@ bool ProfileInit(std::shared_ptr<rclcpp::Node> node, ArgData &argdata)
 	READ_PARAM(std::string, "frame_id", argdata.frame_id, "LH_laser");
 	READ_PARAM(int, "dev_id", argdata.dev_id, ANYONE);
 
-	// printf("argdata.num %d\n", argdata.num);
-	LOG(INFO) << "argdata.num " << argdata.num;
+	printf("argdata.num %d\n", argdata.num);
 	// dual lidar arg
 	for (int i = 0; i < argdata.num; i++)
 	{
@@ -519,13 +515,11 @@ bool ProfileInit(std::shared_ptr<rclcpp::Node> node, ArgData &argdata)
 			{
 				READ_PARAM(std::string, "port", arg.arg1, std::string("/dev/ttyUSB0"));
 				READ_PARAM(int, "baud_rate", arg.arg2, 500000);
-				// DEBUG("%d", arg.arg2);
-				// LOG(INFO) << "arg.arg2" << arg.arg2;
+				DEBUG("%d", arg.arg2);
 			}
 			else
 			{
-				// DEBUG("Profiles type=%s is not exist!", argdata.type.c_str());
-				// LOG(INFO) << "Profiles type=" << argdata.type.c_str() <<  " is not exist!";
+				DEBUG("Profiles type=%s is not exist!", argdata.type.c_str());
 				return false;
 			}
 
@@ -543,9 +537,8 @@ bool ProfileInit(std::shared_ptr<rclcpp::Node> node, ArgData &argdata)
 				READ_PARAM(int, s, arg.arg2, 0);
 				if (arg.arg1.empty() || arg.arg2 == 0)
 				{
-					// DEBUG("Profiles lidar num %d is not exist!", i);
-					LOG(INFO) << "Profiles lidar num " << i << " is not exist!";
- 					break;
+					DEBUG("Profiles lidar num %d is not exist!", i);
+					break;
 				}
 				sprintf(s, "scan_topic%d", i);
 				sprintf(t, "scan%d", i);
@@ -638,19 +631,6 @@ bool ProfileInit(std::shared_ptr<rclcpp::Node> node, ArgData &argdata)
 
 int main(int argc, char *argv[])
 {
-  	//初始化glog步骤
-    google::InitGoogleLogging(argv[0]);                     //初始化google logging
-    FLAGS_logtostderr = false;                              //不直接输出到标准错误流
-    FLAGS_colorlogtostderr = true;                          //带颜色的日志输出
-    FLAGS_logbufsecs = 0;                                   //立即刷新日志
-    FLAGS_max_log_size = 100;                               //设置单个日志大小
-    FLAGS_stderrthreshold = 0;                              //0-3几个级别，0是info，1是warn 2是error
-    FLAGS_stop_logging_if_full_disk = true;                 //磁盘满了停止记录
-    std::string log_dir ="./glog/bluesea";    //设置日志路径
-    std::filesystem::create_directories(log_dir);           //创建日志目录
-    FLAGS_log_dir = log_dir;                                //设置日志文件路径
-    google::InstallFailureSignalHandler();                  //安装崩溃信号处理器
-	LOG(INFO) << "Bluesea ROS2 Node Started.";
 	rclcpp::init(argc, argv);
 	std::shared_ptr<rclcpp::Node> node = rclcpp::Node::make_shared("bluesea_node");
 
@@ -667,7 +647,6 @@ int main(int argc, char *argv[])
 		redirect_stdout_to_log(argdata.log_path.c_str());
 	}
 	DEBUG("ROS2 VERSION:%s\n", BLUESEA2_VERSION);
-	LOG(INFO) << "ROS2 VERSION:" << BLUESEA2_VERSION;
 	m_driver = new BlueSeaLidarDriver();
 	m_driver->getInitCmds(argdata);
 	m_driver->openLidarThread();
@@ -698,7 +677,6 @@ int main(int argc, char *argv[])
 			control_srv[i] = node->create_service<base::srv::Control>(serviceName, control_motor);
 		}
 	}
-	LOG(INFO) << "Bluesea ROS2 Node init successful.";
 	rclcpp::WallRate loop_rate(100);
 
 	while (rclcpp::ok())

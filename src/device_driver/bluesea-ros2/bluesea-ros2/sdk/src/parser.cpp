@@ -752,7 +752,6 @@ static int MsgProc(Parser *parser, int len, unsigned char *buf)
 		for (int i = 1; i < len; i++)
 			printf("%02x ", buf[i]);
 		printf("\n");
-		LOG(INFO) << "unknown " << len << " bytes ";
 	}
 
 	return -1;
@@ -776,9 +775,6 @@ static int ParseStream(Parser *parser, int len, unsigned char *buf, int *nfan, R
 				printf("drop %d bytes : %02x %02x %02x %02x ...\n", unk,
 					   unknown[0], unknown[1],
 					   unknown[2], unknown[3]);
-				LOG(INFO) << "drop " << unk << " bytes : "
-						  << std::hex << (int)unknown[0] << " " << (int)unknown[1] << " "
-						  << (int)unknown[2] << " " << (int)unknown[3] << " ...";
 				unk = 0;
 			}
 			continue;

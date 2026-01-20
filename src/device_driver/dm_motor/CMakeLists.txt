@@ -12,8 +12,6 @@ find_package(rclcpp REQUIRED)
 find_package(Threads REQUIRED)
 find_package(can_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
-find_package(glog REQUIRED)
-find_package(gflags REQUIRED)
 
 
 add_library(dm_motor_lib STATIC
@@ -60,7 +58,7 @@ ament_target_dependencies(motor_control_node
   can_msgs
   sensor_msgs
 )
-target_link_libraries(motor_control_node gflags glog)
+
 install(TARGETS  motor_control_node dm_motor_lib
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib

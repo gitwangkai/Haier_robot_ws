@@ -39,8 +39,6 @@ find_package(visualization_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(base REQUIRED)
 find_package(std_srvs REQUIRED)
-find_package(glog REQUIRED)
-find_package(gflags REQUIRED)
 
 include_directories(${sensor_msgs_INCLUDE_DIRS})
 
@@ -58,8 +56,6 @@ ament_target_dependencies(${PROJECT_NAME}_node rclcpp sensor_msgs visualization_
 ament_target_dependencies(${PROJECT_NAME}_client rclcpp geometry_msgs base)    
 ament_target_dependencies(${PROJECT_NAME}_heart_check rclcpp geometry_msgs std_srvs base)    
 
-target_link_libraries(${PROJECT_NAME}_node glog gflags)
-target_link_libraries(${PROJECT_NAME}_heart_check glog gflags)
 
 
 # target_compile_features(${PROJECT_NAME}_node PUBLIC c_std_99 cxx_std_17)  # Require C99 and C++17
