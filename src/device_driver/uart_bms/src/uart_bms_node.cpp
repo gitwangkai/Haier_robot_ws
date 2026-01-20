@@ -354,6 +354,7 @@ private:
         msg.design_capacity = nominal;
         msg.percentage = percentage;
         msg.present = true;
+        msg.temperature = !temperatures.empty() ? temperatures[0] : NAN;
 
         msg.power_supply_status = current > 0.05f
             ? sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_CHARGING

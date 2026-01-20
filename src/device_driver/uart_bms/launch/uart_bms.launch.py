@@ -12,7 +12,7 @@ def generate_launch_description():
     log_level = LaunchConfiguration('log_level')
 
     declare_log_level_cmd = DeclareLaunchArgument(
-        'log_level', default_value='debug',
+        'log_level', default_value='info',
         description='log level')
 
     serial_port_arg = DeclareLaunchArgument(

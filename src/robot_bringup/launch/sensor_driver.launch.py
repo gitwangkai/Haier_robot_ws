@@ -24,7 +24,7 @@ def generate_launch_description():
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='false')
 
-    LDS_LAUNCH_FILE = '/uart_lidar.launch'
+    LDS_LAUNCH_FILE = '/udp_lidar.launch'
     lidar_pkg_dir = LaunchConfiguration(
         'lidar_pkg_dir',
         default=os.path.join(get_package_share_directory('bluesea2'), 'launch'))
@@ -53,13 +53,7 @@ def generate_launch_description():
             PythonLaunchDescriptionSource([dm_imu_pkg_dir, "/dm_imu_can.launch.py"]),
             launch_arguments={}.items(),
         ),
-        Node(
-            prefix=["taskset -c 3-7"],
-            package='dm_motor',
-            executable='motor_control_node',
-            parameters=[{'homing_force': 2000},
-                        {'run_force': 2000}],
-            output='screen'),
+
         # Node(
         #     package='dm_imu',
         #     executable='dm_imu_node',
