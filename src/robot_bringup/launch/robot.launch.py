@@ -40,14 +40,14 @@ def generate_launch_description():
                 [ThisLaunchFileDir(), '/robot_state_publisher.launch.py']),
             launch_arguments={}.items(),
         ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/camera_rear.launch.py"]),
-            launch_arguments={}.items(),
-        ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"]),
-            launch_arguments={}.items(),
-        ),
+        # IncludeLaunchDescription(
+        #     PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/camera_rear.launch.py"]),
+        #     launch_arguments={}.items(),
+        # ),
+        # IncludeLaunchDescription(
+        #     PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"]),
+        #     launch_arguments={}.items(),
+        # ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/rosbridge_websocket_launch.py"]),
             launch_arguments={}.items(),
@@ -125,13 +125,6 @@ def generate_launch_description():
             package='robot_bringup',
             executable='forbidden_map_create_node',
             output='screen',
-            parameters=[{'use_sim_time': use_sim_time}]),
-        Node(
-            prefix=["taskset -c 3-7"],
-            package='ultrasonics_can',
-            executable='dyp_ultrasonics_node',
-            output='screen',
-            arguments=['--ros-args', '--log-level', "WARN"],
             parameters=[{'use_sim_time': use_sim_time}]),
         Node(
             prefix=["taskset -c 3-7"],

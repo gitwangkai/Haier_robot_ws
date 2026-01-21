@@ -27,7 +27,9 @@ def generate_launch_description():
     dm_motor_pkg_dir = LaunchConfiguration(
         'dm_motor_pkg_dir',
         default=os.path.join(get_package_share_directory('dm_motor'), 'launch'))
-
+    uart_bms_pkg_dir = LaunchConfiguration(
+        'uart_bms_pkg_dir', 
+        default=os.path.join(get_package_share_directory('uart_bms'), 'launch'))
     use_sim_time = LaunchConfiguration('use_sim_time', default='false')
 
     LDS_LAUNCH_FILE = '/udp_lidar.launch'
@@ -36,7 +38,14 @@ def generate_launch_description():
         default=os.path.join(get_package_share_directory('bluesea2'), 'launch'))
 
     return LaunchDescription([
-
+        # IncludeLaunchDescription(
+        #     PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/camera_rear.launch.py"]),
+        #     launch_arguments={}.items(),
+        # ),
+        # IncludeLaunchDescription(
+        #     PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"]),
+        #     launch_arguments={}.items(),
+        # ),
         # IncludeLaunchDescription(
         #     PythonLaunchDescriptionSource(
         #         [ThisLaunchFileDir(), '/robot_state_publisher.launch.py']),
@@ -61,5 +70,9 @@ def generate_launch_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([dm_motor_pkg_dir, "/dm_motor.launch.py"]),
             launch_arguments={}.items(),
-        )
+        ),
+        # IncludeLaunchDescription(
+        #     PythonLaunchDescriptionSource([uart_bms_pkg_dir, "/uart_bms.launch.py"]),
+        #     launch_arguments={}.items(),
+        # )
     ])
