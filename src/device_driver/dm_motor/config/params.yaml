@@ -1,24 +1,19 @@
-dm_imu1_can_node:
+
+can2_bridge_node:
   ros__parameters:
-    can_id: 3              # IMU 的 CAN ID （说明书里配置的，从机ID）
-    request_rate: 50      # 请求频率 Hz
-    use_quaternion: true  # 是否直接使用 IMU 输出的四元数 (true 时只请求 reg=4)
-    frame_id: "imu_body_link"   # TF frame id
-    can_socket_interface: "can0"
-    mst_id: 19              # 主机的 CAN ID
-    imu_topic_name: "imu1/data"
-dm_imu2_can_node:
-  ros__parameters:
-    can_id: 2              # IMU 的 CAN ID （说明书里配置的，从机ID）
-    request_rate: 50      # 请求频率 Hz
-    use_quaternion: true  # 是否直接使用 IMU 输出的四元数 (true 时只请求 reg=4)
-    frame_id: "imu_head_link"   # TF frame id
-    can_socket_interface: "can0"
-    mst_id: 18              # 主机的 CAN ID
-    imu_topic_name: "imu2/data"
-ros2can0_bridge:
-  ros__parameters:
-    can_socket_interface: "can0"
-    frame_id: "imu_link"
+    can_socket_interface: "can2"
     can_bitrate: 1000000
     init_can: false
+
+dm_motor_node:
+  ros__parameters:
+    can_bus_name: "can2"
+    can_id: 0x03
+    master_id: 0x11
+    joint_name: "joint_head_joint"
+    run_force: 1000
+    run_velocity: 20
+    homing_force: 1600
+    homing_velocity: 20
+    homing_timeout: 30.0
+

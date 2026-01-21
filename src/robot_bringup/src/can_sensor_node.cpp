@@ -107,6 +107,24 @@ CommandResult run_command(const std::string &cmd, const std::vector<std::string>
 class CANSensorNode : public rclcpp::Node {
 	public:
 	CANSensorNode() : Node("can_sensor_node") {
+
+		this->declare_parameter("is_pub_ultrasonic_",true);
+		this->declare_parameter("is_pub_battery_state",true);
+		this->declare_parameter<std::string>("can_socket_interface", "can0");
+		this->declare_parameter("poweroff_timeout",5);
+		this->declare_parameter("poweroff_delaytime",2);
+		this->declare_parameter("poweroff_checktime",5);
+		this->declare_parameter("target_battery",18.0);
+		this->get_parameter("poweroff_timeout",poweroff_timeout_);
+		this->get_parameter("poweroff_checktime",poweroff_checktime_);
+		this->get_parameter("poweroff_delaytime",poweroff_delaytime_);
+		this->get_parameter("target_battery",target_battery_);
+		this->get_parameter("is_pub_battery_state",is_pub_battery_state_);
+		this->get_parameter("is_pub_ultrasonic_",is_pub_ultrasonic_);
+		can_socket_interface_ = this->get_parameter("can_socket_interface").as_string();
+		topicname_receive_ << "CAN/" << can_socket_interface_ << "/" << "receive";
+		topicname_transmit_ << "CAN/" << can_socket_interface_ << "/" << "transmit";
+
 		current_battery_.store(0.0);
 		// CAN数据订阅
 		auto keep_last_qos = rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable();
@@ -126,10 +144,13 @@ class CANSensorNode : public rclcpp::Node {
 			"cliff_rear_left", keep_last_qos);
 
 		can_pub_ =
-			this->create_publisher<can_msgs::msg::Frame>("/CAN/can1/transmit", 10);
+			this->create_publisher<can_msgs::msg::Frame>(topicname_transmit_.str(), 10);
 		// 创建各种传感器数据发布者
-		battery_state_pub_ = this->create_publisher<sensor_msgs::msg::BatteryState>(
-			"battery_state", 10);
+		if(is_pub_battery_state_){
+			battery_state_pub_ = this->create_publisher<sensor_msgs::msg::BatteryState>(
+				"battery_state", 10);
+		}
+		if(is_pub_ultrasonic_){
 		ultrasonic_rear_left_ = this->create_publisher<sensor_msgs::msg::Range>(
 			"ultrasonic_rear_left", 10);
 		ultrasonic_front_ =
@@ -140,33 +161,29 @@ class CANSensorNode : public rclcpp::Node {
 			this->create_publisher<sensor_msgs::msg::Range>("infrared_left", 10);
 		infrared_right_pub_ =
 			this->create_publisher<sensor_msgs::msg::Range>("infrared_right", 10);
-
+		
 		infrared_clout_left_pub_ =
 			this->create_publisher<sensor_msgs::msg::PointCloud2>(
 				"infrared_cloud_left", 10);
 		infrared_clout_right_pub_ =
 			this->create_publisher<sensor_msgs::msg::PointCloud2>(
 				"infrared_cloud_right", 10);
+		}
 
 		imu_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("imu_data", 10);
 		device_status_pub_ =
 			this->create_publisher<std_msgs::msg::Int32>("device_status", 10);
 		can_sub_ = this->create_subscription<can_msgs::msg::Frame>(
-			"/CAN/can1/receive", 10,
+			topicname_receive_.str(), 10,
 			std::bind(&CANSensorNode::can_callback, this, std::placeholders::_1));
 		voltage_filter_ = aidlux::createFilter(aidlux::FilterStrategy::TRIMMED_MEAN, 10);
 		// power_on();
 		// ptz_power_switch();
 	}
 	void InitSystem(void){
-		this->declare_parameter("poweroff_timeout",5);
-		this->declare_parameter("poweroff_delaytime",2);
-		this->declare_parameter("poweroff_checktime",5);
-		this->declare_parameter("target_battery",18.0);
-		this->get_parameter("poweroff_timeout",poweroff_timeout_);
-		this->get_parameter("poweroff_checktime",poweroff_checktime_);
-		this->get_parameter("poweroff_delaytime",poweroff_delaytime_);
-		this->get_parameter("target_battery",target_battery_);
+		
+
+
 		voice_thread_info_ = std::move(std::thread(&CANSensorNode::ManagerVoiceThread,this));
 		RCLCPP_INFO(LOGGER,"init can sensor poweroff_timeout:%ld",poweroff_timeout_);
 		poweroff_status_sub_ = this->create_subscription<std_msgs::msg::Bool>(
@@ -307,7 +324,7 @@ private:
 		auto data = msg->data;
 
 		// 解析电池数据 (ID: 0x100)
-		if (std_id == 0x100 && data.size() >= 8) {
+		if (std_id == 0x100 && data.size() >= 8 && is_pub_battery_state_) {
 			auto battery_msg = sensor_msgs::msg::BatteryState();
 			battery_msg.voltage =
 				static_cast<float>((data[0] << 8) | data[1]) / 1000.0f;  // mV转V
@@ -345,10 +362,11 @@ private:
 						sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_FULL;
 				}	
 	      } 
+
 			battery_state_pub_->publish(battery_msg);
 		}
 		// 解析超声波数据 (ID: 0x101)
-		else if (std_id == 0x101 && data.size() >= 4) {
+		else if (std_id == 0x101 && data.size() >= 4 && is_pub_ultrasonic_) {
 			auto range_msg = sensor_msgs::msg::Range();
 			range_msg.range =
 				static_cast<float>((data[1] << 8) | data[2]) / 1000.0f;  // mm转m
@@ -423,14 +441,14 @@ private:
 			}
 			last_gyro_time_ = current_time;
 			imu_pub_->publish(imu_data_);
-		} else if (std_id == 0x104 && data.size() >= 2) {
+		} else if (std_id == 0x104 && data.size() >= 2 && is_pub_ultrasonic_) {
 			auto button_status_msg = std_msgs::msg::Int32();
 			button_status_msg.data = data[0];
 			button_pub_->publish(button_status_msg);
 			auto e_stop_msg = std_msgs::msg::Int32();
 			e_stop_msg.data = data[3];
 			e_stop_pub_->publish(e_stop_msg);
-		}else if (std_id == 0x202 && data.size() == 8) {
+		}else if (std_id == 0x202 && data.size() == 8 && is_pub_ultrasonic_) {
 			auto range_msg = sensor_msgs::msg::Range();
 			range_msg.range =
 				static_cast<float>((data[2] << 16) | (data[1] << 8) | data[0]) /
@@ -446,7 +464,7 @@ private:
 				infrared_left_pub_->publish(range_msg);
 			}
 
-		} else if (std_id == 0x201 && data.size() == 8) {
+		} else if (std_id == 0x201 && data.size() == 8 && is_pub_ultrasonic_) {
 			auto range_msg = sensor_msgs::msg::Range();
 			range_msg.range =
 				static_cast<float>((data[2] << 16) | (data[1] << 8) | data[0]) /
@@ -637,6 +655,10 @@ private:
 	double target_battery_;
 	std::vector<float> battert_vector_;
 	std::unique_ptr<aidlux::Filter> voltage_filter_;
+	bool is_pub_battery_state_;
+	bool is_pub_ultrasonic_;
+	std::string can_socket_interface_;
+	std::ostringstream topicname_receive_,topicname_transmit_;
 };
 
 int main(int argc, char *argv[]) {

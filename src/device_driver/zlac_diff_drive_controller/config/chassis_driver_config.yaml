@@ -5,7 +5,7 @@
     wheel_radius: 0.065                           # set wheel radius (default : 0.0625)
     max_rpm: 300.0                               # set max rpm (default : 300)
     max_acceleration_time: 10                  # set max acceleration time ms (default : 1000)
-    imu_topic: "/imu1/data"
+    imu_topic: "/imu/data"
     max_accel_lin: 0.5
     max_accel_ang: 1.0
     remote_cmd_timeout: 2.0

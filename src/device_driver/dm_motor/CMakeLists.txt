@@ -69,6 +69,12 @@ install(TARGETS  motor_control_node dm_motor_lib
 install(DIRECTORY include/
   DESTINATION include
 )
+install(
+  DIRECTORY
+    launch
+    config
+  DESTINATION share/${PROJECT_NAME}
+)
 
 ament_export_libraries(dm_motor_lib)
 

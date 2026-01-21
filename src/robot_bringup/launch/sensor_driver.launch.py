@@ -18,9 +18,15 @@ def generate_launch_description():
     chassis_comm_pkg_dir = LaunchConfiguration(
         'chassis_comm_pkg_dir',
         default=os.path.join(get_package_share_directory('zlac8015d_ros2'), 'launch'))
-    dm_imu_pkg_dir = LaunchConfiguration(
-        'dm_imu_can_pkg_dir',
-        default=os.path.join(get_package_share_directory('dm_imu_can'), 'launch'))
+    imu_driver_pkg_dir = LaunchConfiguration(
+        'imu_driver_pkg_dir',
+        default=os.path.join(get_package_share_directory('gy95t_driver'), 'launch'))
+    mcu_control_pkg_dir = LaunchConfiguration(
+        'mcu_control_pkg_dir',
+        default=os.path.join(get_package_share_directory('robot_bringup'), 'launch'))
+    dm_motor_pkg_dir = LaunchConfiguration(
+        'dm_motor_pkg_dir',
+        default=os.path.join(get_package_share_directory('dm_motor'), 'launch'))
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='false')
 
@@ -37,8 +43,7 @@ def generate_launch_description():
         #     launch_arguments={}.items(),
         # ),
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                [ThisLaunchFileDir(), '/mcu_control.launch.py']),
+            PythonLaunchDescriptionSource([mcu_control_pkg_dir, "/mcu_control.launch.py"]),
             launch_arguments={}.items(),
         ),
         IncludeLaunchDescription(
@@ -50,18 +55,11 @@ def generate_launch_description():
             launch_arguments={}.items(),
         ),
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([dm_imu_pkg_dir, "/dm_imu_can.launch.py"]),
+            PythonLaunchDescriptionSource([imu_driver_pkg_dir, "/gy95t.launch.py"]),
             launch_arguments={}.items(),
         ),
-
-        # Node(
-        #     package='dm_imu',
-        #     executable='dm_imu_node',
-        #     name='dm_imu_node',
-        #     output='screen',
-        #     parameters=[
-        #         {'port': '/dev/ttyACM0'},
-        #         {'baud': 921600}
-        #     ]
-        # )
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([dm_motor_pkg_dir, "/dm_motor.launch.py"]),
+            launch_arguments={}.items(),
+        )
     ])
