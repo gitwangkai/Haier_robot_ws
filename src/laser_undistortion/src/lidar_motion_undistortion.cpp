@@ -161,12 +161,12 @@ class LidarMotionCalibrator : public rclcpp::Node {
     std::vector<double> angles, ranges;
     std::vector<float> intensities_raw;   // 新增：原始强度
 
-    for (int i = beamNum - 1; i >= 0; i--)  
+    // for (int i = beamNum - 1; i >= 0; i--)  
          // This is related to the original lidar rotation direction, if
                // the rotation direction is different, it is changed to the next
                // line of code s1 radar A1 radar test this line of code is
                // normal
-    //  for(int i = 0; i <beamNum ;i++)
+     for(int i = 0; i <beamNum ;i++)
     {
       double lidar_dist = laserScanMsg.ranges[i];  // Unit meter
       double lidar_angle = laserScanMsg.angle_min +
