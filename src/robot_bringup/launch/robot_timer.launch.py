@@ -11,22 +11,10 @@ from launch_ros.actions import Node
 def sensor_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
     sequence += [
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/camera_rear.launch.py"])
-        ),
-        IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 os.path.join(get_package_share_directory('robot_bringup'), 'launch'),
                 '/sensor_driver.launch.py'
             ])
-        ),
-        Node(
-            prefix=prefix, package='ultrasonics_can',
-            executable='dyp_ultrasonics_node', output='screen',
-            arguments=['--ros-args', '--log-level', "WARN"],
-            parameters=[{'use_sim_time': use_sim_time}]
-        ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"])
         ),
     ]
 def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):

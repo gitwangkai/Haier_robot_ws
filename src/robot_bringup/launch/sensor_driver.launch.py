@@ -42,10 +42,10 @@ def generate_launch_description():
         #     PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/camera_rear.launch.py"]),
         #     launch_arguments={}.items(),
         # ),
-        # IncludeLaunchDescription(
-        #     PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"]),
-        #     launch_arguments={}.items(),
-        # ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"]),
+            launch_arguments={}.items(),
+        ),
         # IncludeLaunchDescription(
         #     PythonLaunchDescriptionSource(
         #         [ThisLaunchFileDir(), '/robot_state_publisher.launch.py']),
@@ -71,8 +71,8 @@ def generate_launch_description():
             PythonLaunchDescriptionSource([dm_motor_pkg_dir, "/dm_motor.launch.py"]),
             launch_arguments={}.items(),
         ),
-        # IncludeLaunchDescription(
-        #     PythonLaunchDescriptionSource([uart_bms_pkg_dir, "/uart_bms.launch.py"]),
-        #     launch_arguments={}.items(),
-        # )
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([uart_bms_pkg_dir, "/uart_bms.launch.py"]),
+            launch_arguments={}.items(),
+        )
     ])

@@ -15,17 +15,6 @@ def generate_launch_description():
         'log_level', default_value='info',
         description='log level')
 
-    serial_port_arg = DeclareLaunchArgument(
-        'serial_port',
-        default_value='/dev/ttyCH343USB2',
-        description='Serial port device path'
-    )
-
-    frame_id_arg = DeclareLaunchArgument(
-        'frame_id',
-        default_value='battery_link',
-        description='Frame ID for the battery'
-    )
 
     uart_bms_node = Node(
         package='uart_bms',
@@ -35,8 +24,7 @@ def generate_launch_description():
         parameters=[
             config_file,
             {
-                'serial_port': LaunchConfiguration('serial_port'),
-                'frame_id': LaunchConfiguration('frame_id'),
+                'serial_port': "/dev/tty_bms",
             }
         ],
         arguments=['--ros-args', '--log-level', log_level],
@@ -45,7 +33,5 @@ def generate_launch_description():
 
     return LaunchDescription([
         declare_log_level_cmd,
-        serial_port_arg,
-        frame_id_arg,
         uart_bms_node,
     ])

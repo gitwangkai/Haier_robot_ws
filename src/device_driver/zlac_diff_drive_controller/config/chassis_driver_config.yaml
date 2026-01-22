@@ -1,7 +1,7 @@
 /diff_drive_controller:                  # node name
   ros__parameters:                          # define ros2 parameters
     node_id: 0x01                            # cybergear can id (default cybergear can id is 0x7F)
-    wheelbase: 0.31132                              # set wheelbase (default : 0.3)¬
+    wheelbase: 0.36                              # set wheelbase (default : 0.3)¬
     wheel_radius: 0.065                           # set wheel radius (default : 0.0625)
     max_rpm: 300.0                               # set max rpm (default : 300)
     max_acceleration_time: 10                  # set max acceleration time ms (default : 1000)

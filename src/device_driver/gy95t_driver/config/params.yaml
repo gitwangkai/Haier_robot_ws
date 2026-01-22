@@ -1,6 +1,6 @@
 gy95t_node:
   ros__parameters:
-    serial_port: /dev/ttyCH343USB0
+    serial_port: /dev/tty_imu
     baud_rate: 115200
     flow_control: none
     parity: none
