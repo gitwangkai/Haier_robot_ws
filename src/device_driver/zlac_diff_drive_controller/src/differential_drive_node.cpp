@@ -54,7 +54,7 @@ class DiffDriveController : public rclcpp::Node {
         std::bind(&DiffDriveController::cmdVelCallback, this,
                   std::placeholders::_1));
     remote_cmd_vel_sub_ = this->create_subscription<geometry_msgs::msg::Twist>(
-        "cmd_vel_remote_ctrl", 10,
+        "cmd_vel_remote_ctrl_safe", 10,
         std::bind(&DiffDriveController::remoteCmdVelCallback, this,
                   std::placeholders::_1));
     joint_state_pub_ = this->create_publisher<sensor_msgs::msg::JointState>("joint_states", 10);

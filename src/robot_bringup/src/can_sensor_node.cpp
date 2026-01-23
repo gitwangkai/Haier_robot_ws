@@ -553,7 +553,9 @@ private:
 					break;
 				case ControlState::kVolumeUpPress:
 					RCLCPP_INFO(LOGGER,"start volume up command");
-					command_result = run_command("and",{"-s","input keyevent 24"});
+					// command_result = run_command("and",{"-s","input keyevent 24"});
+					command_result = run_command("and",{"-s","input keyevent 25"});
+					
 					if(command_result.exit_code == 0 && command_result.success){
 						RCLCPP_INFO(LOGGER,"exec volume up command success");
 					}else{
@@ -567,7 +569,9 @@ private:
 					break;
 				case ControlState::kVolumeDownPress:
 					RCLCPP_INFO(LOGGER,"start volume down command");
-					command_result = run_command("and",{"-s","input keyevent 25"});
+					command_result = run_command("and",{"-s","input keyevent 24"});
+
+					// command_result = run_command("and",{"-s","input keyevent 25"});
 					if(command_result.exit_code == 0 && command_result.success){
 						RCLCPP_INFO(LOGGER,"exec volume down command success");
 					}else{

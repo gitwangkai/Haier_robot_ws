@@ -49,7 +49,7 @@ def generate_launch_description():
                        'behavior_server',
                        'bt_navigator',
                        'velocity_smoother',
-                       'cloud_filter_up_rgbd_node',
+                    #    'cloud_filter_up_rgbd_node',
                     #    "cloud_filter_down_rgbd_node",
                        'costmap_filter_info_server']
 
@@ -240,18 +240,7 @@ def generate_launch_description():
                 arguments=['--ros-args', '--log-level', log_level],
                 remappings=remappings +
                         [('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel')]),
-            Node(
-                    prefix=["taskset -c 3-7"],
-                    package='aid_pointcloud_filter',
-                    executable='aid_pointcloud_filter_node',
-                    name='cloud_filter_up_rgbd_node',
-                    output='screen',
-                    respawn=use_respawn,
-                    respawn_delay=3.0,
-                    parameters=[configured_params],
-                    arguments=['--ros-args', '--log-level', log_level],
-                    remappings=remappings
-                ),
+
             # Node(
             #         prefix=["taskset -c 3-7"],
             #         package='aid_pointcloud_filter',

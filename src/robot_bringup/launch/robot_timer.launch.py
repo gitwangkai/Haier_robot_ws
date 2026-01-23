@@ -19,11 +19,17 @@ def sensor_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
     ]
 def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
     sequence += [
+
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([
-                os.path.join(get_package_share_directory('laser_undistortion'), 'launch'),
-                "/laser_undistortion.launch.py"
-            ])
+            PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/collision_monitor.launch.py']),
+            launch_arguments={
+                'use_sim_time': use_sim_time,
+                'params_file': os.path.join(
+                    get_package_share_directory('robot_bringup'),
+                    'param',
+                    'collision_monitor_params.yaml'
+                )
+            }.items()
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/robot_state_publisher.launch.py'])
@@ -31,6 +37,12 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
 
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/robot_docking_with_apriltag_real.launch.py"])
+        ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                os.path.join(get_package_share_directory('laser_undistortion'), 'launch'),
+                "/laser_undistortion.launch.py"
+            ])
         ),
         Node(prefix=prefix, package='rgbd_calibration',
              executable='rgbd_pose_calibration_node', output='screen',
