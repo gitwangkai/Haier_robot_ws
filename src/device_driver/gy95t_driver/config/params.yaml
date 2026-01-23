@@ -18,9 +18,9 @@ gy95t_node:
     set_update_rate: 2               # reg 0x02: 0=10Hz,1=50Hz,2=100Hz,3=200Hz
 
     frame_id: imu_link
-    imu_topic: imu/data
-    mag_topic: imu/mag
-    temp_topic: imu/temperature
+    imu_topic: imu_gy95t/data
+    mag_topic: imu_gy95t/mag
+    temp_topic: imu_gy95t/temperature
     publish_mag: true
     publish_temp: true
 

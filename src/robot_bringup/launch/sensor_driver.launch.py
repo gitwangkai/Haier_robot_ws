@@ -30,6 +30,10 @@ def generate_launch_description():
     uart_bms_pkg_dir = LaunchConfiguration(
         'uart_bms_pkg_dir', 
         default=os.path.join(get_package_share_directory('uart_bms'), 'launch'))
+    hipnuc_imu_pkg_dir = LaunchConfiguration(
+        'hipnuc_imu_pkg_dir',
+        default=os.path.join(get_package_share_directory('hipnuc_imu'), 'launch'))
+
     use_sim_time = LaunchConfiguration('use_sim_time', default='false')
 
     LDS_LAUNCH_FILE = '/udp_lidar.launch'
@@ -65,6 +69,10 @@ def generate_launch_description():
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([imu_driver_pkg_dir, "/gy95t.launch.py"]),
+            launch_arguments={}.items(),
+        ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([hipnuc_imu_pkg_dir, "/hipnuc_imu.launch.py"]),
             launch_arguments={}.items(),
         ),
         IncludeLaunchDescription(
