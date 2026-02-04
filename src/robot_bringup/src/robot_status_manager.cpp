@@ -72,6 +72,7 @@ class StatusManagerNode : public rclcpp::Node {
   std::string slam_status_;
   std::string workspace_path_;
   std::string map_filename_;
+  bool use_sim_time_;
 
   rclcpp::executors::SingleThreadedExecutor::SharedPtr callback_group_executor_;
   rclcpp::CallbackGroup::SharedPtr callback_group_;
@@ -558,6 +559,7 @@ class StatusManagerNode : public rclcpp::Node {
  public:
   StatusManagerNode() : Node("robot_status_manager_node") {
     control_model_ = "idle";
+    use_sim_time_ = this->get_parameter("use_sim_time").as_bool();
     node_ = rclcpp::Node::make_shared("robot_status_server_manager_node");
     callback_group_ = node_->create_callback_group(
       rclcpp::CallbackGroupType::MutuallyExclusive,
@@ -666,7 +668,8 @@ class StatusManagerNode : public rclcpp::Node {
     auto request =
         std::make_shared<aid_robot_msgs::srv::ControlLaunch::Request>();
     request->launch_file = workspace_path_ + file;  
-    request->parameter = param;
+    std::string use_sim_time_param = " use_sim_time:=" + std::string(use_sim_time_ ? "true" : "false");
+    request->parameter = param + use_sim_time_param;
     auto future = start_launch_client_->async_send_request(request);
     auto result = callback_group_executor_->spin_until_future_complete(future);
     //处理返回结果
