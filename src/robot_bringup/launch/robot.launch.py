@@ -30,7 +30,7 @@ def generate_launch_description():
     publish_period_sec = LaunchConfiguration('publish_period_sec', default='1.0')
     camera_config = os.path.join(get_package_share_directory('robot_bringup'),
         'param',
-        'rear_camear.yaml'
+        'rear_camera.yaml'
     )
     apriltag_ros_pkg_dir = os.path.join(get_package_share_directory('apriltag_ros'), 'launch')
 

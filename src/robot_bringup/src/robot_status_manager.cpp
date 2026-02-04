@@ -668,8 +668,8 @@ class StatusManagerNode : public rclcpp::Node {
     auto request =
         std::make_shared<aid_robot_msgs::srv::ControlLaunch::Request>();
     request->launch_file = workspace_path_ + file;  
-    std::string use_sim_time_param = " use_sim_time:=" + std::string(use_sim_time_ ? "true" : "false");
-    request->parameter = param + use_sim_time_param;
+    std::string use_sim_time_param = " use_sim_time:=" + std::string(use_sim_time_ ? "true " : "false ");
+    request->parameter = use_sim_time_param + param;
     auto future = start_launch_client_->async_send_request(request);
     auto result = callback_group_executor_->spin_until_future_complete(future);
     //处理返回结果

@@ -11,13 +11,14 @@ from launch.substitutions import ThisLaunchFileDir
 
 def generate_launch_description():
     use_sim_time = LaunchConfiguration('use_sim_time', default='False')
+    bringup_dir = get_package_share_directory('robot_bringup')
     aid_cartographer_prefix = get_package_share_directory('aid_cartographer')
     cartographer_config_dir = LaunchConfiguration('cartographer_config_dir', default=os.path.join(
                                                   aid_cartographer_prefix, 'config'))
     configuration_basename = LaunchConfiguration('configuration_basename',
                                                  default='aid_localization.lua')
     load_state_filename = LaunchConfiguration('load_state_filename',
-                                                 default='/root/maps/1748279766820')
+                                                 default=os.path.join(bringup_dir, 'maps', 'default'))
     occupancy_grid_topic = LaunchConfiguration('occupancy_grid_topic',
                                                  default='/global_costmap/localization_map')
 
@@ -49,7 +50,7 @@ def generate_launch_description():
             name='cartographer_node',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time},
-                        {"yaml_filename":"/opt/ros/foxy/share/nav2_bringup/maps/turtlebot3_world.yaml"}],
+                        {"yaml_filename":[load_state_filename,".yaml"]}],
             arguments=['-configuration_directory', cartographer_config_dir,
                        '-configuration_basename', configuration_basename,
                        '-load_state_filename', [load_state_filename,".pbstream"],

@@ -25,12 +25,12 @@ def generate_launch_description():
     laser_undistortion_pkg_dir = LaunchConfiguration(
         'laser_undistortion_pkg_dir',
         default=os.path.join(get_package_share_directory('laser_undistortion'), 'launch'))
-    use_sim_time = LaunchConfiguration('use_sim_time', default='False')
+    use_sim_time = LaunchConfiguration('use_sim_time', default='True')
     resolution = LaunchConfiguration('resolution', default='0.05')
     publish_period_sec = LaunchConfiguration('publish_period_sec', default='1.0')
     camera_config = os.path.join(get_package_share_directory('robot_bringup'),
         'param',
-        'rear_camear.yaml'
+        'rear_camera.yaml'
     )
     apriltag_ros_pkg_dir = os.path.join(get_package_share_directory('apriltag_ros'), 'launch')
 
@@ -60,12 +60,7 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(
                 [ThisLaunchFileDir(), '/robot_docking_with_apriltag_real.launch.py']),
             launch_arguments={'use_sim_time': use_sim_time}.items(),
-        ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                [robot_bringup_pkg_dir, '/sensor_driver.launch.py']),
-            launch_arguments={'use_sim_time': use_sim_time}.items(),
-        ),
+            ),
 
         Node(
             prefix=["taskset -c 3-7"],
