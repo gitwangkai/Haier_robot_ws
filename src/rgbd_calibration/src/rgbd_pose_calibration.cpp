@@ -12,6 +12,7 @@
 #include <tf2_ros/static_transform_broadcaster.h>  // 改为静态TF广播器
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <tf2/LinearMath/Quaternion.h>
+#include <filesystem>
 
 using namespace std::chrono_literals;
 
@@ -31,6 +32,7 @@ class RgbdPosCalibNode : public rclcpp::Node
 public:
     RgbdPosCalibNode() : Node("rgbd_pos_calib_node")
     {
+        const auto default_tf_yaml = getDefaultConfigPath("up_rgbd2_extrinsic.yaml");
         // 参数声明
         this->declare_parameter<std::string>("rgbd_topic_name", "/aurora_2/points2");
         this->declare_parameter<double>("distance_threshold", 0.05);
@@ -38,7 +40,7 @@ public:
         this->declare_parameter<double>("extrnal_y", 0.046);
         this->declare_parameter<std::string>("camera_frame", "rgbd_camera_link_2");
         this->declare_parameter<std::string>("base_frame", "base_footprint");
-        this->declare_parameter<std::string>("tfYamlPath", "/home/aidlux/Haier_robot_ws/config/up_rgbd2_extrinsic.yaml");
+        this->declare_parameter<std::string>("tfYamlPath", default_tf_yaml);
         this->declare_parameter<std::string>("start_calib_rgbd_sub_name", "/calibrate_up_rgbd");
         //this->declare_parameter<std::string>("start_calib_rgbd_sub_name", "/calibrate_down_rgbd");
         this->declare_parameter<std::string>("rgbd_pos_calib_status_pub_name", "/rgbd_calib_status");
@@ -97,6 +99,23 @@ public:
     }
 
 private:
+    static std::string getDefaultConfigPath(const std::string& filename)
+    {
+        const char *colcon_prefix_path = std::getenv("COLCON_PREFIX_PATH");
+        if (colcon_prefix_path != nullptr) {
+            std::string first_path(colcon_prefix_path);
+            auto separator_pos = first_path.find(':');
+            if (separator_pos != std::string::npos) {
+                first_path = first_path.substr(0, separator_pos);
+            }
+            std::filesystem::path install_path(first_path);
+            if (!install_path.empty()) {
+                auto config_path = install_path.parent_path() / "config" / filename;
+                return config_path.string();
+            }
+        }
+        return std::string("/home/aidlux/Haier_robot_ws/config/") + filename;
+    }
     void pointcloudCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg)
     {
         got_pointcloud_ = true;

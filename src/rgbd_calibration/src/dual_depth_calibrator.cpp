@@ -21,6 +21,7 @@
 #include <mutex>
 #include <optional>
 #include <yaml-cpp/yaml.h> 
+#include <filesystem>
 
 class DualDepthCalibrator : public rclcpp::Node {
 public:
@@ -42,7 +43,8 @@ public:
     icp_iter_          = this->declare_parameter<int>("icp_iter", 100);
     fitness_threshold_ = this->declare_parameter<double>("fitness_threshold", 0.02); // m^2
 
-    save_yaml_path_    = this->declare_parameter<std::string>("save_yaml", "/home/aidlux/Haier_robot_ws/config/down_rgbd2_extrinsic.yaml"); // e.g. "/tmp/rgbd2_extrinsic.yaml"
+    const auto default_yaml = getDefaultConfigPath("down_rgbd2_extrinsic.yaml");
+    save_yaml_path_    = this->declare_parameter<std::string>("save_yaml", default_yaml); // e.g. "/tmp/rgbd2_extrinsic.yaml"
 
     using std::placeholders::_1;
     sub1_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(
@@ -68,6 +70,23 @@ public:
   }
 
 private:
+  static std::string getDefaultConfigPath(const std::string& filename)
+  {
+    const char *colcon_prefix_path = std::getenv("COLCON_PREFIX_PATH");
+    if (colcon_prefix_path != nullptr) {
+      std::string first_path(colcon_prefix_path);
+      auto separator_pos = first_path.find(':');
+      if (separator_pos != std::string::npos) {
+        first_path = first_path.substr(0, separator_pos);
+      }
+      std::filesystem::path install_path(first_path);
+      if (!install_path.empty()) {
+        auto config_path = install_path.parent_path() / "config" / filename;
+        return config_path.string();
+      }
+    }
+    return std::string("/home/dongfang/code/aidbot_sim_ws/config/") + filename;
+  }
   void cam1Cb(const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
     std::lock_guard<std::mutex> lock(mutex_);
     pc1_ = *msg;
