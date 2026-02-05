@@ -56,7 +56,7 @@
   <joint name="scan_joint" type="fixed">
     <parent link="base_link"/>
     <child link="base_scan"/>
-    <origin xyz="0.127 -0.014 0.189" rpy="0 0 0"/>
+    <origin xyz="0.11349 0 0.15" rpy="0 0 0"/>
   </joint>
 
   <link name="base_scan"> 
