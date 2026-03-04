@@ -33,6 +33,10 @@ def generate_launch_description():
     hipnuc_imu_pkg_dir = LaunchConfiguration(
         'hipnuc_imu_pkg_dir',
         default=os.path.join(get_package_share_directory('hipnuc_imu'), 'launch'))
+    ultrasonic_pkg_dir = LaunchConfiguration(
+        'ultrasonic_pkg_dir',
+        default=os.path.join(get_package_share_directory('uart_ultrasonics'), 'launch'))
+
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='false')
 
@@ -42,10 +46,11 @@ def generate_launch_description():
         default=os.path.join(get_package_share_directory('bluesea2'), 'launch'))
 
     return LaunchDescription([
-        # IncludeLaunchDescription(
-        #     PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/camera_rear.launch.py"]),
-        #     launch_arguments={}.items(),
-        # ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/camera_rear.launch.py"]),
+            launch_arguments={}.items(),
+        ),
+
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"]),
             launch_arguments={}.items(),
@@ -55,6 +60,10 @@ def generate_launch_description():
         #         [ThisLaunchFileDir(), '/robot_state_publisher.launch.py']),
         #     launch_arguments={}.items(),
         # ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([ultrasonic_pkg_dir, "/uart_ultrasonics.launch.py"]),
+            launch_arguments={}.items(),
+        ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([mcu_control_pkg_dir, "/mcu_control.launch.py"]),
             launch_arguments={}.items(),
@@ -67,10 +76,10 @@ def generate_launch_description():
             PythonLaunchDescriptionSource([chassis_comm_pkg_dir, "/chassis_control.launch.py"]),
             launch_arguments={}.items(),
         ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([imu_driver_pkg_dir, "/gy95t.launch.py"]),
-            launch_arguments={}.items(),
-        ),
+        # IncludeLaunchDescription(
+        #     PythonLaunchDescriptionSource([imu_driver_pkg_dir, "/gy95t.launch.py"]),
+        #     launch_arguments={}.items(),
+        # ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([hipnuc_imu_pkg_dir, "/hipnuc_imu.launch.py"]),
             launch_arguments={}.items(),

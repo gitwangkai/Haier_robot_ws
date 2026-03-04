@@ -75,7 +75,6 @@ def generate_launch_description():
         Node(
             package='robot_bringup',
             executable='cartographer_relocalization_bridge',
-            name='cartographer_relocalization_bridge',
             output='screen',
             parameters=[{
                 'configuration_directory': cartographer_config_dir,

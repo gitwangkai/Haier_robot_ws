@@ -230,9 +230,9 @@ local_costmap:
       width: 5
       height: 5
       resolution: 0.05
-      robot_radius: 0.23     # 机器人半径 0.2 m
+      robot_radius: 0.25     # 机器人半径 0.2 m
       footprint_padding: 0.0
-      plugins: ["voxel_layer", "safty_layer", "obstacle_layer", "keepout_layer", "inflation_layer"]
+      plugins: ["stvl_voxel_layer", "safty_layer", "obstacle_layer", "keepout_layer", "inflation_layer"]
 
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -352,8 +352,8 @@ local_costmap:
       stvl_voxel_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
         enabled:                  true
-        voxel_decay:              0  # seconds if linear, e^n if exponential
-        decay_model:              -1     # 0=linear, 1=exponential, -1=persistent
+        voxel_decay:              5.0  # seconds if linear, e^n if exponential
+        decay_model:              1     # 0=linear, 1=exponential, -1=persistent
         voxel_size:               0.05  # meters
         track_unknown_space:      true  # default space is known
         mark_threshold:           0     # voxel height
@@ -445,9 +445,9 @@ global_costmap:
       robot_base_frame: base_footprint
       use_sim_time: true
       resolution: 0.05
-      robot_radius: 0.23     # 机器人半径 0.2 m
+      robot_radius: 0.25     # 机器人半径 0.2 m
       footprint_padding: 0.0
-      plugins: ["static_layer", "keepout_layer" , "obstacle_layer", "voxel_layer", "inflation_layer"]
+      plugins: ["static_layer", "keepout_layer" , "obstacle_layer", "stvl_voxel_layer", "inflation_layer"]
 
       track_unknown_space: true
       unknown_cost_value: 254     # 254(INSCRIBED_INFLATED_OBSTACLE)表示未知区域不可通行
@@ -526,8 +526,8 @@ global_costmap:
       stvl_voxel_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
         enabled:                  true
-        voxel_decay:              0  # seconds if linear, e^n if exponential
-        decay_model:              -1     # 0=linear, 1=exponential, -1=persistent
+        voxel_decay:              5.0  # seconds if linear, e^n if exponential
+        decay_model:              1     # 0=linear, 1=exponential, -1=persistent
         voxel_size:               0.05  # meters
         track_unknown_space:      true  # default space is known
         mark_threshold:           0     # voxel height

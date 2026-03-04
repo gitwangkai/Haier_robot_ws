@@ -1,7 +1,7 @@
 import os
+import shlex
 import signal
 import subprocess
-import asyncio
 import threading
 import rclpy
 from rclpy.node import Node
@@ -34,22 +34,24 @@ class LaunchManagerNode(Node):
                 continue
             self._start_process(launch_file)
 
-        self._loop = asyncio.get_event_loop()
-        self._loop.create_task(self._monitor_processes())
+        self._reap_timer = self.create_timer(0.5, self._reap_processes)
 
-    async def _monitor_processes(self):
-        # Asynchronous monitoring of the output and status of all processes
-        while rclpy.ok():
-            to_remove = []
-            with self._lock:
-                for launch_file, process in self._processes:
-                    if process.poll() is not None:  # Process has exited
-                        to_remove.append((launch_file, process))
-                    else:
-                        await self._read_stream_output(launch_file, process)
-                for item in to_remove:
-                    self._processes.remove(item)
-            await asyncio.sleep(0.1)
+    def _reap_processes(self):
+        exited = []
+        with self._lock:
+            alive = []
+            for launch_file, process in self._processes:
+                code = process.poll()
+                if code is None:
+                    alive.append((launch_file, process))
+                else:
+                    exited.append((launch_file, process, code))
+            self._processes = alive
+
+        for launch_file, process, code in exited:
+            self._cleanup_process_pipes(process)
+            self.get_logger().warning(
+                f"Launch exited: {launch_file}, pid={process.pid}, code={code}")
 
     def _read_stream_output_thread(self, launch_file, process, stream):
         """Real-time output reads for the thread version"""
@@ -66,13 +68,25 @@ class LaunchManagerNode(Node):
         """Start a new ROS2 launch process and start the output read thread"""
         cmd = ['ros2', 'launch', launch_file]
 
-        if self.use_sim_time:
-            cmd.append('use_sim_time:=true')
-        else:
-            cmd.append('use_sim_time:=false')
-
+        launch_args = []
         if params:
-            cmd.append(params)
+            try:
+                launch_args = shlex.split(params)
+            except ValueError as e:
+                self.get_logger().error(
+                    f"Invalid launch params '{params}': {e}")
+                launch_args = []
+
+        has_use_sim_time = any(
+            arg.startswith('use_sim_time:=') for arg in launch_args)
+
+        if not has_use_sim_time:
+            if self.use_sim_time:
+                cmd.append('use_sim_time:=true')
+            else:
+                cmd.append('use_sim_time:=false')
+
+        cmd.extend(launch_args)
         try:
             process = subprocess.Popen(
                 cmd,
@@ -83,7 +97,6 @@ class LaunchManagerNode(Node):
                 universal_newlines=True
             )
             with self._lock:
-
                 self._processes.append((launch_file, process))
 
             # Start a thread to read standard output and error output
@@ -93,10 +106,60 @@ class LaunchManagerNode(Node):
                 launch_file, process, process.stderr), daemon=True).start()
 
             self.get_logger().info(
-                f"Started process for {launch_file} {params}")
+                f"Started process for {launch_file} {params}, pid={process.pid}")
         except Exception as e:
             self.get_logger().error(
                 f"Failed to start {launch_file} {params}: {e}")
+
+    def _cleanup_process_pipes(self, process):
+        for stream in (process.stdout, process.stderr):
+            if stream and not stream.closed:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+    def _terminate_process_group(self, process, launch_file):
+        """Gracefully stop process group, then escalate if needed."""
+        if process.poll() is not None:
+            self._cleanup_process_pipes(process)
+            return True
+
+        try:
+            pgid = os.getpgid(process.pid)
+        except ProcessLookupError:
+            self._cleanup_process_pipes(process)
+            return True
+
+        stages = [
+            (signal.SIGINT, 5.0),
+            (signal.SIGTERM, 3.0),
+            (signal.SIGKILL, 1.0),
+        ]
+
+        for sig, timeout in stages:
+            if process.poll() is not None:
+                self._cleanup_process_pipes(process)
+                return True
+            try:
+                os.killpg(pgid, sig)
+            except ProcessLookupError:
+                self._cleanup_process_pipes(process)
+                return True
+
+            try:
+                process.wait(timeout=timeout)
+                self._cleanup_process_pipes(process)
+                self.get_logger().info(
+                    f"Stopped launch: {launch_file}, pid={process.pid}, signal={sig.name}")
+                return True
+            except subprocess.TimeoutExpired:
+                continue
+
+        self._cleanup_process_pipes(process)
+        self.get_logger().error(
+            f"Failed to terminate launch cleanly: {launch_file}, pid={process.pid}")
+        return process.poll() is not None
 
     def start_launch_callback(self, request, response):
         """Launch the specified ROS2 launch file"""
@@ -104,6 +167,9 @@ class LaunchManagerNode(Node):
         params = request.parameter
 
         with self._lock:
+            self._processes = [
+                (lf, process) for lf, process in self._processes if process.poll() is None
+            ]
             if any(launch_file == lf for lf, _ in self._processes):
                 response.success = False
                 response.message = f"{launch_file} is already running."
@@ -117,17 +183,33 @@ class LaunchManagerNode(Node):
     def stop_launch_callback(self, request, response):
         """Stop the specified ROS2 launch file"""
         launch_file = request.launch_file
+        target_process = None
+
         with self._lock:
             for lf, process in self._processes:
                 if launch_file == lf:
-                    self._terminate_process(process)
-                    self._processes.remove((lf, process))
-                    response.success = True
-                    response.message = f"Stopped {launch_file}."
-                    return response
+                    target_process = process
+                    break
 
-        response.success = False
-        response.message = f"{launch_file} is not running."
+        if target_process is None:
+            response.success = False
+            response.message = f"{launch_file} is not running."
+            return response
+
+        terminated = self._terminate_process_group(target_process, launch_file)
+
+        with self._lock:
+            self._processes = [
+                (lf, process)
+                for lf, process in self._processes
+                if not (lf == launch_file and process == target_process)
+            ]
+
+        response.success = terminated
+        response.message = (
+            f"Stopped {launch_file}." if terminated
+            else f"Failed to stop {launch_file} cleanly."
+        )
         return response
 
     def query_launch_status_callback(self, request, response):
@@ -144,25 +226,15 @@ class LaunchManagerNode(Node):
         response.message = 'not found'
         return response
 
-    def _terminate_process(self, process):
-        """Terminate the child process"""
-        try:
-            process.send_signal(signal.SIGINT)
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-        finally:
-            output, error = process.communicate()
-            self.get_logger().info(
-                f"Process terminated. Output: {output}, Error: {error}")
-
     def shutdown_callback(self):
         """Clean up all child processes when the node is shut down"""
         self.get_logger().info("Shutting down. Terminating all processes.")
         with self._lock:
-            for _, process in self._processes:
-                self._terminate_process(process)
+            processes = list(self._processes)
             self._processes.clear()
+
+        for launch_file, process in processes:
+            self._terminate_process_group(process, launch_file)
 
     def run(self):
         try:
@@ -177,10 +249,7 @@ class LaunchManagerNode(Node):
 def main():
     rclpy.init()
     node = LaunchManagerNode()
-    try:
-        node.run()
-    finally:
-        asyncio.get_event_loop().close()
+    node.run()
 
 
 if __name__ == '__main__':
