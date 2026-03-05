@@ -3,7 +3,7 @@
     <Domain Id="any">
         <General>
             <Interfaces>
-                <NetworkInterface name="wlan0" priority="default" multicast="default" />
+                <NetworkInterface name="eth0" priority="default" multicast="default" />
                 <!-- <NetworkInterface name="wlan0"/> -->
             </Interfaces>
         <AllowMulticast>spdp</AllowMulticast>

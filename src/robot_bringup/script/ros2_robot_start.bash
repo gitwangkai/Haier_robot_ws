@@ -1,5 +1,5 @@
 ROS_DISTRO=humble
-export ROS_DOMAIN_ID=37
+export ROS_DOMAIN_ID=15
 sleep 2
 
 ensure_iface_ip() {
