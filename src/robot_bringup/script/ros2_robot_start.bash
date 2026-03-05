@@ -1,5 +1,5 @@
 ROS_DISTRO=humble
-export ROS_DOMAIN_ID=15
+export ROS_DOMAIN_ID=37
 sleep 2
 
 ensure_iface_ip() {
@@ -85,6 +85,7 @@ start_eth2_ip_guard() {
 }
 
 ensure_iface_ip eth0 192.168.1.120/24
+ensure_iface_ip eth1 192.168.3.120/24
 ensure_iface_ip eth2 192.168.158.15/24
 start_eth2_ip_guard eth2 192.168.158.15/24 2
 # # 等待eth2网卡启动成功
@@ -136,6 +137,11 @@ if [ -f ${ENVFILE} ] ; then
   echo "Loading robot env..."
   source /opt/ros/${ROS_DISTRO}/setup.bash
   source ${ENVFILE}
+  export PYTHONPATH=/usr/local/lib:$PYTHONPATH
+ PYTHON_SITE_PACKAGES=$(python3 -c "import site; print(site.getsitepackages()[0])")
+# 合并自定义路径 + 系统路径（确保root能识别）
+export PYTHONPATH=/usr/local/lib:$PYTHON_SITE_PACKAGES:$PYTHONPATH
+echo "PYTHONPATH: $PYTHONPATH"
   #nohup ros2 run aid_robot_py launch_manager_node &
   ros2 launch robot_bringup robot_timer.launch.py
 else

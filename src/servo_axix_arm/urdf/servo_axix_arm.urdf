@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.5.1-0-g916b5db  Build Version: 1.5.7152.31018
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="servo_axix_arm">
+  <link name="world"/>
+  <joint name="world_to_base" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0" rpy="0.0 0.0 -1.5708"/>
+  </joint>
+  <link
+    name="base_link">
+    <inertial>
+      <origin
+        xyz="0.0353323200982341 0.000147191244579694 -0.00113510752821332"
+        rpy="0 0 0" />
+      <mass
+        value="0.305177278177303" />
+      <inertia
+        ixx="0.000435018946713651"
+        ixy="4.36137989060504E-08"
+        ixz="5.28037438405454E-06"
+        iyy="0.000307232901656942"
+        iyz="-1.12245701311799E-07"
+        izz="0.000293662041022229" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/base_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="Link1">
+    <inertial>
+      <origin
+        xyz="0.000167976356464209 -0.00188388075747501 0.0232584946597909"
+        rpy="0 0 0" />
+      <mass
+        value="0.205980291855384" />
+      <inertia
+        ixx="0.000170475379418929"
+        ixy="2.60143805474045E-08"
+        ixz="-1.46208905871496E-06"
+        iyy="0.000151108381328382"
+        iyz="1.29166365933555E-06"
+        izz="0.00013883397154334" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="J1-0"
+    type="revolute">
+    <origin
+      xyz="0.08 0 0"
+      rpy="1.5708 0 1.5708" />
+    <parent
+      link="base_link" />
+    <child
+      link="Link1" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-1.134"
+      upper="3.402"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Link2">
+    <inertial>
+      <origin
+        xyz="0.00270401887448908 0.0372099550433866 0.0025921910405549"
+        rpy="0 0 0" />
+      <mass
+        value="0.634431894115613" />
+      <inertia
+        ixx="0.000830200507719402"
+        ixy="1.90271117281648E-05"
+        ixz="-1.2542594022379E-07"
+        iyy="0.000379461521170255"
+        iyz="-0.000125992381913763"
+        izz="0.000964008961646159" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="J2-0"
+    type="revolute">
+    <origin
+      xyz="0 0 0.0484"
+      rpy="3.1416 -1.5708 0" />
+    <parent
+      link="Link1" />
+    <child
+      link="Link2" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="1.832"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Link3">
+    <inertial>
+      <origin
+        xyz="0.0035780435406267 0.00132138677408653 0.0846003440426877"
+        rpy="0 0 0" />
+      <mass
+        value="0.636838841935949" />
+      <inertia
+        ixx="0.00136359302465652"
+        ixy="1.28840757224665E-06"
+        ixz="6.11371488997182E-05"
+        iyy="0.00114943379386862"
+        iyz="-5.17488683990922E-05"
+        izz="0.000340317645734933" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="J3-0"
+    type="revolute">
+    <origin
+      xyz="0 0.10454 0"
+      rpy="-1.5708 0 0" />
+    <parent
+      link="Link2" />
+    <child
+      link="Link3" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-0.872"
+      upper="0.872"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Link4">
+    <inertial>
+      <origin
+        xyz="0.00113436601942974 0.0448027578701531 0.00047634934086686"
+        rpy="0 0 0" />
+      <mass
+        value="0.452922931897003" />
+      <inertia
+        ixx="0.000452910653861847"
+        ixy="-3.36969318890318E-05"
+        ixz="2.00787902766749E-07"
+        iyy="0.000214408599215112"
+        iyz="2.32708645473892E-06"
+        izz="0.000568506978264728" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="J4-0"
+    type="revolute">
+    <origin
+      xyz="0 0.003 0.15059"
+      rpy="1.5708 0 -1.5708" />
+    <parent
+      link="Link3" />
+    <child
+      link="Link4" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="0"
+      upper="1.57"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Link5">
+    <inertial>
+      <origin
+        xyz="-0.00109477253104459 -0.0026717348102875 0.0534396023710457"
+        rpy="0 0 0" />
+      <mass
+        value="0.631732199744874" />
+      <inertia
+        ixx="0.000545062261408079"
+        ixy="1.88881716471818E-06"
+        ixz="1.18645209437828E-05"
+        iyy="0.000655529327836941"
+        iyz="3.62095922456345E-05"
+        izz="0.000232298076477032" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link5.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="J5-0"
+    type="revolute">
+    <origin
+      xyz="0.0035 0.09341 -0.00046738"
+      rpy="-1.5708 0 0" />
+    <parent
+      link="Link4" />
+    <child
+      link="Link5" />
+    <axis
+      xyz="0 0 1" />
+    <limit
+      lower="-1.483"
+      upper="1.483"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link
+    name="Link6">
+    <inertial>
+      <origin
+        xyz="-0.00282362693732533 1.46681182755515E-08 2.97284916438083E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.00437840379816812" />
+      <inertia
+        ixx="5.22958479221967E-07"
+        ixy="-8.4521144099021E-14"
+        ixz="-2.59473343572621E-09"
+        iyy="7.30809511766738E-07"
+        iyz="5.45395017040025E-13"
+        izz="2.33544490942303E-07" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link6.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="J6-0"
+    type="revolute">
+    <origin
+      xyz="0 0 0.1364"
+      rpy="-1.5708 0 -1.5708" />
+    <parent
+      link="Link5" />
+    <child
+      link="Link6" />
+    <axis
+      xyz="0.0089639 0 0.99996" />
+    <limit
+      lower="-0.523"
+      upper="0.523"
+      effort="0"
+      velocity="0" />
+  </joint>
+ <link
+    name="Link7">
+    <inertial>
+      <origin
+        xyz="0.00440710144506913 0.0809316541454831 0.00725403497616792"
+        rpy="0 0 0" />
+      <mass
+        value="0.221318017031017" />
+      <inertia
+        ixx="5.55718172004111E-05"
+        ixy="-6.08699563265625E-06"
+        ixz="-8.50905707446603E-07"
+        iyy="3.70251570708662E-05"
+        iyz="-9.48135908723222E-07"
+        izz="7.69548113319137E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link7-five.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://servo_axix_arm/meshes/Link7-five.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="J7-0"
+    type="revolute">
+    <origin
+      xyz="0 0 0"
+      rpy="3.1416 -1.5618 0" />
+    <parent
+      link="Link6" />
+    <child
+      link="Link7" />
+    <axis
+      xyz="0 0 -1" />
+    <limit
+      lower="-0.12216"
+      upper="0.12216"
+      effort="0"
+      velocity="0" />
+  </joint>
+  <link name="joint8_Link"/>
+  <joint name="joint8" type="fixed">
+    <origin xyz="0.0 0.11 0.0" rpy="1.57 0.0 0.0"/>
+    <parent link="Link7"/>
+    <child link="joint8_Link"/>
+  </joint>
+
+</robot>

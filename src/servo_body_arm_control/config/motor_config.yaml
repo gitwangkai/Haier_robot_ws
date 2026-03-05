@@ -1,0 +1,6 @@
+motor_arm_control:
+  ros__parameters:
+      enable_drivers: true
+      enable_visualization: true
+      pico_ip: "192.168.112.86"
+      pico_port: 12345

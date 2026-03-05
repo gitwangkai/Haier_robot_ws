@@ -135,6 +135,12 @@ def generate_launch_description():
             executable='waypoint_manage_node',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
+        Node(
+            prefix=["taskset -c 3-7"],
+            package='servo_body_arm_control',
+            executable='handle_fixing_operation',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}]),
         # Node(
         #     package='aid_cartographer',
         #     executable='map_to_cartomap_publisher.py',
