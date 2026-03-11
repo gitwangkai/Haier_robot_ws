@@ -308,7 +308,9 @@ class VRSystem(Node):
             if not ok:
                 self.get_logger().info(f"Right arm init failed: {msg}")
                 self._right_arm_needs_init = True
+
         self.__init_model()
+
         right_cfg = ArmConfig(
             init_q=self.init_model_q,
             arm_driver=self._right_arm_driver,
@@ -317,9 +319,12 @@ class VRSystem(Node):
             vis=self.vis,
             collision_model=self.collision_model,
         )
-
-        self.ik_right = ArmIK(right_cfg, node=self)
-
+        try:
+            self.ik_right = ArmIK(right_cfg, node=self)
+        except Exception as ex:
+            self.get_logger().info(f"arm ik failed to initialize: {ex}")
+            raise
+        
         if self.enable_pico:
             self.declare_parameter('pico_ip', '192.168.112.49')
             self.declare_parameter('pico_port', 12345)
@@ -333,7 +338,7 @@ class VRSystem(Node):
         else:
             self.pico = VRDeviceManager()
             self.pico.start_server()
-        print("VRSystem initialized.")
+ 
         self.state = {
             'right': {
                 'pressing': False,
@@ -373,48 +378,53 @@ class VRSystem(Node):
         return arr
     
     def __init_model(self):
-        print("1111111111111")
         try:
-            servo_share = get_package_share_directory('haier_robot_urdf')
+             servo_share = get_package_share_directory('haier_robot_urdf')
         except PackageNotFoundError:
-            servo_share = '/home/ros2/workspace/haier_urdf_ws/src/haier_robot_urdf'
+             servo_share = '/home/ros2/workspace/haier_urdf_ws/src/haier_robot_urdf'
 
         urdf_path = os.path.join(servo_share, 'urdf', 'haier_robot_urdf.urdf')
-        print("22222222222222")
-        # try:
-        #     servo_share = get_package_share_directory('servo_axix_arm')
-        # except PackageNotFoundError:
-        #     servo_share = '/home/ros2/workspace/haier_urdf_ws/src/servo_axix_arm'
+        #try:
+        #    servo_share = get_package_share_directory('servo_axix_arm')
+        #except PackageNotFoundError:
+        #    servo_share = '/home/ros2/workspace/haier_urdf_ws/src/servo_axix_arm'
+		#urdf_path = os.path.join(servo_share, 'urdf', 'servo_axix_arm.urdf')
+        try:
+        
+            
+            package_dirs = [servo_share]
+            model_full, collision_model_full, visual_model_full = pin.buildModelsFromUrdf(
+                urdf_path, package_dirs=package_dirs
+            )
 
-        # urdf_path = os.path.join(servo_share, 'urdf', 'servo_axix_arm.urdf')
-        package_dirs = [servo_share]
-        model_full, collision_model_full, visual_model_full = pin.buildModelsFromUrdf(
-            urdf_path, package_dirs=package_dirs
-        )
+            locked_names = ['left_wheel_joint', 'right_wheel_joint', 'neck_joint','arm_base_joint']
+            # locked_names = ['world_to_base', 'joint8']
+            locked_ids = [model_full.getJointId(n) for n in locked_names if model_full.existJointName(n)]
+            q_ref = pin.neutral(model_full)
+            self.model, self.visual_model = pin.buildReducedModel(model_full, visual_model_full, locked_ids, q_ref)
+            _, self.collision_model = pin.buildReducedModel(model_full, collision_model_full, locked_ids, q_ref)
 
-        locked_names = ['left_wheel_joint', 'right_wheel_joint', 'neck_joint','arm_base_joint']
-        # locked_names = ['world_to_base', 'joint8']
-        locked_ids = [model_full.getJointId(n) for n in locked_names if model_full.existJointName(n)]
-        q_ref = pin.neutral(model_full)
-        self.model, self.visual_model = pin.buildReducedModel(model_full, visual_model_full, locked_ids, q_ref)
-        _, self.collision_model = pin.buildReducedModel(model_full, collision_model_full, locked_ids, q_ref)
-        self.init_model_q = self.__init_angle()
-        if not self._right_arm_needs_init and self.enable_drivers: 
-            self.current_q = self.__get_joint_angles()
-            self._right_arm_driver.set_init_success(True, self.current_q)
-            self.get_logger().info(f"Right arm initial angles: {self.current_q}")
-        else:
-            self.current_q = self.init_model_q.copy()
-        if self.enable_visualization:
-            try:
-                self.vis = MeshcatVisualizer(self.model, self.visual_model, self.visual_model)
-                self.vis.initViewer(open=False)
-                self.vis.loadViewerModel()
-            except Exception:
-                self.get_logger().info("Failed to initialize Meshcat visualizer; continuing without visualization.")
+            self.init_model_q = self.__init_angle()
+            if not self._right_arm_needs_init and self.enable_drivers:  
+                self.current_q = self.__get_joint_angles()
+                self._right_arm_driver.set_init_success(True, list(self.current_q))
+                self.get_logger().info(f"Right arm initial angles: {self.current_q}")
+            else:
+                self.current_q = self.init_model_q.copy()
+    
+            if self.enable_visualization:
+                try:
+                    self.vis = MeshcatVisualizer(self.model, self.visual_model, self.visual_model)
+                    self.vis.initViewer(open=False)
+                    self.vis.loadViewerModel()
+                except Exception:
+                    self.get_logger().info("Failed to initialize Meshcat visualizer; continuing without visualization.")
+                    self.vis = None
+            else:
                 self.vis = None
-        else:
-            self.vis = None
+        except Exception as e:
+            self.get_logger().info(f"Model initialization failed: {e}")
+            raise
 
     def process_arm(self, side, current_hand_mat, is_pressing, gripper_val):
         st = self.state[side]
@@ -482,7 +492,7 @@ class VRSystem(Node):
                     self.vis.viewer[ik_eng.target_node].set_transform(current_ee_mat)
                     self.vis.display(interp_q_full)
                 except Exception:
-                    self.get_logger().debug("Visualization update failed during reset step")
+                    self.get_logger().info("Visualization update failed during reset step")
             time.sleep(dt)
 
         self.current_q = target_q
@@ -492,7 +502,7 @@ class VRSystem(Node):
             try:
                 self.vis.viewer[ik_eng.target_node].set_transform(ik_eng.zero_mat.homogeneous)
             except Exception:
-                self.get_logger().debug("Failed to set Meshcat reset transform")
+                self.get_logger().info("Failed to set Meshcat reset transform")
 
         self.get_logger().info(f"{side.capitalize()} arm reset complete.")
         return True
@@ -529,7 +539,7 @@ class VRSystem(Node):
             if self.enable_drivers and getattr(self, '_right_arm_needs_init', False):
                 self.get_logger().info('Right arm not initialized — attempting reconnect...')
                 while rclpy.ok() and self._right_arm_needs_init:
-                    ok, msg = self._right_arm_driver.initialize_power_and_wait(power_enable=True, timeout=5.0)
+                    ok, msg = self._right_arm_driver.initialize_power_and_wait(timeout=5.0)
                     if ok:
                         self.get_logger().info('Right arm reinitialized successfully')
                         self._right_arm_needs_init = False
@@ -539,7 +549,7 @@ class VRSystem(Node):
                         except Exception:
                             angles = self.__init_angle()
                         self.current_q = angles.copy()
-                        self._right_arm_driver.set_init_success(True, angles)
+                        self._right_arm_driver.set_init_success(True, list(angles))
                         self.__show_current_vis()
                         break
                     else:

@@ -41,7 +41,7 @@ class OptArmDriver:
         # Get parameter values
         serial_port = self.node.get_parameter('gripper_serial_port').get_parameter_value().string_value
         serial_enable = self.node.get_parameter('gripper_serial_enable').get_parameter_value().bool_value
-        
+        self.node.get_logger().info(f"Serial communication enabled: {serial_enable}, port: {serial_port}")
         # parameters for connection (network + optional serial endpoint)
         self._network_ip = network_ip
         self._com_port = serial_port if serial_enable else None
@@ -202,20 +202,25 @@ class OptArmDriver:
         except Exception as e:
             self._power_enabled = False
             self.node.get_logger().info(f"Failed to set power enable: {e}")
-
-        self._robot = self._ctrl.AddRobot(robot_id)
-        # self._robot.SetFrameType(int(frame_type))
-        self._robot.SetSpeed(int(speed_pct))
-        self._robot.SetProfile(Profile(50,0,50,50,0.1,0.1,-1)) # speed, speed2, accel, decel, accelRamp, decelRamp, inRange, type, time, blend_type, blend_value
-        self._robot.SetFrameType(2)                            # Joint(1), World(2), Tool(3), UserFrame(4), Base(5)
-        self._robot.SetTool(Tool(0,0,0,0,0,0))
-        self._robot.SetUserFrame(UserFrame(0,0,0,0,0,0))
-        emi_enable_state = self._ctrl.IDNRead("1203.1")
-        if emi_enable_state == "1":
-            self._robot.EMIEnd()
-        self._robot.SetJogMode(0,False)
-        self._robot.SetEMIFeedbackCallback(self._emi_callback)
-        self._init_status = True
+        try:
+            self._robot = self._ctrl.AddRobot(robot_id)
+            # self._robot.SetFrameType(int(frame_type))
+            self._robot.SetSpeed(int(speed_pct))
+            self._robot.SetProfile(Profile(50,0,50,50,0.1,0.1,-1)) # speed, speed2, accel, decel, accelRamp, decelRamp, inRange, type, time, blend_type, blend_value
+            self._robot.SetFrameType(2)                            # Joint(1), World(2), Tool(3), UserFrame(4), Base(5)
+            self._robot.SetTool(Tool(0,0,0,0,0,0))
+            self._robot.SetUserFrame(UserFrame(0,0,0,0,0,0))
+            emi_enable_state = self._ctrl.IDNRead("1203.1")
+            if emi_enable_state == "1":
+                self._robot.EMIEnd()
+            self._robot.SetJogMode(0,False)
+            self._robot.SetEMIFeedbackCallback(self._emi_callback)
+            self._init_status = True
+        except Exception as e:
+            self._init_status = False
+            self._robot = None
+            self.node.get_logger().info(f"Failed to initialize robot: {e}")
+            return False, str(e)
         return True, ''
 
 
@@ -327,16 +332,22 @@ class OptArmDriver:
             self._target_angles = new_data
 
     def set_init_success(self, success: bool, angles: List[float]) -> None:
-        if not len(angles) == 7:
-            self.node.get_logger().info("arm joint not equal 7 set success failed")
-            return
-        if success:
-            with self._target_lock:
-                self._target_angles = list(angles.copy())
-                self._target_angles.append(0)
+        try:
+            if not len(angles) == 7:
+                self.node.get_logger().info("arm joint not equal 7 set success failed")
+                return
+            if success:
+                with self._target_lock:
+                    self._target_angles = list(angles.copy())
+                    self._target_angles.append(0)
+                self._gripper_status = False
+                self._last_right_trig = 0.0    
+            self.__init_success = success
+        except Exception as e:
             self._gripper_status = False
-            self._last_right_trig = 0.0    
-        self.__init_success = success
+            self._last_right_trig = 0.0 
+            self.node.get_logger().info(f"set_init_success failed: {e}")
+            self.__init_success = False
 
     def __high_precision_delay(self,delay_time):
         start = time.perf_counter()

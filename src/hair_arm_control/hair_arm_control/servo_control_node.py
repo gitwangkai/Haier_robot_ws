@@ -193,7 +193,7 @@ class ArmIK:
             return q_full_sol, True
 
         except Exception as exc:  # pragma: no cover - solver errors are runtime dependent
-            LOG.debug(f"IK solver failed to converge. {exc}")
+            LOG.info(f"IK solver failed to converge. {exc}")
             return current_full_q, False
 
 
@@ -466,7 +466,7 @@ class VRSystem(Node):
                     self.vis.viewer[ik_eng.target_node].set_transform(current_ee_mat)
                     self.vis.display(interp_q_full)
                 except Exception:
-                    self.get_logger().debug("Visualization update failed during reset step")
+                    self.get_logger().info("Visualization update failed during reset step")
             time.sleep(dt)
 
         self.current_q = target_q
@@ -477,7 +477,7 @@ class VRSystem(Node):
             try:
                 self.vis.viewer[ik_eng.target_node].set_transform(ik_eng.zero_mat.homogeneous)
             except Exception:
-                self.get_logger().debug("Failed to set Meshcat reset transform")
+                self.get_logger().info("Failed to set Meshcat reset transform")
 
         self.get_logger().info(f"{side.capitalize()} arm reset complete.")
         return True
