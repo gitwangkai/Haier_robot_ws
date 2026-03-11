@@ -81,7 +81,7 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
              parameters=[{'use_sim_time': use_sim_time}]),
         Node(
             prefix=["taskset -c 3-7"],
-            package='servo_body_arm_control',
+            package='hair_arm_control',
             executable='handle_fixing_operation',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
