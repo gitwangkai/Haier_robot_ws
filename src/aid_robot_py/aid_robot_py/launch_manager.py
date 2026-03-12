@@ -3,6 +3,7 @@ import shlex
 import signal
 import subprocess
 import threading
+import time
 import rclpy
 from rclpy.node import Node
 from aid_robot_msgs.srv import ControlLaunch, QueryLaunchStatus
@@ -119,18 +120,185 @@ class LaunchManagerNode(Node):
                 except Exception:
                     pass
 
-    def _terminate_process_group(self, process, launch_file):
-        """Gracefully stop process group, then escalate if needed."""
-        if process.poll() is not None:
-            self._cleanup_process_pipes(process)
-            return True
+    def _iter_proc_stats(self):
+        for entry in os.listdir('/proc'):
+            if not entry.isdigit():
+                continue
 
+            stat_path = os.path.join('/proc', entry, 'stat')
+            try:
+                with open(stat_path, 'r', encoding='utf-8') as stat_file:
+                    stat_line = stat_file.read().strip()
+            except OSError:
+                continue
+
+            comm_end = stat_line.rfind(')')
+            if comm_end == -1:
+                continue
+
+            fields = stat_line[comm_end + 2:].split()
+            if len(fields) < 3:
+                continue
+
+            try:
+                pid = int(entry)
+                ppid = int(fields[1])
+                pgid = int(fields[2])
+            except ValueError:
+                continue
+
+            yield pid, ppid, pgid
+
+    def _get_process_state(self, pid):
+        stat_path = os.path.join('/proc', str(pid), 'stat')
+        try:
+            with open(stat_path, 'r', encoding='utf-8') as stat_file:
+                stat_line = stat_file.read().strip()
+        except OSError:
+            return None
+
+        comm_end = stat_line.rfind(')')
+        if comm_end == -1:
+            return None
+
+        fields = stat_line[comm_end + 2:].split()
+        if not fields:
+            return None
+
+        return fields[0]
+
+    def _get_cmdline(self, pid):
+        cmdline_path = os.path.join('/proc', str(pid), 'cmdline')
+        try:
+            with open(cmdline_path, 'rb') as cmdline_file:
+                raw = cmdline_file.read()
+        except OSError:
+            return []
+
+        return [part.decode('utf-8', errors='ignore') for part in raw.split(b'\0') if part]
+
+    def _get_descendant_pids(self, root_pid):
+        children_by_parent = {}
+        for pid, ppid, _ in self._iter_proc_stats():
+            children_by_parent.setdefault(ppid, []).append(pid)
+
+        descendants = set()
+        pending = list(children_by_parent.get(root_pid, []))
+        while pending:
+            pid = pending.pop()
+            if pid in descendants:
+                continue
+            descendants.add(pid)
+            pending.extend(children_by_parent.get(pid, []))
+
+        return descendants
+
+    def _get_process_group_pids(self, pgid):
+        if pgid is None:
+            return set()
+
+        members = set()
+        for pid, _, process_group in self._iter_proc_stats():
+            if process_group == pgid:
+                members.add(pid)
+        return members
+
+    def _find_launch_processes(self, launch_file):
+        matches = set()
+        for entry in os.listdir('/proc'):
+            if not entry.isdigit():
+                continue
+
+            pid = int(entry)
+            cmdline = self._get_cmdline(pid)
+            if not cmdline:
+                continue
+
+            if 'launch' not in cmdline or launch_file not in cmdline:
+                continue
+
+            if not any(os.path.basename(arg) == 'ros2' or arg == 'ros2' for arg in cmdline):
+                continue
+
+            if self._pid_exists(pid):
+                matches.add(pid)
+
+        return matches
+
+    def _get_related_pids(self, process, launch_file=None):
+        related = {process.pid}
         try:
             pgid = os.getpgid(process.pid)
         except ProcessLookupError:
-            self._cleanup_process_pipes(process)
-            return True
+            pgid = None
 
+        related.update(self._get_descendant_pids(process.pid))
+        related.update(self._get_process_group_pids(pgid))
+
+        if launch_file:
+            for launch_pid in self._find_launch_processes(launch_file):
+                related.add(launch_pid)
+                related.update(self._get_descendant_pids(launch_pid))
+                try:
+                    launch_pgid = os.getpgid(launch_pid)
+                except ProcessLookupError:
+                    continue
+                related.update(self._get_process_group_pids(launch_pgid))
+
+        return {pid for pid in related if self._pid_exists(pid)}
+
+    def _pid_exists(self, pid):
+        state = self._get_process_state(pid)
+        return state is not None and state not in {'Z', 'X'}
+
+    def _signal_pids(self, pids, sig):
+        for pid in pids:
+            if pid == os.getpid():
+                continue
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                continue
+            except PermissionError as exc:
+                self.get_logger().warning(
+                    f"Failed to signal pid={pid} with {sig.name}: {exc}")
+
+    def _wait_for_pids_exit(self, pids, timeout):
+        deadline = time.monotonic() + timeout
+        remaining = {pid for pid in pids if self._pid_exists(pid)}
+
+        while remaining and time.monotonic() < deadline:
+            time.sleep(0.1)
+            remaining = {pid for pid in remaining if self._pid_exists(pid)}
+
+        return remaining
+
+    def _wait_for_process_and_pids_exit(self, process, pids, timeout):
+        deadline = time.monotonic() + timeout
+
+        while time.monotonic() < deadline:
+            process.poll()
+            remaining = {pid for pid in pids if self._pid_exists(pid)}
+            if process.poll() is None and self._pid_exists(process.pid):
+                remaining.add(process.pid)
+            else:
+                remaining.discard(process.pid)
+
+            if not remaining:
+                return set()
+
+            time.sleep(0.1)
+
+        process.poll()
+        remaining = {pid for pid in pids if self._pid_exists(pid)}
+        if process.poll() is None and self._pid_exists(process.pid):
+            remaining.add(process.pid)
+        else:
+            remaining.discard(process.pid)
+        return remaining
+
+    def _terminate_process_group(self, process, launch_file):
+        """Gracefully stop process group, then escalate if needed."""
         stages = [
             (signal.SIGINT, 5.0),
             (signal.SIGTERM, 3.0),
@@ -138,28 +306,42 @@ class LaunchManagerNode(Node):
         ]
 
         for sig, timeout in stages:
-            if process.poll() is not None:
-                self._cleanup_process_pipes(process)
-                return True
-            try:
-                os.killpg(pgid, sig)
-            except ProcessLookupError:
+            related_pids = self._get_related_pids(process, launch_file)
+            if not related_pids:
                 self._cleanup_process_pipes(process)
                 return True
 
             try:
-                process.wait(timeout=timeout)
+                pgid = os.getpgid(process.pid)
+                os.killpg(pgid, sig)
+            except ProcessLookupError:
+                pass
+
+            self._signal_pids(related_pids, sig)
+            try:
+                if process.poll() is None:
+                    process.send_signal(sig)
+            except ProcessLookupError:
+                pass
+
+            remaining = self._wait_for_process_and_pids_exit(process, related_pids, timeout)
+            if not remaining:
+                try:
+                    process.wait(timeout=0)
+                except (subprocess.TimeoutExpired, ChildProcessError):
+                    pass
+
                 self._cleanup_process_pipes(process)
                 self.get_logger().info(
                     f"Stopped launch: {launch_file}, pid={process.pid}, signal={sig.name}")
                 return True
-            except subprocess.TimeoutExpired:
-                continue
+
+        remaining = sorted(self._get_related_pids(process, launch_file))
 
         self._cleanup_process_pipes(process)
         self.get_logger().error(
-            f"Failed to terminate launch cleanly: {launch_file}, pid={process.pid}")
-        return process.poll() is not None
+            f"Failed to terminate launch cleanly: {launch_file}, pid={process.pid}, remaining_pids={remaining}")
+        return not remaining
 
     def start_launch_callback(self, request, response):
         """Launch the specified ROS2 launch file"""

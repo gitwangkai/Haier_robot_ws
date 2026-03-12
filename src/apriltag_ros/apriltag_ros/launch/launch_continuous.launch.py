@@ -6,6 +6,7 @@ from launch.actions import DeclareLaunchArgument, GroupAction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import ComposableNodeContainer
 from launch_ros.descriptions import ComposableNode
+from launch_ros.parameter_descriptions import ParameterValue
 
 PACKAGE_NAME = 'apriltag_ros'
 
@@ -33,7 +34,7 @@ def generate_launch_description():
                 plugin='image_proc::RectifyNode',
                 name='rectify_node',
                 parameters=[{
-                    'use_sim_time': False ,
+                    'use_sim_time': ParameterValue(sim_time, value_type=bool),
                     'interpolation': 1
                 }],
                 remappings=[
@@ -51,7 +52,7 @@ def generate_launch_description():
         package=PACKAGE_NAME,
         executable='ContinuousDetector', # Other option SingleDetector
         arguments=['--ros-args', '--log-level', 'info'],
-        parameters=[config_file],
+        parameters=[config_file, {'use_sim_time': ParameterValue(sim_time, value_type=bool)}],
         output="screen",
         emulate_tty=True,
     )
