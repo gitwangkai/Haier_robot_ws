@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.5)
 project(aid_robot_msgs)
 
 find_package(ament_cmake REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
@@ -58,8 +59,9 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   DEPENDENCIES nav_msgs
   DEPENDENCIES geometry_msgs
   DEPENDENCIES sensor_msgs
+  DEPENDENCIES std_msgs
 )
 
-ament_export_dependencies(rosidl_default_runtime nav2_msgs nav_msgs geometry_msgs sensor_msgs)
+ament_export_dependencies(rosidl_default_runtime nav2_msgs nav_msgs geometry_msgs sensor_msgs std_msgs)
 
 ament_package()

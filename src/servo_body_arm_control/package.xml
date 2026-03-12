@@ -6,8 +6,6 @@
   <maintainer email="ros2@example.com">ros2</maintainer>
   <license>MIT</license>
 
-  <buildtool_depend>ament_python</buildtool_depend>
-
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>python3</exec_depend>
