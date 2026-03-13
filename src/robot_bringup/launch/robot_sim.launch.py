@@ -67,7 +67,9 @@ def generate_launch_description():
             package='rgbd_calibration',
             executable='rgbd_pose_calibration_node',
             output='screen',
-            parameters=[{'use_sim_time': use_sim_time}]),
+            parameters=[{'use_sim_time': use_sim_time,
+                         'extrnal_x': 0.066,
+                         'extrnal_y': 0.046,}]),
         Node(
             prefix=["taskset -c 3-7"],
             package='rgbd_calibration',
