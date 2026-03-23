@@ -44,6 +44,12 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
                 "/laser_undistortion.launch.py"
             ])
         ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                os.path.join(get_package_share_directory('charge_pile_control'), 'launch'),
+                "/pile_control.launch.py"
+            ])
+        ),
         Node(prefix=prefix, package='rgbd_calibration',
              executable='rgbd_pose_calibration_node', output='screen',
              parameters=[{'use_sim_time': use_sim_time}]),
