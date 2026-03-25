@@ -35,6 +35,7 @@
 #include "aid_robot_msgs/srv/get_current_map.hpp"
 #include "aid_robot_msgs/srv/get_string.hpp"
 #include "aid_robot_msgs/srv/map_operation.hpp"
+#include "aid_robot_msgs/srv/set_string.hpp"
 #include "aid_robot_msgs/srv/status_change.hpp"
 #include "cartographer_ros_msgs/srv/finish_trajectory.hpp"
 #include "cartographer_ros_msgs/srv/write_state.hpp"
@@ -49,6 +50,8 @@
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "robot_bringup/map_utils.hpp"
+
+#include "glog/logging.h"
 #include <filesystem>
 
 using namespace std::chrono_literals;
@@ -104,6 +107,8 @@ class StatusManagerNode : public rclcpp::Node {
       lifecycle_manager_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr
       lifecycle_navigation_is_active_client_;
+  rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedPtr
+      motor_mode_client_;
   bool FinishTrajectory() {
     auto node = rclcpp::Node::make_shared("finish_trajectory_client");
     
@@ -403,6 +408,33 @@ class StatusManagerNode : public rclcpp::Node {
     return result.get()->success;
   }
 
+  bool SetMotorMode(const std::string& mode) {
+    auto request = std::make_shared<aid_robot_msgs::srv::SetString::Request>();
+    request->data = mode;
+
+
+    if (!motor_mode_client_->wait_for_service(std::chrono::seconds(5))) {
+      RCLCPP_ERROR(node_->get_logger(), "Motor mode service not available");
+      return false;
+    }
+
+    auto result = motor_mode_client_->async_send_request(request);
+    if (rclcpp::spin_until_future_complete(node_, result, std::chrono::seconds(5)) !=
+        rclcpp::FutureReturnCode::SUCCESS) {
+      RCLCPP_ERROR(node_->get_logger(), "Motor mode service call failed");
+      return false;
+    }
+
+    auto response = result.get();
+    if (response->success) {
+      RCLCPP_INFO(node_->get_logger(), "Motor mode set: %s", response->message.c_str());
+      return true;
+    } else {
+      RCLCPP_ERROR(node_->get_logger(), "Failed to set motor mode: %s", response->message.c_str());
+      return false;
+    }
+  }
+
   void SaveMapCallback(
       const std::shared_ptr<aid_robot_msgs::srv::MapOperation::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::MapOperation::Response> response) {
@@ -442,12 +474,20 @@ class StatusManagerNode : public rclcpp::Node {
         }
 
         StopLaunch(maping_launch_file);
+        // 建图完成，恢夏电机为速度模式
+        SetMotorMode("velocity");
         response->success = false;
         slam_status_ = "idle";
         return;
       }
 
       StopLaunch(maping_launch_file);
+      // 建图完成，恢复电机为速度模式
+      if (SetMotorMode("velocity")) {
+        RCLCPP_INFO(node_->get_logger(), "Motor mode restored to velocity after mapping");
+      } else {
+        RCLCPP_WARN(node_->get_logger(), "Failed to restore motor to velocity mode");
+      }
       slam_status_ = "idle";
       response->success = true;
       return;
@@ -479,6 +519,12 @@ class StatusManagerNode : public rclcpp::Node {
         PauseNavigation();
       }
       
+      // 切换到建图模式时，将电机设置为力矩模式，力矩为0（手推模式）
+      if (SetMotorMode("torque")) {
+        RCLCPP_INFO(node_->get_logger(), "Motor set to torque mode (hand-push mode) for mapping");
+      } else {
+        RCLCPP_WARN(node_->get_logger(), "Failed to set motor to torque mode");
+      }
 
       run_status = StartLaunch(maping_launch_file);
       if (run_status == true) {
@@ -598,6 +644,7 @@ class StatusManagerNode : public rclcpp::Node {
           "/lifecycle_manager_navigation/is_active");
     start_launch_client_ =
         node_->create_client<aid_robot_msgs::srv::ControlLaunch>("start_launch");
+    LOG(INFO) << "Creating start_launch_client_";
     start_launch_client_ = node_->create_client<aid_robot_msgs::srv::ControlLaunch>(
       "start_launch",
       rmw_qos_profile_services_default, 
@@ -616,6 +663,8 @@ class StatusManagerNode : public rclcpp::Node {
         node_->create_client<cartographer_ros_msgs::srv::WriteState>("write_state");
     change_map_client_ =
         node_->create_client<nav2_msgs::srv::LoadMap>("/map_server/load_map");
+    motor_mode_client_ =
+        node_->create_client<aid_robot_msgs::srv::SetString>("set_motor_mode");
     char *colcon_prefix_path = std::getenv("COLCON_PREFIX_PATH");
     if (colcon_prefix_path == nullptr) {
       RCLCPP_ERROR(rclcpp::get_logger("robot_status_manager_node"),
@@ -632,6 +681,7 @@ class StatusManagerNode : public rclcpp::Node {
       RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
                          "Get current map failed, use default map");
       map_filename_ = map_filepath_ + "/default";
+      LOG(INFO) << "Use default map: " << map_filename_;
     }
 
     auto run_status = StartLaunch(localization_launch_file,
