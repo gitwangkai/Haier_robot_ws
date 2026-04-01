@@ -32,6 +32,8 @@
 #include "opennav_docking/navigator.hpp"
 #include "opennav_docking_core/charging_dock.hpp"
 #include "tf2_ros/transform_listener.h"
+#include "std_srvs/srv/trigger.hpp"
+#include "std_srvs/srv/set_bool.hpp"
 
 namespace opennav_docking
 {
@@ -207,6 +209,8 @@ public:
   void publishZeroVelocity();
 
 protected:
+  bool openPile();
+  bool closePile();
   bool SetApriltagDetector(bool enable);
   /**
    * @brief Main action callback method to complete docking request
@@ -275,6 +279,12 @@ protected:
 
   std::shared_ptr<tf2_ros::Buffer> tf2_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf2_listener_;
+
+  rclcpp::CallbackGroup::SharedPtr callback_group_;
+  rclcpp::executors::SingleThreadedExecutor::SharedPtr callback_group_executor_;
+
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr open_pile_client_;
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr close_pile_client_;
 };
 
 }  // namespace opennav_docking

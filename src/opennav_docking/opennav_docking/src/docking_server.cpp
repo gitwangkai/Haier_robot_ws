@@ -16,7 +16,7 @@
 #include "opennav_docking/docking_server.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.h"
-#include "std_srvs/srv/set_bool.hpp"
+
 
 using namespace std::chrono_literals;
 using rcl_interfaces::msg::ParameterType;
@@ -76,6 +76,22 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   std::string odom_topic;
   get_parameter("odom_topic", odom_topic);
   odom_sub_ = std::make_unique<nav_2d_utils::OdomSubscriber>(node, odom_topic);
+
+  // Service clients for pile control
+  callback_group_ = this->create_callback_group(
+      rclcpp::CallbackGroupType::MutuallyExclusive, false);
+  callback_group_executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+  callback_group_executor_->add_callback_group(callback_group_, this->get_node_base_interface());
+
+  open_pile_client_ = this->create_client<std_srvs::srv::Trigger>(
+      "open_pile",
+      rmw_qos_profile_services_default,
+      callback_group_);
+
+  close_pile_client_ = this->create_client<std_srvs::srv::Trigger>(
+      "close_pile",
+      rmw_qos_profile_services_default,
+      callback_group_);
 
   get_parameter("rotate_to_dock", rotate_to_dock_);
   if (rotate_to_dock_ && !dock_backwards_) {
@@ -173,6 +189,9 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   controller_.reset();
   vel_publisher_.reset();
   odom_sub_.reset();
+  open_pile_client_.reset();
+  close_pile_client_.reset();
+  callback_group_executor_.reset();
   return nav2_util::CallbackReturn::SUCCESS;
 }
 
@@ -240,6 +259,7 @@ void DockingServer::dockRobot()
   getPreemptedGoalIfRequested(goal, docking_action_server_);
   Dock * dock{nullptr};
   num_retries_ = 0;
+  bool pile_opened = false;
 
   try {
     // Get dock (instance and plugin information) from request
@@ -292,6 +312,12 @@ void DockingServer::dockRobot()
 
     forwdApproachDock(dock, dock_pose);
 
+    // 至此机器人已到达预对接位置，开启充电桩
+    if (!openPile()) {
+      throw opennav_docking_core::DockingException("open_pile 失败，放弃对接");
+    }
+    pile_opened = true;
+
     // If we performed a rotation before docking backward, we must rotate the staging pose
     // to match the robot orientation
     auto staging_pose = dock->getStagingPose();
@@ -325,6 +351,7 @@ void DockingServer::dockRobot()
         }
 
         // Cancelled, preempted, or shutting down (recoverable errors throw DockingException)
+        if (pile_opened) closePile();
         stashDockData(goal->use_dock_id, dock, false);
         publishZeroVelocity();
         docking_action_server_->terminate_all(result);
@@ -341,6 +368,7 @@ void DockingServer::dockRobot()
       // Reset to staging pose to try again
       if (!resetApproach()) {
         // Cancelled, preempted, or shutting down
+        if (pile_opened) closePile();
         stashDockData(goal->use_dock_id, dock, false);
         publishZeroVelocity();
         docking_action_server_->terminate_all(result);
@@ -379,6 +407,7 @@ void DockingServer::dockRobot()
   }
 
   // Store dock state for later undocking and delete temp dock, if applicable
+  if (pile_opened) closePile();
   stashDockData(goal->use_dock_id, dock, false);
   result->num_retries = num_retries_;
   publishZeroVelocity();
@@ -569,6 +598,50 @@ bool DockingServer::SetApriltagDetector(bool enable) {
     return false;
   }
   return true;
+}
+
+bool DockingServer::openPile()
+{
+  while (!open_pile_client_->wait_for_service(std::chrono::seconds(1))) {
+    if (!rclcpp::ok()) {
+      RCLCPP_ERROR(get_logger(), "open_pile 服务等待被中断");
+      return false;
+    }
+  }
+
+  auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
+  auto future = open_pile_client_->async_send_request(request);
+  auto result = callback_group_executor_->spin_until_future_complete(future);
+  if (result == rclcpp::FutureReturnCode::SUCCESS) {
+    auto response = future.get();
+    RCLCPP_INFO(get_logger(), "open_pile success=%s msg=%s",
+        response->success ? "true" : "false", response->message.c_str());
+    return response->success;
+  }
+  RCLCPP_ERROR(get_logger(), "open_pile 调用超时");
+  return false;
+}
+
+bool DockingServer::closePile()
+{
+  while (!close_pile_client_->wait_for_service(std::chrono::seconds(1))) {
+    if (!rclcpp::ok()) {
+      RCLCPP_ERROR(get_logger(), "close_pile 服务等待被中断");
+      return false;
+    }
+  }
+
+  auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
+  auto future = close_pile_client_->async_send_request(request);
+  auto result = callback_group_executor_->spin_until_future_complete(future);
+  if (result == rclcpp::FutureReturnCode::SUCCESS) {
+    auto response = future.get();
+    RCLCPP_INFO(get_logger(), "close_pile success=%s msg=%s",
+        response->success ? "true" : "false", response->message.c_str());
+    return response->success;
+  }
+  RCLCPP_ERROR(get_logger(), "close_pile 调用超时");
+  return false;
 }
 bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamped & dock_pose)
 {
@@ -796,6 +869,10 @@ void DockingServer::undockRobot()
     }
 
     // Control robot to staging pose
+    // 先关闭充电桩，再让机器人开始后退
+    if (!closePile()) {
+      RCLCPP_WARN(get_logger(), "close_pile 失败，仍继续离开");
+    }
     rclcpp::Time loop_start = this->now();
     while (rclcpp::ok()) {
       // Stop if we exceed max duration

@@ -1,0 +1,14 @@
+
+# Request - 空请求，触发检测即可
+---
+# Response - 每个传感器的检测结果
+bool ultrasonic #超声波
+bool lidar  #激光雷达
+bool gyroscope #IMU陀螺仪
+bool rear_camera #红外摄像头
+bool rgbd_aurora1_pointcloud #上rgbd
+bool rgbd_aurora2_pointcloud #下rgbd
+bool cliff_front_left #左前悬崖检测
+bool cliff_front_right #右前悬崖检测
+bool cliff_rear_left #左后悬崖检测
+bool cliff_rear_right #右后悬崖检测

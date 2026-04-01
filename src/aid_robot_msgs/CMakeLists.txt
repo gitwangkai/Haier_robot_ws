@@ -50,6 +50,7 @@ set(srv_files
   "srv/PathNav.srv"
   "srv/PoseNav.srv"
   "srv/GeneralInterface.srv"
+  "srv/SensorDiagnostics.srv"
 )
 
 rosidl_generate_interfaces(${PROJECT_NAME}
