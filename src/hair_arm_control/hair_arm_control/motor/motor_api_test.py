@@ -133,14 +133,14 @@ class RobotMoveApp(Node):
             self.get_logger().info("到达点位成功")
         else:
             self.last_action_succeeded = False
-            self.get_logger().warn(f"动作结束，状态码: {status}")
+            self.get_logger().info(f"动作结束，状态码: {status}")
             
         self.is_waiting_result = False
         self._goal_handle = None
 
     def cancel_current_goal(self):
         if self._goal_handle:
-            self.get_logger().warn("正在取消当前动作...")
+            self.get_logger().info("正在取消当前动作...")
             self._goal_handle.cancel_goal_async()
 
     def _on_press(self, key):

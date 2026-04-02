@@ -683,7 +683,7 @@
     name="arm_base_joint"
     type="fixed">
     <origin
-      xyz="-0.015245 -0.10748 0.9334"
+      xyz="-0.015245 -0.08600 0.9302"
       rpy="0 0 -1.5708" />
     <parent
       link="base_link" />
@@ -747,7 +747,7 @@
       xyz="0 0 1" />
     <limit
       lower="-1.134"
-      upper="3.402"
+      upper="1.7453"
       effort="0"
       velocity="0" />
   </joint>

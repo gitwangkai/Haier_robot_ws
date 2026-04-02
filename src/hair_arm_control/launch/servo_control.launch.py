@@ -35,6 +35,12 @@ def generate_launch_description():
         ],
         emulate_tty=True
     )
+    fisheye_gamepad_node = Node(
+        package='hair_arm_control',
+        executable='fisheye_gamepad_node',
+        name='fisheye_gamepad_node',
+        output='screen',
+    )
     return LaunchDescription([
         SetEnvironmentVariable(
             name='PYTHONPATH',
@@ -45,4 +51,5 @@ def generate_launch_description():
             value=[conda_lib, ':', os.environ.get('LD_LIBRARY_PATH', '')]
         ),
         node,
+        fisheye_gamepad_node
     ])

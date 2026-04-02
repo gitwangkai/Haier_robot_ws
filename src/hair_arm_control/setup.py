@@ -74,7 +74,9 @@ setup(
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', ['launch/motor_arm_control.launch.py',
                                                  'launch/servo_control.launch.py',
-                                                 'launch/pico_servo.launch.py']),
+                                                 'launch/pico_servo.launch.py',
+                                                 'launch/rosbridge_websocket_launch.py',
+                                                 'launch/test_fisheye.launch.py']),
         ('share/' + package_name + '/config', ['config/servo_control.yaml', 
                                                 'config/motor_config.yaml',
                                                 'config/pico_servo_config.yaml',
@@ -85,10 +87,11 @@ setup(
         'console_scripts': [
             'motor_control_node = hair_arm_control.launchers:run_motor_control',
             'pico_reader_node = hair_arm_control.launchers:run_pico_reader',
-            'example_control_node = hair_arm_control.launchers:run_example_control',
             'fisheye_arm_node = hair_arm_control.launchers:run_fisheye_arm',
+            "fisheye_gamepad_node = hair_arm_control.launchers:run_fisheye_gamepad",
             'servo_control_node = hair_arm_control.launchers:run_servo_control',
             "handle_fixing_operation = hair_arm_control.launchers:run_hand_fixing_operation",
+            "test_fisheye = hair_arm_control.launchers:run_test_fisheye",
         ],
     },
 )

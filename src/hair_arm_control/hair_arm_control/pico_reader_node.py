@@ -67,7 +67,7 @@ class PicoReaderManager(Node):
             'data': json.dumps(data) if data is not None else ''
         })
         while not self.cli.wait_for_service(timeout_sec=0.5):
-            self.get_logger().warn('/arm_control 服务不可用，等待中...')
+            self.get_logger().info('/arm_control 服务不可用，等待中...')
         future = self.cli.call_async(req)
         future.add_done_callback(self.arm_control_response_cb)
         self.get_logger().info(f'已发送指令: {act}, reqid={reqid}, data={data}')

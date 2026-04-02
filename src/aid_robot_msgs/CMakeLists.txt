@@ -50,6 +50,7 @@ set(srv_files
   "srv/PathNav.srv"
   "srv/PoseNav.srv"
   "srv/GeneralInterface.srv"
+  "srv/ArmControl.srv"
   "srv/SensorDiagnostics.srv"
 )
 

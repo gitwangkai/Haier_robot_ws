@@ -23,7 +23,7 @@ class RobotApp:
         self.current_finger = 1
         self.current_positions = [0, 0, 0, 0, 0,0]
 
-        self.status_ready = False   # ⭐ 必须成功获取状态后才能运动
+        self.status_ready = False 
 
         self.key_states = {
             'w': False, 's': False,

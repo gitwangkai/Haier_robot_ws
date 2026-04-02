@@ -130,6 +130,10 @@ class PicoReader:
             [0, 0, 0, 1],
         ])
         arm_matrix = adj_mat @ pico_matrix @ adj_mat.T
+        # current_rot = Rotation.from_matrix(arm_matrix[:3,:3])
+        # yaw,pitch,roll = current_rot.as_euler("zyx",degrees=False)
+        # transition = arm_matrix[:3,3]
+        # print(f"r:{roll}  p:{pitch} y:{yaw}    x:{transition[0]}  y:{transition[1]}  z:{transition[2]}")
         return arm_matrix
 
     def __process_arm_data(self, vr_data):

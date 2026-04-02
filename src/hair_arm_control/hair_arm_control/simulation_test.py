@@ -71,8 +71,8 @@ class ArmIK:
         if self.geom_model is None:
             self.logger.info("No collision model provided, skipping collision detection.")
         else:
-            self.__InitCollision()
-            # self.geometry_data = pin.GeometryData(self.geom_model)
+            # self.__InitCollision()
+            self.geometry_data = pin.GeometryData(self.geom_model)
             pass
 
         self.__init_ik_model()
@@ -194,9 +194,9 @@ class ArmIK:
         self.totalcost = casadi.sumsqr(weight_position * pos_error) + casadi.sumsqr(weight_orientation * ori_error)
         self.regularization = casadi.sumsqr(self.var_q_active)
 
-        arm_min = self.model.lowerPositionLimit[self.q_indices]
-        arm_max = self.model.upperPositionLimit[self.q_indices]
-        self.opti.subject_to(self.opti.bounded(arm_min, self.var_q_active, arm_max))
+        self._arm_min = self.model.lowerPositionLimit[self.q_indices]
+        self._arm_max = self.model.upperPositionLimit[self.q_indices]
+        self.opti.subject_to(self.opti.bounded(self._arm_min, self.var_q_active, self._arm_max))
 
         self.smooth_cost = casadi.sumsqr(self.var_q_active - self.param_q_full_init[self.q_indices])
         self.opti.minimize(30 * self.totalcost + 0.01 * self.regularization + 1.5 * self.smooth_cost)
@@ -205,11 +205,10 @@ class ArmIK:
         self.opti.solver("ipopt", opts)
 
         self.threshold_deg = 20.0
-        self.min_move_threshold_m = 0.001
-        self.min_move_threshold_deg = 0.5
+
 
     def check_self_collision(self, q, verbose=False) -> bool:
-        # return False
+        return False
     
         if self.geom_model is None or self.geometry_data is None:
             return False
@@ -249,21 +248,10 @@ class ArmIK:
 
             joint_diffs = np.abs(q_full_sol[self.q_indices] - current_full_q[self.q_indices])
             max_diff_rad = np.max(joint_diffs)
-            max_diff_deg = np.degrees(max_diff_rad)
-
-            # threshold_warn = np.radians(5.0)
-            # if max_diff_rad > threshold_warn:
-            #     large_changes = joint_diffs > threshold_warn
-            #     changed_indices = np.where(large_changes)[0]
-            #     if changed_indices.size:
-            #         change_details = [
-            #             f"J{self.arm_indices[i]}:{np.degrees(joint_diffs[i]):.1f}°"
-            #             for i in changed_indices
-            #         ]
-            #         self.logger.info(f"Significant move >5°: {', '.join(change_details)}")
 
             threshold_crit = np.radians(self.threshold_deg)
             if max_diff_rad > threshold_crit:
+                max_diff_deg = np.degrees(max_diff_rad)
                 self.logger.info(f"IK jump blocked. Diff: {max_diff_deg:.1f}° > {self.threshold_deg}°")
                 return current_full_q, False
 
@@ -338,7 +326,7 @@ class VRSystem(Node):
         else:
             self.pico = VRDeviceManager()
             self.pico.start_server()
- 
+
         self.state = {
             'right': {
                 'pressing': False,
@@ -364,7 +352,7 @@ class VRSystem(Node):
     def __get_joint_angles(self):
         raw = None
         try:
-            raw = self._right_arm_driver.get_current_joint_angles()
+            raw = self._right_arm_driver.get_current_joint()
         except Exception:
             raw = None
         if raw is None:
@@ -378,20 +366,22 @@ class VRSystem(Node):
         return arr
     
     def __init_model(self):
-        try:
-             servo_share = get_package_share_directory('haier_robot_urdf')
-        except PackageNotFoundError:
-             servo_share = '/home/ros2/workspace/haier_urdf_ws/src/haier_robot_urdf'
+        # try:
+        #      servo_share = get_package_share_directory('haier_robot_urdf')
+        # except PackageNotFoundError:
+        #      servo_share = '/home/ros2/workspace/haier_urdf_ws/src/haier_robot_urdf'
 
-        urdf_path = os.path.join(servo_share, 'urdf', 'haier_robot_urdf.urdf')
-        #try:
-        #    servo_share = get_package_share_directory('servo_axix_arm')
-        #except PackageNotFoundError:
-        #    servo_share = '/home/ros2/workspace/haier_urdf_ws/src/servo_axix_arm'
-		#urdf_path = os.path.join(servo_share, 'urdf', 'servo_axix_arm.urdf')
+        # urdf_path = os.path.join(servo_share, 'urdf', 'haier_robot_urdf.urdf')
+
+        try:
+           servo_share = get_package_share_directory('servo_axix_arm')
+        except PackageNotFoundError:
+           servo_share = '/home/ros2/workspace/haier_urdf_ws/src/servo_axix_arm'
+           
+        urdf_path = os.path.join(servo_share, 'urdf', 'servo_axix_arm.urdf')
+           
         try:
         
-            
             package_dirs = [servo_share]
             model_full, collision_model_full, visual_model_full = pin.buildModelsFromUrdf(
                 urdf_path, package_dirs=package_dirs

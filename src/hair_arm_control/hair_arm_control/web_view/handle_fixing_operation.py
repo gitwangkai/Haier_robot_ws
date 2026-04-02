@@ -436,7 +436,7 @@ class HandleFixingOperationNode(Node):
 
     def _dispatch_button_action(self, action: str, data: dict) -> None:
         """按键事件分发。"""
-        self.get_logger().debug(f'[按键] {action}')
+        self.get_logger().info(f'[按键] {action}')
 
         # 处理手动执行的动作
         if action.startswith('manual_action_'):
@@ -472,7 +472,7 @@ class HandleFixingOperationNode(Node):
             pass
 
         else:
-            self.get_logger().debug(f'未处理的按键事件: {action}')
+            self.get_logger().info(f'未处理的按键事件: {action}')
 
     def _handle_button_press(self, button: str) -> None:
         """Execute the action mapped to a physical button.

@@ -126,7 +126,6 @@ class UnifiedProtocolParser:
         hand_id = frame[4]
 
         payload = frame[6:-2] 
-
         if hand_id not in (0, 1): return
         with self._data_lock:
             h = self._hands[hand_id]
@@ -141,9 +140,11 @@ class UnifiedProtocolParser:
             elif msg_type == 0x04:
                 print(f"Trigger hand {hand_id} error code: {payload[0]}")
             elif msg_type == 0xFF: 
-                vals = struct.unpack('>fffffff', payload)
-                h['pos'][:] = vals[0:3]
-                h['rot'][:] = vals[3:7]
+                data = struct.unpack('>fffffff B', payload)
+                h['pos'][:] = data[0:3]    # 前3个：位置 x,y,z
+                h['rot'][:] = data[3:7]    # 中间4个：四元数
+                h['frame_id'] = data[7]    # 最后1个：帧ID
+                # print(f"Pose update for hand {hand_id}: Pos {h['pos']} Frame ID {h['frame_id']}")
             elif msg_type == 0x00: 
                 h['last_heartbeat'] = time.time()
 
@@ -308,7 +309,7 @@ if __name__ == "__main__":
     manager.start_server()
     try:
         while True:
-            transformations, buttons = manager.get_transformations_and_buttons()
+            # transformations, buttons = manager.get_transformations_and_buttons()
             # print(f"数据快照: {transformations['r']}, 按钮状态: {buttons}")
             # print(f"Left Online: {buttons['r_online']}, Right Online: {buttons['r_online']}")
             time.sleep(0.05)

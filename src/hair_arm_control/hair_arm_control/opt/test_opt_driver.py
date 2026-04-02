@@ -99,7 +99,7 @@ def main():
         state = driver.get_full_state()
         joints = state[:7]
         gr = state[7]
-        current_angle = driver.get_current_joint_angles()
+        current_angle = driver.get_current_joint()
         
         # 使用 safe_print 替代 print
         safe_print(f"current {current_angle}  state:{state}")

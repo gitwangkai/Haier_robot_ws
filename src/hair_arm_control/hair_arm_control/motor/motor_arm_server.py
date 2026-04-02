@@ -147,12 +147,12 @@ class MotorArmServer(Node):
     def _on_goal(self, goal_request) -> GoalResponse:
         # goal_request.rt_control_type expected
         if not self._powered:
-            self.get_logger().warn('Rejecting goal: power_off')
+            self.get_logger().info('Rejecting goal: power_off')
             return GoalResponse.REJECT
         # Only accept if no active goal
         with self._rt_lock:
             if self._rt_active:
-                self.get_logger().warn('Rejecting goal: another RT session active')
+                self.get_logger().info('Rejecting goal: another RT session active')
                 return GoalResponse.REJECT
             # accept
             return GoalResponse.ACCEPT

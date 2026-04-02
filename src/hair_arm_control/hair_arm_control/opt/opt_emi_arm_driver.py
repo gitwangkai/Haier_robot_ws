@@ -6,7 +6,6 @@ import math
 import collections
 import json
 from typing import List, Optional
-from scipy import signal
 import numpy as np
 import rclpy
 from rclpy.node import Node
@@ -23,7 +22,7 @@ class OptArmDriver:
         self,
         node: Node,
         network_ip: Optional[str] = None,
-        rt_freq: float = 25.0,
+        rt_freq: float = 100.0,
         side: str = "right",
     ) -> None:
         self.node = node
@@ -34,17 +33,18 @@ class OptArmDriver:
         self._ctrl = Controller()
         self._robot = None
 
-        # Declare ROS parameters for serial communication
-        self.node.declare_parameter('gripper_serial_port', 'com2')
-        self.node.declare_parameter('gripper_serial_enable', True)
-        
-        # Get parameter values
-        serial_port = self.node.get_parameter('gripper_serial_port').get_parameter_value().string_value
-        serial_enable = self.node.get_parameter('gripper_serial_enable').get_parameter_value().bool_value
-        self.node.get_logger().info(f"Serial communication enabled: {serial_enable}, port: {serial_port}")
-        # parameters for connection (network + optional serial endpoint)
         self._network_ip = network_ip
-        self._com_port = serial_port if serial_enable else None
+        if side == "left":
+            node.declare_parameter('left_gripper_serial_port', 'com2')
+            node.declare_parameter('left_gripper_serial_enable', True)
+            self._com_port = node.get_parameter('left_gripper_serial_port').value if node.get_parameter('left_gripper_serial_enable').value else None
+        else:
+            node.declare_parameter('right_gripper_serial_port', 'com3')
+            node.declare_parameter('right_gripper_serial_enable', True)
+            self._com_port = node.get_parameter('right_gripper_serial_port').value if node.get_parameter('right_gripper_serial_enable').value else None
+        serial_enable = node.get_parameter(f'{side}_gripper_serial_enable').value
+        serial_port = node.get_parameter(f'{side}_gripper_serial_port').value
+        node.get_logger().info(f"{side.capitalize()} arm serial communication enabled: {serial_enable}, port: {serial_port}")
         self._com_type = ComPort.Com_485
         self._baud = 115200
 
@@ -61,8 +61,6 @@ class OptArmDriver:
         self._power_enabled = False
 
         # gripper state (read from serial if available)
-        self._current_gripper: Optional[float] = None
-        self._gripper_lock = threading.Lock()
         self._hand = HandAgreement()
         self._gripper_status = False
         self._last_right_trig = 0.0
@@ -87,24 +85,19 @@ class OptArmDriver:
         self._joint_log = []  # 内存中的日志列表
         self._log_file = "joint_angle_log.json"  # 日志文件路径
 
-        self._fs = self._rt_freq  # 采样频率 (Hz)
-        self._cutoff = 10.0  # 截止频率 (Hz)
-        self._order = 8  # 滤波器阶数
-        # 滤波器系数缓存（避免重复计算）
-        self._b, self._a = self._get_filter_coeffs()
-        # 计算滤波所需最小长度（> padlen，padlen=3*(max(len(b),len(a))-1)）
-        self._min_filter_len = 3 * max(len(self._b), len(self._a)) + 1  # 最小长度=28
-        # 初始化固定长度的滑动缓存（形状：(min_filter_len, 7)）
-        self._joint_sliding_buffer = np.zeros((0, 7))  # 初始为空，逐步填充至min_filter_len
         self._init_status = False
+        self.__init_arm_angle()
 
-    def _get_filter_coeffs(self):
-        """计算巴特沃斯低通滤波器系数并缓存"""
-        nyquist = 0.5 * self._fs
-        normal_cutoff = self._cutoff / nyquist
-        # 获取滤波器系数
-        b, a = signal.butter(self._order, normal_cutoff, btype='low', analog=False)
-        return b, a
+    def __init_arm_angle(self):
+        arm_max_deg_init = np.array([194.9202419, 104.96586807, 49.96191974, 
+                                     89.95437384, 84.96964102, 29.96569269, 6.99925243])
+
+        arm_min_deg_init = np.array([-64.97341397, 0.0, -49.96191974, 
+                                     0.0, -84.96964102, -29.96569269, -6.99925243])
+        
+        self._arm_min_deg = arm_min_deg_init.copy()
+        self._arm_max_deg = arm_max_deg_init.copy()
+
     def _record_joint_angles(self, joints: List[float]):
         """
         仅当关节角度变化时记录信息
@@ -180,7 +173,7 @@ class OptArmDriver:
         power_enable: bool = True,
         robot_id: int = 1,
         frame_type: int = 1,
-        speed_pct: int = 50,
+        speed_pct: int = 10,
     ) -> tuple[bool, str]:
         try:
             self._ctrl.Connect(ip, port)
@@ -237,7 +230,7 @@ class OptArmDriver:
         self._gripper_thread = threading.Thread(target=self._gripper_loop, daemon=True)
         self._gripper_thread.start()
         
-        self._robot.EMIStart(2048, 1, self.__loop_period, 0, 0)
+        self._robot.EMIStart(2048, 1, 0.04, 0, 0)
         self._started = True
         time.sleep(0.1)
         # 异步发送初始夹爪指令（打开夹爪）
@@ -301,13 +294,9 @@ class OptArmDriver:
         return False, 'unexpected'
 
     # ---- state accessors ----
-    def get_current_joint_angles(self) -> List[float]:
+    def get_current_joint(self) -> List[float]:
         with self._state_lock:
             return list(self._current_angles)
-
-    def get_current_gripper(self) -> Optional[float]:
-        with self._gripper_lock:
-            return self._current_gripper
 
     def set_target_angles(self, angles: List[float]) -> None:
         j0, j1, j2, j3, j4, j5,j6,gr = angles
@@ -349,52 +338,32 @@ class OptArmDriver:
             self.node.get_logger().info(f"set_init_success failed: {e}")
             self.__init_success = False
 
-    def __high_precision_delay(self,delay_time):
-        start = time.perf_counter()
-        while time.perf_counter() - start < delay_time:
-            pass
-    def _update_sliding_buffer(self, new_joint_deg: np.ndarray):
-        """更新滑动窗口缓存：保持长度为_min_filter_len，新数据加入时移除最旧数据"""
-        # 追加新数据（形状(1,7)）
-        self._joint_sliding_buffer = np.vstack([self._joint_sliding_buffer, new_joint_deg])
-        # 如果长度超过最小滤波长度，移除最旧的数据（保持固定长度）
-        if len(self._joint_sliding_buffer) > self._min_filter_len:
-            self._joint_sliding_buffer = self._joint_sliding_buffer[-self._min_filter_len:]
-
-    def _butter_lowpass_filter(self) -> List[float]:
-        """滑动窗口滤波：仅用最小长度的缓存数据滤波，返回最新值"""
-        buffer_copy = self._joint_sliding_buffer.copy()
-        buffer_len = len(buffer_copy) # 提前获取长度
-
-        if buffer_len < self._min_filter_len:
-            if buffer_len == 0:
-                return [0.0] * 7
-            return buffer_copy[buffer_len - 1].tolist()
-
-        filtered_last = []
-        for i in range(7):
-            joint_series = buffer_copy[:, i]
-            filtered_series = signal.filtfilt(self._b, self._a, joint_series)
-            filtered_last.append(filtered_series[len(filtered_series) - 1]) 
-
-        return filtered_last
-
     def _send_loop(self) -> None:
+        next_loop_time = time.perf_counter()
+        # last_times = collections.deque(maxlen=100)  # 滑动窗口
+        # count = 0
+
         while not self._send_stop.is_set():
-            start_time = time.perf_counter()
+            now = time.perf_counter()
+
+            # === 固定节拍睡眠 ===
+            sleep_time = next_loop_time - now
+            if sleep_time > 0:
+                time.sleep(sleep_time)
+
+            # loop_start = time.perf_counter()
+            next_loop_time += self.__loop_period
+
             if not self._power_enabled or self.__init_success is False:
-                time.sleep(0.1)
                 continue
 
             with self._target_lock:
                 target = self._target_angles
             if len(target) < 8:
-                time.sleep(0.1)
                 continue
             try:
                 if self._robot is None:
                     self.node.get_logger().info("No robot instance available; skipping MoveJ")
-                    time.sleep(0.1)
                     continue
                 j0_rad, j1_rad, j2_rad, j3_rad, j4_rad, j5_rad, j6_rad, target_g = target
 
@@ -409,110 +378,38 @@ class OptArmDriver:
                     j6_rad * self._r2d
                 ])
 
-                # 更新滑动窗口缓存
-                self._update_sliding_buffer(current_joints_deg)
-
-                # 执行滑动窗口滤波
-                filtered_joints_deg = self._butter_lowpass_filter()
-                # print(f"原始值: {current_joints_deg}, 滤波后: {filtered_joints_deg}")
+                # 限幅：确保下发角度在配置的最小/最大角度范围内
+                current_joints_deg = np.clip(current_joints_deg, self._arm_min_deg, self._arm_max_deg)
 
                 self._robot.ServoJ(
                     [
-                        filtered_joints_deg[0],
-                        filtered_joints_deg[1],
-                        filtered_joints_deg[2],
-                        filtered_joints_deg[3],
-                        filtered_joints_deg[4],
-                        filtered_joints_deg[5],
-                        filtered_joints_deg[6],
+                        current_joints_deg[0],
+                        current_joints_deg[1],
+                        current_joints_deg[2],
+                        current_joints_deg[3],
+                        current_joints_deg[4],
+                        current_joints_deg[5],
+                        current_joints_deg[6],
                         0, 0, 0, 0, 0
                     ],
                     0.0,  # speed
                     0.0,  # accel
-                    t=self.__loop_period,
+                    t=0.04,
                     lookahead_time=0.03,
-                    gain=100.0
+                    gain=500.0
                 )
-                execution_time = time.perf_counter() - start_time
-                # 高精度延时，保证发送频率
-                self.__high_precision_delay(self.__loop_period - execution_time)
+                    
+                # count += 1
+                # last_times.append(loop_start)
+
+                # # === 频率统计（滑动窗口）===
+                # if count % 30 == 0 and len(last_times) >= 2:
+                #     dt = last_times[len(last_times) -1] - last_times[0]
+                #     avg_freq = (len(last_times) - 1) / dt
+                #     self.node.get_logger().info(f"IK Average Frequency: {avg_freq:.2f} Hz")
+
             except Exception as exc:
                 self.node.get_logger().info(f"Failed to send angles: {exc}")
-    # def _send_loop(self) -> None:
-    #     next_loop_time = time.perf_counter()
-    #     # last_times = collections.deque(maxlen=100)  # 滑动窗口
-    #     # count = 0
-
-    #     while not self._send_stop.is_set():
-    #         now = time.perf_counter()
-
-    #         # === 固定节拍睡眠 ===
-    #         sleep_time = next_loop_time - now
-    #         if sleep_time > 0:
-    #             time.sleep(sleep_time)
-
-    #         # loop_start = time.perf_counter()
-    #         next_loop_time += self.__loop_period
-
-    #         if not self._power_enabled or self.__init_success is False:
-    #             continue
-
-    #         with self._target_lock:
-    #             target = self._target_angles
-    #         if len(target) < 8:
-    #             continue
-    #         try:
-    #             if self._robot is None:
-    #                 self.node.get_logger().info("No robot instance available; skipping MoveJ")
-    #                 continue
-    #             j0, j1, j2, j3, j4, j5,j6, target_g = target
-    #             # current_joints = [j0, j1, j2, j3, j4, j5, j6]
-    #             # self._record_joint_angles(current_joints)
-    #             self._robot.ServoJ(
-    #                 [
-    #                     j0 * self._r2d, 
-    #                     j1 * self._r2d, 
-    #                     j2 * self._r2d, 
-    #                     j3 * self._r2d, 
-    #                     j4 * self._r2d, 
-    #                     j5 * self._r2d, 
-    #                     j6 * self._r2d, 
-    #                     0, 0, 0, 0, 0
-    #                 ], 
-    #                 0.0,  # speed
-    #                 0.0,  # accel
-    #                 t=self.__loop_period, 
-    #                 lookahead_time=0.03, 
-    #                 gain=100.0
-    #             )
-
-    #             # if self._com_port:
-    #             #     # send gripper command via serial; format as simple CSV: G,<value>
-    #             #     cmd = f"G,{int(target_g)}"
-    #             #     try:
-    #             #         self._ctrl.ComSend(self._com_port, cmd)
-    #             #     except Exception:
-    #             #         pass
-    #             #     # attempt to read response/status
-    #             #     try:
-    #             #         resp = self._ctrl.ComReceive(self._com_port, 200)
-    #             #         val = float(resp)
-    #             #         with self._gripper_lock:
-    #             #             self._current_gripper = val
-    #             #     except Exception:
-    #             #         pass
-                    
-    #             # count += 1
-    #             # last_times.append(loop_start)
-
-    #             # # === 频率统计（滑动窗口）===
-    #             # if count % 30 == 0 and len(last_times) >= 2:
-    #             #     dt = last_times[len(last_times) -1] - last_times[0]
-    #             #     avg_freq = (len(last_times) - 1) / dt
-    #             #     self.node.get_logger().info(f"IK Average Frequency: {avg_freq:.2f} Hz")
-
-    #         except Exception as exc:
-    #             self.node.get_logger().info(f"Failed to send angles: {exc}")
     def _enqueue_gripper_command(self, gripper_state: bool) -> None:
         """入队夹爪指令（只保留最新的指令）"""
         with self._gripper_command_lock:
@@ -567,9 +464,6 @@ class OptArmDriver:
         with self._state_lock:
             # 仅在锁内拷贝当前引用
             joints = self._current_angles[:] 
-        
-        with self._gripper_lock:
-            gr = self._current_gripper
 
         # 逻辑判断与填充全部移至锁外
         joint_count = len(joints)
@@ -578,4 +472,4 @@ class OptArmDriver:
         elif joint_count > 7:
             joints = joints[:7]
 
-        return joints + [float(gr) if gr is not None else 0.0]
+        return joints + [1.0 if self._gripper_status else 0.0]

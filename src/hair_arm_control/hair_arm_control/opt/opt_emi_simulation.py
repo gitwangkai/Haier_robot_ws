@@ -18,7 +18,7 @@ class OptArmDriver:
         self,
         node: Node,
         network_ip: Optional[str] = None,
-        rt_freq: float = 25.0,
+        rt_freq: float = 100.0,
         side: str = "right",
     ) -> None:
         self.node = node
@@ -26,18 +26,18 @@ class OptArmDriver:
         self._rt_freq = float(rt_freq)
         self.__loop_period = 1.0 / max(1.0, float(self._rt_freq))
 
-
-        # Declare ROS parameters for serial communication
-        self.node.declare_parameter('gripper_serial_port', 'com2')
-        self.node.declare_parameter('gripper_serial_enable', True)
-        
-        # Get parameter values
-        serial_port = self.node.get_parameter('gripper_serial_port').get_parameter_value().string_value
-        serial_enable = self.node.get_parameter('gripper_serial_enable').get_parameter_value().bool_value
-        self.node.get_logger().info(f"Serial communication enabled: {serial_enable}, port: {serial_port}")
-        # parameters for connection (network + optional serial endpoint)
         self._network_ip = network_ip
-        self._com_port = serial_port if serial_enable else None
+        if side == "left":
+            node.declare_parameter('left_gripper_serial_port', 'com2')
+            node.declare_parameter('left_gripper_serial_enable', True)
+            self._com_port = node.get_parameter('left_gripper_serial_port').value if node.get_parameter('left_gripper_serial_enable').value else None
+        else:
+            node.declare_parameter('right_gripper_serial_port', 'com3')
+            node.declare_parameter('right_gripper_serial_enable', True)
+            self._com_port = node.get_parameter('right_gripper_serial_port').value if node.get_parameter('right_gripper_serial_enable').value else None
+        serial_enable = node.get_parameter(f'{side}_gripper_serial_enable').value
+        serial_port = node.get_parameter(f'{side}_gripper_serial_port').value
+        node.get_logger().info(f"{side.capitalize()} arm serial communication enabled: {serial_enable}, port: {serial_port}")
         # state
         self._state_lock = threading.Lock()
         self._current_angles: List[float] = []
@@ -86,10 +86,10 @@ class OptArmDriver:
         """
         # 1. 构造当前关节+夹爪的完整数据（用于对比）
         current_values = {
-            "timestamp": time.time(),  # 时间戳（秒）
+            "timestamp": time.time_ns() / 1e6,  # 时间戳（秒）
             "joints_rad": joints,  # 弧度值
         }
-        
+        # self.node.get_logger().info(f"Current joint angles: {current_values}")
         # # 2. 首次记录（无历史数据）
         # if self._last_joint_values is None:
         #     self._save_joint_log(current_values)
@@ -204,7 +204,6 @@ class OptArmDriver:
     
             # 1. 检测是否是「按下动作」：从≤阈值变为>阈值，且未被锁定
             if gr > trigger_threshold and self._last_right_trig <= trigger_threshold and not self._press_locked:
-                print("222222222222222")
                 self._gripper_status = not self._gripper_status
                 self._enqueue_gripper_command(self._gripper_status)
                 # 锁定：本次按压已处理，直到松开才解锁
@@ -224,7 +223,6 @@ class OptArmDriver:
             self.node.get_logger().info("arm joint not equal 7 set success failed")
             return
         if success:
-            print("2222222222")
             with self._target_lock:
                 self._target_angles = list(angles.copy())
                 self._target_angles.append(0)
@@ -232,23 +230,62 @@ class OptArmDriver:
             self._last_right_trig = 0.0    
         self.__init_success = success
 
+    # def _send_loop(self) -> None:
+    #     next_loop_time = time.perf_counter()
+    #     last_times = collections.deque(maxlen=100)  # 滑动窗口
+    #     count = 0
+
+    #     while not self._send_stop.is_set():
+    #         now = time.perf_counter()
+
+    #         if now - next_loop_time > self.__loop_period * 2:
+    #             next_loop_time = now
+    #         # === 固定节拍睡眠 ===
+    #         sleep_time = next_loop_time - now
+    #         if sleep_time > 0:
+    #             time.sleep(sleep_time)
+
+    #         loop_start = time.perf_counter()
+    #         next_loop_time += self.__loop_period     
+    #         if self.__init_success is False:
+    #             continue
+                  
+    #         with self._target_lock:
+    #             target = self._target_angles.copy()
+    #         if len(target) != 8:
+    #             continue
+    #         try:
+
+    #             j0, j1, j2, j3, j4, j5,j6, target_g = target
+    #             current_joints = [j0, j1, j2, j3, j4, j5, j6]
+    #             self._record_joint_angles(current_joints)
+    #             # self.node.get_logger().info(f"Sending angles: {current_joints}, gripper: {target_g}")
+    #             count += 1
+    #             last_times.append(loop_start)
+
+    #             if count % 200 == 0 and len(last_times) >= 2:
+    #                 dt = last_times[len(last_times) -1] - last_times[0]
+    #                 avg_freq = (len(last_times) - 1) / dt
+    #                 # self.node.get_logger().info(f"IK Average --- Frequency: {avg_freq:.2f} Hz")
+
+    #         except Exception as exc:
+    #             self.node.get_logger().info(f"Failed to send angles: {exc}")
+
+
     def _send_loop(self) -> None:
         next_loop_time = time.perf_counter()
-        last_times = collections.deque(maxlen=100)  # 滑动窗口
+        start_test_time = time.perf_counter()
         count = 0
 
         while not self._send_stop.is_set():
+            next_loop_time += self.__loop_period
             now = time.perf_counter()
-
-            if now - next_loop_time > self.__loop_period * 2:
-                next_loop_time = now
-            # === 固定节拍睡眠 ===
             sleep_time = next_loop_time - now
+
             if sleep_time > 0:
                 time.sleep(sleep_time)
-
-            loop_start = time.perf_counter()
-            next_loop_time += self.__loop_period     
+            else:
+                next_loop_time = now    
             if self.__init_success is False:
                 continue
                   
@@ -260,65 +297,15 @@ class OptArmDriver:
 
                 j0, j1, j2, j3, j4, j5,j6, target_g = target
                 current_joints = [j0, j1, j2, j3, j4, j5, j6]
-                self._record_joint_angles(current_joints)
+                # self._record_joint_angles(current_joints)
+                # self.node.get_logger().info(f"Sending angles: {current_joints}, gripper: {target_g}")
                 count += 1
-                last_times.append(loop_start)
-
-                if count % 200 == 0 and len(last_times) >= 2:
-                    dt = last_times[len(last_times) -1] - last_times[0]
-                    avg_freq = (len(last_times) - 1) / dt
-                    self.node.get_logger().info(f"IK Average --- Frequency: {avg_freq:.2f} Hz")
-
+                if count % 200 == 0:
+                    avg_freq = count / (time.perf_counter() - start_test_time)
+                    # self.get_logger().info(f"ik Average Frequency: {avg_freq:.2f}Hz")
             except Exception as exc:
                 self.node.get_logger().info(f"Failed to send angles: {exc}")
 
-    # def _high_precision_delay(self,delay_time):
-    #     start = time.perf_counter()
-    #     while time.perf_counter() - start < delay_time:
-    #         pass
-    # def _send_loop(self) -> None:
-    #     next_loop_time = time.perf_counter()
-    #     last_times = collections.deque(maxlen=100)  # 滑动窗口
-    #     count = 0
-    #     t_time = 0
-    #     while not self._send_stop.is_set():
-    #         if self.__init_success is False:
-    #             time.sleep(1.0)  # 避免空转过快
-    #             continue
-                  
-    #         with self._target_lock:
-    #             target = self._target_angles.copy()
-    #         if len(target) != 8:
-    #             time.sleep(1.0)  # 避免空转过快
-    #             continue
-    #         now = time.perf_counter()
-
-    #         loop_start = time.perf_counter()
-     
-
-    #         try:
-
-    #             j0, j1, j2, j3, j4, j5,j6, target_g = target
-    #             current_joints = [j0, j1, j2, j3, j4, j5, j6]
-    #             self._record_joint_angles(current_joints)
-    #             execution_time = time.perf_counter() - now
-    #             # 如果不是实时系统的话， 那么建议这个值设置的比EMI的发送周期要小一些，就是发送的快一些，以弥补网络的延时
-    #             self._high_precision_delay(self.__loop_period  - (execution_time))
-
-    #             t_time = t_time + self.__loop_period
-
-    #             if t_time > 100:
-    #                 break
-    #             count += 1
-    #             last_times.append(loop_start)
-
-    #             if count % 200 == 0 and len(last_times) >= 2:
-    #                 dt = last_times[len(last_times) -1] - last_times[0]
-    #                 avg_freq = (len(last_times) - 1) / dt
-    #                 self.node.get_logger().info(f"IK Average --- Frequency: {avg_freq:.2f} Hz")
-
-    #         except Exception as exc:
-    #             self.node.get_logger().info(f"Failed to send angles: {exc}")
     def _enqueue_gripper_command(self, gripper_state: bool) -> None:
         """入队夹爪指令（只保留最新的指令）"""
         with self._gripper_command_lock:
@@ -387,3 +374,4 @@ class OptArmDriver:
             joints = joints[:7]
 
         return joints + [float(gr) if gr is not None else 0.0]
+            
