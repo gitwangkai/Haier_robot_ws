@@ -12,7 +12,7 @@ class PileControl : public rclcpp::Node {
 public:
     PileControl();
 
-private:
+protected:
     void canCallback(const can_msgs::msg::Frame::SharedPtr msg);
 
     bool sendAndWait(uint8_t data0);

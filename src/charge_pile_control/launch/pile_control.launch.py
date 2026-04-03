@@ -12,7 +12,16 @@ def generate_launch_description():
             ('CAN/can0/transmit', 'CAN/can3/transmit'),
             ('CAN/can0/receive', 'CAN/can3/receive'),
         ])
-
+    set_pile_node = launch_ros.actions.Node(
+        package='charge_pile_control',
+        executable='set_pile_node',
+        name='set_pile_node',
+        output='screen',
+        remappings=[
+            ('CAN/can0/transmit', 'CAN/can3/transmit'),
+            ('CAN/can0/receive', 'CAN/can3/receive'),
+        ])
     return LaunchDescription([
         pile_control_node,
+        set_pile_node,
     ])
