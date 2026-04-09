@@ -677,11 +677,20 @@ class StatusManagerNode : public rclcpp::Node {
     slam_status_ = "idle";
     
 
-    if (GetCurrentMap(map_filename_) == false) {
-      RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
-                         "Get current map failed, use default map");
-      map_filename_ = map_filepath_ + "/default";
-      LOG(INFO) << "Use default map: " << map_filename_;
+    // 重试 GetCurrentMap
+    while (GetCurrentMap(map_filename_) == false) {
+      int retry = 0;
+      if (retry >= 6 || !rclcpp::ok()) {
+        RCLCPP_WARN(rclcpp::get_logger("robot_status_manager_node"),
+                    "GetCurrentMap failed after %d retries, falling back to default map", retry);
+        map_filename_ = map_filepath_ + "/default";
+        LOG(INFO) << "Use default map: " << map_filename_;
+        break;
+      }
+      RCLCPP_INFO(rclcpp::get_logger("robot_status_manager_node"),
+                  "GetCurrentMap failed, retrying (%d/6)...", retry + 1);
+      rclcpp::sleep_for(std::chrono::seconds(5));
+      retry++;
     }
 
     auto run_status = StartLaunch(localization_launch_file,
