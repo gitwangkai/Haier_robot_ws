@@ -519,12 +519,12 @@ class StatusManagerNode : public rclcpp::Node {
         PauseNavigation();
       }
       
-      // 切换到建图模式时，将电机设置为力矩模式，力矩为0（手推模式）
-      if (SetMotorMode("torque")) {
-        RCLCPP_INFO(node_->get_logger(), "Motor set to torque mode (hand-push mode) for mapping");
-      } else {
-        RCLCPP_WARN(node_->get_logger(), "Failed to set motor to torque mode");
-      }
+      // 切换到建图模式时，将电机设置为力矩模式，力矩为0（手推模式）,这里改到前端控制，可以切换手推和遥控模式
+      // if (SetMotorMode("torque")) {
+      //   RCLCPP_INFO(node_->get_logger(), "Motor set to torque mode (hand-push mode) for mapping");
+      // } else {
+      //   RCLCPP_WARN(node_->get_logger(), "Failed to set motor to torque mode");
+      // }
 
       run_status = StartLaunch(maping_launch_file);
       if (run_status == true) {
