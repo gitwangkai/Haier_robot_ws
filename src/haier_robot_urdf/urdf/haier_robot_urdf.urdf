@@ -746,7 +746,7 @@
     <axis
       xyz="0 0 1" />
     <limit
-      lower="-1.134"
+      lower="-1.0467335"
       upper="1.7453"
       effort="0"
       velocity="0" />
@@ -804,8 +804,8 @@
     <axis
       xyz="0 0 -1" />
     <limit
-      lower="0"
-      upper="1.832"
+      lower="0.052"
+      upper="1.744"
       effort="0"
       velocity="0" />
   </joint>
@@ -862,8 +862,8 @@
     <axis
       xyz="0 0 1" />
     <limit
-      lower="-0.872"
-      upper="0.872"
+      lower="-0.785"
+      upper="0.785"
       effort="0"
       velocity="0" />
   </joint>
@@ -920,7 +920,7 @@
     <axis
       xyz="0 0 -1" />
     <limit
-      lower="0"
+      lower="0.035"
       upper="1.57"
       effort="0"
       velocity="0" />
@@ -978,8 +978,8 @@
     <axis
       xyz="0 0 1" />
     <limit
-      lower="-1.483"
-      upper="1.483"
+      lower="-1.396"
+      upper="1.396"
       effort="0"
       velocity="0" />
   </joint>
