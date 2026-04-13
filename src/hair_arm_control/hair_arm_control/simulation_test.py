@@ -71,8 +71,8 @@ class ArmIK:
         if self.geom_model is None:
             self.logger.info("No collision model provided, skipping collision detection.")
         else:
-            # self.__InitCollision()
-            self.geometry_data = pin.GeometryData(self.geom_model)
+            self.__InitCollision()
+            # self.geometry_data = pin.GeometryData(self.geom_model)
             pass
 
         self.__init_ik_model()
@@ -208,7 +208,7 @@ class ArmIK:
 
 
     def check_self_collision(self, q, verbose=False) -> bool:
-        return False
+        # return False
     
         if self.geom_model is None or self.geometry_data is None:
             return False
@@ -366,19 +366,19 @@ class VRSystem(Node):
         return arr
     
     def __init_model(self):
-        # try:
-        #      servo_share = get_package_share_directory('haier_robot_urdf')
-        # except PackageNotFoundError:
-        #      servo_share = '/home/ros2/workspace/haier_urdf_ws/src/haier_robot_urdf'
-
-        # urdf_path = os.path.join(servo_share, 'urdf', 'haier_robot_urdf.urdf')
-
         try:
-           servo_share = get_package_share_directory('servo_axix_arm')
+             servo_share = get_package_share_directory('haier_robot_urdf')
         except PackageNotFoundError:
-           servo_share = '/home/ros2/workspace/haier_urdf_ws/src/servo_axix_arm'
+             servo_share = '/home/ros2/workspace/haier_urdf_ws/src/haier_robot_urdf'
+
+        urdf_path = os.path.join(servo_share, 'urdf', 'haier_robot_urdf.urdf')
+
+        # try:
+        #    servo_share = get_package_share_directory('servo_axix_arm')
+        # except PackageNotFoundError:
+        #    servo_share = '/home/ros2/workspace/haier_urdf_ws/src/servo_axix_arm'
            
-        urdf_path = os.path.join(servo_share, 'urdf', 'servo_axix_arm.urdf')
+        # urdf_path = os.path.join(servo_share, 'urdf', 'servo_axix_arm.urdf')
            
         try:
         
@@ -404,9 +404,11 @@ class VRSystem(Node):
     
             if self.enable_visualization:
                 try:
-                    self.vis = MeshcatVisualizer(self.model, self.visual_model, self.visual_model)
+                    self.vis = MeshcatVisualizer(self.model, self.collision_model, self.visual_model)
                     self.vis.initViewer(open=False)
                     self.vis.loadViewerModel()
+                    # self.vis.displayCollisions(True)
+                    self.vis.displayVisuals(True)
                 except Exception:
                     self.get_logger().info("Failed to initialize Meshcat visualizer; continuing without visualization.")
                     self.vis = None

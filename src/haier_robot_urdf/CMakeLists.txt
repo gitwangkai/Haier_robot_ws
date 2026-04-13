@@ -11,7 +11,7 @@ find_package(rclcpp REQUIRED)
 find_package(robot_state_publisher REQUIRED)
 find_package(rviz2 REQUIRED)
 
-install(DIRECTORY launch config meshes urdf
+install(DIRECTORY launch config meshes urdf convex
     DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
