@@ -12,7 +12,6 @@ Behavior:
 - `ArmRtCtrl` action when accepted sets the server into active realtime
   mode until the goal is canceled or a Stop goal is received.
 """
-from __future__ import annotations
 
 import threading
 import time
