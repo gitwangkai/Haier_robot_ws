@@ -14,7 +14,6 @@ Keys:
 
 Run as package (ros2 run ...) or directly with python.
 """
-from __future__ import annotations
 
 import select
 import sys
