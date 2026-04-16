@@ -5,7 +5,6 @@ This module is intended to be imported and used from code that already
 initialised rclpy and created a Node instance.
 """
 
-from __future__ import annotations
 
 import threading
 import copy
