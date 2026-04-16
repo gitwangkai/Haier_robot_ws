@@ -60,9 +60,10 @@ build:
     - rm -f "${WORKSPACE}"
     - ln -sf "${CI_PROJECT_DIR}" "${WORKSPACE}"
     - echo "==> 工作目录：${WORKSPACE} -> ${CI_PROJECT_DIR}"
-    # 拉取子模块：直接 root clone，再改回普通用户权限
+    # 拉取子模块：先删除空占位目录，再 root clone，最后改回 gitlab-runner 所有权
+    - sudo rm -rf "${CI_PROJECT_DIR}/src/aid-ros-driver"
     - sudo git clone http://192.168.110.22:8880/aidrobo/aid-ros-driver.git "${CI_PROJECT_DIR}/src/aid-ros-driver"
-    - sudo chown -R aidlux:aidlux "${CI_PROJECT_DIR}/src/aid-ros-driver"
+    - sudo chown -R gitlab-runner:gitlab-runner "${CI_PROJECT_DIR}/src/aid-ros-driver"
     - echo "==> 子模块拉取完成"
     # 清理上一次构建残留，保证干净构建
     - rm -rf "${BUILD_DIR}" "${INSTALL_DIR}"
