@@ -25,17 +25,18 @@ def generate_launch_description():
     config_file = os.path.join(pkg_share, 'config', 'servo_control.yaml')
 
     node = Node(
+        prefix=f"taskset -c 3-7 {conda_python_bin} -u",
         package='hair_arm_control',
         executable='servo_control_node',
         name='servo_control_node',
         output='screen',
-        prefix=[conda_python_bin, ' -u'],
         parameters=[
             config_file,
         ],
         emulate_tty=True
     )
     fisheye_gamepad_node = Node(
+        prefix=["taskset -c 3-7"],
         package='hair_arm_control',
         executable='fisheye_gamepad_node',
         name='fisheye_gamepad_node',

@@ -6,6 +6,7 @@ import numpy as np
 from typing import Dict, Any, Optional
 from scipy.spatial.transform import Rotation
 from rclpy.node import Node
+from collections import deque
 
 class FishEyeInteractor:
     def __init__(self,node: Node, on_action_callback, uds_path='/tmp/fisheye_bridge.sock'):
@@ -18,6 +19,7 @@ class FishEyeInteractor:
         self._lock = threading.Lock()
         
         self.latest_raw_pose = None
+        # self.pose_queue = deque(maxlen=50)
         self._last_parsed_raw = None
         self._pos_left = np.eye(4)
         self._pos_right = np.eye(4)
@@ -87,6 +89,10 @@ class FishEyeInteractor:
             # 写入最新原始数据（加锁保护）
             with self._lock:
                 self.latest_raw_pose = msg.get("data")
+            # with self._lock:
+            #     raw_data = msg.get("data")
+            #     if raw_data:
+            #         self.pose_queue.append(raw_data)
         
         elif m_type == "ACTION_TRIGGER":
             act = msg.get("act", "")
@@ -98,7 +104,6 @@ class FishEyeInteractor:
             with self._lock:
                 self._is_busy = True
                 self._current_act = f"{side}_{act}"
-
             # 执行外部回调
             ok, res_msg = self.on_action_callback(act, side, moving)
             
@@ -119,15 +124,22 @@ class FishEyeInteractor:
 
     def get_status(self) -> Dict[str, Any]:
         """供用户调用的主接口：延迟解析位姿矩阵并返回一致性状态"""
-        
         # 1. 获取最新原始数据的快照（减少锁占用时间）
         with self._lock:
             raw = self.latest_raw_pose
             is_busy = self._is_busy
             current_act = self._current_act
-
-        # 2. 检查是否有新数据需要解析
+            # 2. 检查是否有新数据需要解析
         if raw is not None and raw != self._last_parsed_raw:
+        # raw = None
+        # # 4. 从队头取出并删除最早的数据
+        # with self._lock:
+        #     if len(self.pose_queue) > 0:
+        #         raw = self.pose_queue.popleft()
+            
+        #     is_busy = self._is_busy
+        #     current_act = self._current_act
+        # if raw is not None:
             try:
                 data = json.loads(raw)
                 # 临时存储解析结果

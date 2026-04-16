@@ -22,8 +22,8 @@ from scipy.spatial.transform import Rotation
 # module logger for non-Node classes
 LOG = rclpy.logging.get_logger('servo_control_node')
 
-from hair_arm_control.fisheye.fisheye_interactor import FishEyeInteractor
-
+# from hair_arm_control.fisheye.fisheye_interactor import FishEyeInteractor
+from hair_arm_control.fisheye.fisheye_interactor_test import FishEyeInteractor
 
 def pose_to_matrix(pose_list):
     x, y, z, r, p, ya = pose_list
@@ -740,7 +740,7 @@ class VRSystem(Node):
             except Exception:
                 self.get_logger().info("Failed to get Meshcat URL")
 
-        self.loop_freq = 30.0
+        self.loop_freq = 50.0
         self.loop_period = 1.0 / self.loop_freq
 
         next_loop_time = time.perf_counter()

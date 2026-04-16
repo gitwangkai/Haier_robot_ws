@@ -4,6 +4,7 @@ import socket
 import json
 import threading
 import os
+import time
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from scipy.spatial.transform import Rotation
@@ -13,7 +14,7 @@ from aid_robot_msgs.srv import ArmControl
 class FishEyeGamepadNode(Node):
     def __init__(self):
         super().__init__('FishEyeGamepadNode')
-        
+        # self._init_log()
         # --- 1. 原 FishEyeGamepad 的属性初始化 ---
         self._lock = threading.Lock()
         self.enable_left_arm = True   # 可根据实际情况调整
@@ -42,18 +43,28 @@ class FishEyeGamepadNode(Node):
         self.service_response_payload = (False, "外部类未连接")
 
         # --- 3. ROS 订阅与服务 ---
-        self.create_subscription(String, '/arm_transform_pose', self._on_position, 3)
+        # self.create_subscription(String, '/arm_transform_pose', self._on_position, 3)
         self.create_service(ArmControl, '/arm_control_act', self._handle_arm_control)
 
         # 启动 UDS 服务端
         threading.Thread(target=self._run_uds_server, daemon=True).start()
         self.get_logger().info("FishEyeGamepadNode 集成节点已启动，等待 UDS 连接...")
 
+    def _init_log(self):
+        self.log_file = open("/home/aidlux/pose_log.jsonl", "a", encoding="utf-8")
     # --- 核心逻辑 A：位姿处理与 UDS 广播 ---
     def _on_position(self, msg: String):
         """100Hz 原始数据缓存并广播"""
         if msg.data:
             self._raw_position_data = msg.data
+            # timestamp = time.time()
+            # # 组装数据
+            # _data = json.dumps({
+            #     "data": msg.data,
+            #     "timestamp": timestamp
+            # }) + "\n"
+            # self.log_file.write(_data)
+            # self.log_file.flush()  # 必须加！
             # 如果有 UDS 客户端连接，实时转发
             if self.client_conn:
                 try:
@@ -181,6 +192,10 @@ class FishEyeGamepadNode(Node):
         finally:
             self.client_conn = None
             conn.close()
+    def destroy_node(self):
+        # if hasattr(self, 'log_file') and self.log_file:
+        #     self.log_file.close()
+        pass
 
 def main():
     rclpy.init()
@@ -189,6 +204,8 @@ def main():
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass
-
+    finally:
+        node.destroy_node()
+    
 if __name__ == '__main__':
     main()

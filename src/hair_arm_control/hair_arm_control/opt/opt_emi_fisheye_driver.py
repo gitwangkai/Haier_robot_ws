@@ -4,6 +4,7 @@ import time
 import math
 from enum import Enum
 from typing import List, Optional, Tuple
+from datetime import datetime
 import numpy as np
 import rclpy
 from rclpy.node import Node
@@ -94,6 +95,9 @@ class OptArmDriver:
     def get_mode(self) -> DriveMode:
         with self._status_mtx:
             return self._current_mode
+    def _get_current_time_str(self):
+        now = datetime.now()
+        return now.strftime("%Y-%m-%d %H:%M:%S:%f")[:-3]  # 精确到毫秒
 
     def initialize_power_and_wait(self, timeout: float = 8.0) -> Tuple[bool, str]:
         """初始化逻辑：利用 kInitializing 屏障防止重入"""
@@ -328,10 +332,12 @@ class OptArmDriver:
                     self._ctrl.ComOpen(self._com_port, self._com_type, self._baud, 8, 1, 0, True)
                 except: 
                     pass
+            self._ctrl.SetTime(self._get_current_time_str())
             self._ctrl.SetPowerEnable(True)
             self._robot = self._ctrl.AddRobot(1)
             self._start_emi_mode(speed_pct=10)
             self._robot.SetEMIFeedbackCallback(self._emi_callback)
+            
             return True, ""
         except Exception as e: 
             print(f"emi mode: {e}")
