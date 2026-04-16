@@ -60,10 +60,9 @@ build:
     - rm -f "${WORKSPACE}"
     - ln -sf "${CI_PROJECT_DIR}" "${WORKSPACE}"
     - echo "==> 工作目录：${WORKSPACE} -> ${CI_PROJECT_DIR}"
-    # 初始化并拉取子模块
-    # SSH → HTTP 的 URL 重写已在服务器 gitlab-runner 用户的全局 git config 中配置
-    - cd "${CI_PROJECT_DIR}"
-    - git submodule update --init --recursive
+    # 拉取子模块：直接 root clone，再改回普通用户权限
+    - sudo git clone http://192.168.110.22:8880/aidrobo/aid-ros-driver.git "${CI_PROJECT_DIR}/src/aid-ros-driver"
+    - sudo chown -R aidlux:aidlux "${CI_PROJECT_DIR}/src/aid-ros-driver"
     - echo "==> 子模块拉取完成"
     # 清理上一次构建残留，保证干净构建
     - rm -rf "${BUILD_DIR}" "${INSTALL_DIR}"
