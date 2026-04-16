@@ -1,0 +1,171 @@
+# ============================================================
+# GitLab CI/CD — 自动化发布流水线
+#
+# 触发方式：在 GitLab 网页点击 "New Release"，填写版本号（如 v1.0.0）
+#           GitLab 会自动创建对应 tag 并触发本流水线。
+#
+# 执行环境：构建服务器 192.168.110.55（Shell executor，不使用 Docker）
+#           Runner 注册时打上 tag: haier-robot-builder
+#
+# 流程：Create Release → 自动建 tag → 触发 Pipeline
+#        → build（拉代码 + 解析tag + colcon build）
+#        → package（打包 tar.gz + 写入 release_info.yml）→ 制品可下载
+# ============================================================
+
+stages:
+  - build
+  - package
+
+variables:
+  ROS_DISTRO: humble
+  # clone：每次 Job 都全量拉取代码，保证 src/ 内容是最新的
+  GIT_STRATEGY: clone
+  # 完整克隆，确保 tag 注解信息完整可读
+  GIT_DEPTH: 0
+  # 关闭自动拉取子模块（Runner 的 get_sources 阶段在 before_script 之前执行，
+  # 此时 insteadOf 尚未设置，SSH 会失败）改为在 before_script 中手动处理
+  GIT_SUBMODULE_STRATEGY: none
+  # Runner 将代码 clone 到 CI_PROJECT_DIR（目录名为仓库名 haier-robot-ws）
+  # 软链接为项目约定的工作目录名 Haier_robot_ws
+  WORKSPACE: "/home/aidlux/Haier_robot_ws"
+  # colcon 构建输出目录（基于重命名后的工作目录）
+  BUILD_DIR: "${WORKSPACE}/build"
+  INSTALL_DIR: "${WORKSPACE}/install"
+  # 覆盖内置变量，修正 GitLab external_url 未配置端口导致 API 请求走 80 端口的问题
+  CI_API_V4_URL: "http://192.168.110.22:8880/api/v4"
+
+# -----------------------------------------------------------------
+# 仅在 tag 推送时运行（即通过 GitLab Release 创建 tag 时自动触发）
+# 普通 commit / MR 不触发本流水线
+# -----------------------------------------------------------------
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG
+
+# =================================================================
+# Stage 1 — build
+# 1. GitLab Runner 自动将代码 clone 到 CI_PROJECT_DIR（GIT_STRATEGY: clone）
+# 2. 通过 GitLab API 获取 Release 描述信息
+# 3. 将版本号 + 描述写入 release_info.yml
+# 4. 执行 colcon build
+# =================================================================
+build:
+  stage: build
+  tags:
+    - haier-robot-builder
+
+  before_script:
+    # 将 Runner clone 的目录（haier-robot-ws）软链接/复制为约定工作目录名（Haier_robot_ws）
+    - mkdir -p "$(dirname ${WORKSPACE})"
+    - rm -f "${WORKSPACE}"
+    - ln -sf "${CI_PROJECT_DIR}" "${WORKSPACE}"
+    - echo "==> 工作目录：${WORKSPACE} -> ${CI_PROJECT_DIR}"
+    # 初始化并拉取子模块
+    # SSH → HTTP 的 URL 重写已在服务器 gitlab-runner 用户的全局 git config 中配置
+    - cd "${CI_PROJECT_DIR}"
+    - git submodule update --init --recursive
+    - echo "==> 子模块拉取完成"
+    # 清理上一次构建残留，保证干净构建
+    - rm -rf "${BUILD_DIR}" "${INSTALL_DIR}"
+
+  script:
+    # ------------------------------------------------------------------
+    # 1. 解析版本号（直接来自 tag 名称，如 v1.0.0）
+    # ------------------------------------------------------------------
+    - VERSION="${CI_COMMIT_TAG}"
+    - echo "==> 当前版本：${VERSION}"
+
+    # ------------------------------------------------------------------
+    # 2. 通过 GitLab API 获取 Release 的 description（即网页填写的发布说明）
+    #    CI_JOB_TOKEN 是流水线内置临时令牌，无需额外配置
+    # ------------------------------------------------------------------
+    - |
+      # 对 tag 名称进行 URL 编码（v1.0.0 中的 . 等字符需要编码）
+      ENCODED_TAG=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "${CI_COMMIT_TAG}")
+      API_URL="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${ENCODED_TAG}"
+      echo "==> 请求 API：${API_URL}"
+      RELEASE_JSON=$(curl --silent --show-error \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        "${API_URL}" 2>&1) || true
+      echo "==> API 原始响应：${RELEASE_JSON}"
+      if [ -n "${RELEASE_JSON}" ]; then
+        RELEASE_DESC=$(echo "${RELEASE_JSON}" | python3 -c "
+      import sys, json
+      try:
+          data = json.load(sys.stdin)
+          print(data.get('description', '（无描述）'))
+      except Exception as e:
+          print('（描述解析失败：' + str(e) + '）')
+      ") || RELEASE_DESC="（描述解析异常）"
+      else
+        RELEASE_DESC="（API 返回空响应，请确认 CI_API_V4_URL 和 CI_PROJECT_ID 是否正确）"
+      fi
+    - echo "==> Release 描述：${RELEASE_DESC}"
+
+    # ------------------------------------------------------------------
+    # 3. 将版本信息写入 release_info.yml，随制品一起打包
+    # ------------------------------------------------------------------
+    - |
+      cat > "${WORKSPACE}/release_info.yml" << EOF
+      version: "${VERSION}"
+      build_date: "$(date '+%Y-%m-%d %H:%M:%S')"
+      commit: "${CI_COMMIT_SHA}"
+      branch_or_tag: "${CI_COMMIT_REF_NAME}"
+      pipeline_id: "${CI_PIPELINE_ID}"
+      description: |
+      $(echo "${RELEASE_DESC}" | sed 's/^/  /')
+      EOF
+    - echo "==> release_info.yml 已生成："
+    - cat "${WORKSPACE}/release_info.yml"
+
+    # ------------------------------------------------------------------
+    # 4. 安装 src/ 下所有包声明的系统依赖
+    # ------------------------------------------------------------------
+    - echo "==> 安装依赖..."
+    - . /opt/ros/${ROS_DISTRO}/setup.bash
+    - cd "${WORKSPACE}"
+    - rosdep install --from-paths src --ignore-src --rosdistro=${ROS_DISTRO} -y
+    - echo "==> 依赖安装完成"
+
+    # ------------------------------------------------------------------
+    # 5. 在工作目录下执行 colcon build
+    # ------------------------------------------------------------------
+    - echo "==> 开始编译..."
+    - colcon build --build-base "${BUILD_DIR}" --install-base "${INSTALL_DIR}" --cmake-args -DCMAKE_BUILD_TYPE=Release --event-handlers console_cohesion+
+    - echo "==> 编译完成"
+
+  # 将 install/ 和 release_info.yml 传递给 package 阶段
+  artifacts:
+    paths:
+      - install/
+      - release_info.yml
+    expire_in: 2 hours
+
+# =================================================================
+# Stage 2 — package
+# 将 install/ + release_info.yml 打包为带版本号的 tar.gz
+# =================================================================
+package:
+  stage: package
+  tags:
+    - haier-robot-builder
+
+  needs:
+    - job: build
+      artifacts: true
+
+  script:
+    - VERSION="${CI_COMMIT_TAG}"
+    - ARCHIVE="${WORKSPACE}/haier_robot_${VERSION}.tar.gz"
+    - echo "==> 打包版本：${VERSION}，输出文件：${ARCHIVE}"
+    # 将 install/ 和 release_info.yml 一起打包
+    - tar -czf "${ARCHIVE}" -C "${WORKSPACE}" install/ release_info.yml
+    - echo "==> 打包完成，文件大小：$(du -sh ${ARCHIVE} | cut -f1)"
+
+  # 保存 30 天，可从 GitLab → CI/CD → Pipelines → 对应流水线 → 下载制品
+  artifacts:
+    name: "haier_robot_${CI_COMMIT_TAG}"
+    paths:
+      - "haier_robot_*.tar.gz"
+      - release_info.yml
+    expire_in: 30 days
