@@ -28,7 +28,9 @@
 #include <boost/asio.hpp>
 #include <chrono>
 #include <cstdlib>
+#include <exception>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include "aid_robot_msgs/srv/control_launch.hpp"
@@ -59,13 +61,9 @@ using namespace std::placeholders;
 
 class StatusManagerNode : public rclcpp::Node {
  private:
-  std::string maping_launch_file =
-      "/aid_cartographer/share/aid_cartographer/launch/cartographer.launch.py";
-  std::string localization_launch_file =
-      "/aid_cartographer/share/aid_cartographer/launch/"
-      "localization_2d.launch.py";
-  std::string navigation_launch_file =
-      "/aid_navigation2/share/aid_navigation2/launch/navigation2.launch.py";
+  std::string maping_launch_file;
+  std::string localization_launch_file;
+  std::string navigation_launch_file;
   std::string map_filepath_;
   std::shared_ptr<rclcpp::Node> nh_;
   std::shared_ptr<rclcpp::Node> node_;
@@ -73,7 +71,6 @@ class StatusManagerNode : public rclcpp::Node {
   std::string set_status_;
   std::string control_model_;
   std::string slam_status_;
-  std::string workspace_path_;
   std::string map_filename_;
   bool use_sim_time_;
 
@@ -109,6 +106,21 @@ class StatusManagerNode : public rclcpp::Node {
       lifecycle_navigation_is_active_client_;
   rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedPtr
       motor_mode_client_;
+
+  std::string ResolveLaunchFile(const std::string & package_name,
+                                const std::string & launch_file) {
+    const auto package_share_dir =
+        ament_index_cpp::get_package_share_directory(package_name);
+    const auto launch_path =
+        std::filesystem::path(package_share_dir) / "launch" / launch_file;
+
+    if (!std::filesystem::exists(launch_path)) {
+      throw std::runtime_error("Launch file not found: " + launch_path.string());
+    }
+
+    return launch_path.string();
+  }
+
   bool FinishTrajectory() {
     auto node = rclcpp::Node::make_shared("finish_trajectory_client");
     
@@ -613,7 +625,26 @@ class StatusManagerNode : public rclcpp::Node {
     callback_group_executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
     callback_group_executor_->add_callback_group(callback_group_, node_->get_node_base_interface());
     nh_ = std::shared_ptr<::rclcpp::Node>(this, [](::rclcpp::Node *) {});
+    try {
+      maping_launch_file =
+          ResolveLaunchFile("aid_cartographer", "cartographer.launch.py");
+      localization_launch_file =
+          ResolveLaunchFile("aid_cartographer", "localization_2d.launch.py");
+      navigation_launch_file =
+          ResolveLaunchFile("aid_navigation2", "navigation2.launch.py");
+    } catch (const std::exception & ex) {
+      RCLCPP_FATAL(this->get_logger(), "Failed to resolve launch files: %s",
+                   ex.what());
+      throw;
+    }
+
     map_filepath_ = ament_index_cpp::get_package_share_directory("robot_bringup") + "/maps";
+    RCLCPP_INFO(this->get_logger(), "Mapping launch file: %s",
+                maping_launch_file.c_str());
+    RCLCPP_INFO(this->get_logger(), "Localization launch file: %s",
+                localization_launch_file.c_str());
+    RCLCPP_INFO(this->get_logger(), "Navigation launch file: %s",
+                navigation_launch_file.c_str());
     status_change_server_ =
         nh_->create_service<aid_robot_msgs::srv::StatusChange>(
             "mode_set",
@@ -665,15 +696,6 @@ class StatusManagerNode : public rclcpp::Node {
         node_->create_client<nav2_msgs::srv::LoadMap>("/map_server/load_map");
     motor_mode_client_ =
         node_->create_client<aid_robot_msgs::srv::SetString>("set_motor_mode");
-    char *colcon_prefix_path = std::getenv("COLCON_PREFIX_PATH");
-    if (colcon_prefix_path == nullptr) {
-      RCLCPP_ERROR(rclcpp::get_logger("robot_status_manager_node"),
-                   "Unable to get COLCON_PREFIX_PATH environment variable");
-    }
-
-    workspace_path_.append(colcon_prefix_path);
-    RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"),
-                       "COLCON_PREFIX_PATH = " << workspace_path_);
     slam_status_ = "idle";
     
 
@@ -726,7 +748,7 @@ class StatusManagerNode : public rclcpp::Node {
     }
     auto request =
         std::make_shared<aid_robot_msgs::srv::ControlLaunch::Request>();
-    request->launch_file = workspace_path_ + file;  
+    request->launch_file = file;
     std::string use_sim_time_param = " use_sim_time:=" + std::string(use_sim_time_ ? "true " : "false ");
     request->parameter = use_sim_time_param + param;
     auto future = start_launch_client_->async_send_request(request);
@@ -752,7 +774,7 @@ class StatusManagerNode : public rclcpp::Node {
 
     auto request =
         std::make_shared<aid_robot_msgs::srv::ControlLaunch::Request>();
-    request->launch_file = workspace_path_ + file;
+    request->launch_file = file;
 
     if (!stop_launch_client_->wait_for_service(5s)) {
       RCLCPP_INFO(rclcpp::get_logger("stop_launch_client"),
