@@ -1,0 +1,14 @@
+[Unit]
+Description=eth2 IP guard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/bin/bash /home/aidlux/Haier_robot_ws/install/share/robot_bringup/script/eth2_ip_guard.bash eth2 192.168.158.15/24 2
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -2,6 +2,75 @@ ROS_DISTRO=humble
 export ROS_DOMAIN_ID=15
 sleep 2
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ETH2_GUARD_SERVICE_NAME="eth2_ip_guard.service"
+ETH2_GUARD_SERVICE_SRC="${SCRIPT_DIR}/${ETH2_GUARD_SERVICE_NAME}"
+
+run_as_root() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+    return $?
+  fi
+
+  if command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+    return $?
+  fi
+
+  echo "WARN: root privileges required to run: $*"
+  return 1
+}
+
+systemd_ready() {
+  command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]
+}
+
+ensure_systemd_service_running() {
+  local service_name="$1"
+  local service_src="$2"
+  local service_dst="/etc/systemd/system/${service_name}"
+  local needs_reload=0
+
+  if ! systemd_ready; then
+    echo "WARN: systemd not available, skip ${service_name}"
+    return 0
+  fi
+
+  if [ ! -f "${service_src}" ]; then
+    echo "WARN: ${service_src} not found, skip ${service_name}"
+    return 0
+  fi
+
+  if [ ! -f "${service_dst}" ]; then
+    echo "Installing ${service_name}"
+    run_as_root cp "${service_src}" "${service_dst}" || return 1
+    needs_reload=1
+  elif ! cmp -s "${service_src}" "${service_dst}"; then
+    echo "Updating ${service_name}"
+    run_as_root cp "${service_src}" "${service_dst}" || return 1
+    needs_reload=1
+  fi
+
+  if [ "${needs_reload}" -eq 1 ]; then
+    run_as_root systemctl daemon-reload || return 1
+  fi
+
+  if ! systemctl is-enabled --quiet "${service_name}" >/dev/null 2>&1; then
+    echo "Enabling ${service_name}"
+    run_as_root systemctl enable "${service_name}" >/dev/null 2>&1 || return 1
+  fi
+
+  if [ "${needs_reload}" -eq 1 ]; then
+    echo "Restarting ${service_name}"
+    run_as_root systemctl restart "${service_name}" || return 1
+  elif ! systemctl is-active --quiet "${service_name}"; then
+    echo "Starting ${service_name}"
+    run_as_root systemctl restart "${service_name}" || return 1
+  else
+    echo "${service_name} already running"
+  fi
+}
+
 ensure_iface_ip() {
   local iface="$1"
   local ip_cidr="$2"
@@ -37,57 +106,10 @@ ensure_iface_ip() {
   ip addr add "${ip_cidr}" dev "${iface}" >/dev/null 2>&1 || true
 }
 
-start_eth2_ip_guard() {
-  local iface="${1:-eth2}"
-  local ip_cidr="${2:-192.168.158.15/24}"
-  local interval_s="${3:-2}"
-
-  local pidfile="/tmp/${iface}_ip_guard.pid"
-  local logfile="/tmp/${iface}_ip_guard.log"
-
-  if [ -f "${pidfile}" ] && kill -0 "$(cat "${pidfile}" 2>/dev/null)" 2>/dev/null; then
-    echo "${iface} IP guard already running (pid=$(cat "${pidfile}" 2>/dev/null))"
-    return 0
-  fi
-
-  (
-    echo "[$(date '+%F %T')] ${iface} IP guard started (target=${ip_cidr}, interval=${interval_s}s)" >> "${logfile}"
-    local last_carrier=""
-    while true; do
-      if ip link show dev "${iface}" >/dev/null 2>&1; then
-        ip link set dev "${iface}" up >/dev/null 2>&1 || true
-
-        local carrier=""
-        if [ -r "/sys/class/net/${iface}/carrier" ]; then
-          carrier="$(cat "/sys/class/net/${iface}/carrier" 2>/dev/null)"
-        fi
-
-        if [ "${carrier}" != "${last_carrier}" ] && [ -n "${carrier}" ]; then
-          echo "[$(date '+%F %T')] ${iface} carrier ${last_carrier:-?} -> ${carrier}" >> "${logfile}"
-          last_carrier="${carrier}"
-        fi
-
-        # 如果没配置IP，或者链路刚从断开变为连接，则确保IP存在（硬件重联场景）
-        if ! ip -4 addr show dev "${iface}" | grep -qw "${ip_cidr%/*}"; then
-          echo "[$(date '+%F %T')] ${iface} missing target IP, re-applying ${ip_cidr}" >> "${logfile}"
-          ensure_iface_ip "${iface}" "${ip_cidr}" 1
-        elif [ "${carrier}" = "1" ] && [ "${last_carrier}" = "1" ]; then
-          :
-        fi
-      fi
-
-      sleep "${interval_s}"
-    done
-  ) &
-
-  echo $! > "${pidfile}" 2>/dev/null || true
-  echo "${iface} IP guard started (pid=$!, log=${logfile})"
-}
-
 ensure_iface_ip eth0 192.168.1.120/24
 ensure_iface_ip eth1 192.168.3.120/24
-ensure_iface_ip eth2 192.168.158.15/24
-start_eth2_ip_guard eth2 192.168.158.15/24 2
+ensure_systemd_service_running "${ETH2_GUARD_SERVICE_NAME}" "${ETH2_GUARD_SERVICE_SRC}"
+
 # # 等待eth2网卡启动成功
 # while ip addr show eth2 | grep "does not exist" > /dev/null; do
 #   echo "Waiting for eth2 to be up..."
@@ -95,40 +117,10 @@ start_eth2_ip_guard eth2 192.168.158.15/24 2
 # done
 
 # ifconfig eth2 192.168.158.15/24
-ensure_can_up() {
-  local iface="$1"
-  local bitrate="$2"
-  local timeout_s="${3:-10}"
 
-  for _ in $(seq 1 "${timeout_s}"); do
-    if ip link show dev "${iface}" >/dev/null 2>&1; then
-      break
-    fi
-    echo "Waiting for ${iface} to appear..."
-    sleep 1
-  done
 
-  if ! ip link show dev "${iface}" >/dev/null 2>&1; then
-    echo "WARN: ${iface} not found, skip CAN config"
-    return 0
-  fi
-
-  if ip link show dev "${iface}" 2>/dev/null | grep -q "state UP"; then
-    echo "${iface} already UP"
-    return 0
-  fi
-
-  echo "Bringing ${iface} UP (bitrate=${bitrate})"
-  ip link set dev "${iface}" down >/dev/null 2>&1 || true
-  ip link set dev "${iface}" type can bitrate "${bitrate}" >/dev/null 2>&1 || true
-  ip link set dev "${iface}" up >/dev/null 2>&1 || true
-}
-
-ensure_can_up can2 1000000
-ensure_can_up can3 250000
-
-# export ROS_LOCALHOST_ONLY=1
-export CYCLONEDDS_URI=file:///home/aidlux/Haier_robot_ws/install/robot_bringup/share/robot_bringup/param/cyclonedds.xml # cyclonedds 的配置文件，没有可以不写
+#export ROS_LOCALHOST_ONLY=1
+export CYCLONEDDS_URI=file:///home/aidlux/Haier_robot_ws/install/share/robot_bringup/param/cyclonedds.xml # cyclonedds 的配置文件，没有可以不写
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp # 可选rmw_cyclonedds_cpp / rmw_fastrtps_cpp
 
 ENVFILE=/home/aidlux/Haier_robot_ws/install/setup.bash # ros2的环境
