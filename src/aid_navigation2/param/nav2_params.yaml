@@ -115,9 +115,9 @@ controller_server:
   ros__parameters:
     controller_frequency: 10.0
     use_sim_time: true
-    min_x_velocity_threshold: 0.001
+    min_x_velocity_threshold: 0.01
     min_y_velocity_threshold: 0.001
-    min_theta_velocity_threshold: 0.001
+    min_theta_velocity_threshold: 0.05
     failure_tolerance: 0.3
     progress_checker_plugin: "progress_checker"
     goal_checker_plugins: ["general_goal_checker"]
@@ -131,7 +131,7 @@ controller_server:
     general_goal_checker:
       stateful: true
       plugin: "nav2_controller::SimpleGoalChecker"
-      xy_goal_tolerance: 0.15
+      xy_goal_tolerance: 0.20
       yaw_goal_tolerance: 0.20
 
     FollowPath:
@@ -153,9 +153,11 @@ controller_server:
       enforce_path_inversion: true
 
       vx_max: 0.3
-      vx_min: 0.0
+      vx_min: 0.007
       vy_max: 0.0
+      vy_min: 0.0
       wz_max: 1.5
+      wz_min: 0.05
       vx_std: 0.2
       vy_std: 0.2
       wz_std: 1.0
@@ -761,7 +763,7 @@ velocity_smoother:
     max_decel: [-2.5, 0.0, -3.2]
     odom_topic: "odom"
     odom_duration: 0.1
-    deadband_velocity: [0.0, 0.0, 0.0]
+    deadband_velocity: [0.0065, 0.0, 0.035]
     velocity_timeout: 1.0
 
 cloud_filter_up_rgbd_node:
