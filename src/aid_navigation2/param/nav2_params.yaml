@@ -153,11 +153,10 @@ controller_server:
       enforce_path_inversion: true
 
       vx_max: 0.3
-      vx_min: 0.007
+      vx_min: 0.0
       vy_max: 0.0
       vy_min: 0.0
       wz_max: 1.5
-      wz_min: 0.05
       vx_std: 0.2
       vy_std: 0.2
       wz_std: 1.0
@@ -168,7 +167,7 @@ controller_server:
 
       critics: ["ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic",
                 "PathAlignCritic", "PathFollowCritic", "PathAngleCritic",
-                "PreferForwardCritic", "ObstaclesCritic"]
+                "PreferForwardCritic", "VelocityDeadbandCritic", "ObstaclesCritic"]
 
       ConstraintCritic:
         enabled: true
@@ -194,14 +193,20 @@ controller_server:
       GoalAngleCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 10.0
-        threshold_to_consider: 0.5
+        cost_weight: 30.0
+        threshold_to_consider: 0.8
 
       PreferForwardCritic:
         enabled: true
         cost_power: 1
         cost_weight: 50.0
         threshold_to_consider: 0.5
+
+      VelocityDeadbandCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 35.0
+        deadband_velocities: [0.01, 0.0, 0.05]
 
       ObstaclesCritic:
         enabled: false
