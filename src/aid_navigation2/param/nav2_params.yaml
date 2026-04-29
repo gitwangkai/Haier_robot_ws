@@ -129,10 +129,10 @@ controller_server:
       movement_time_allowance: 20.0
 
     general_goal_checker:
-      stateful: false
+      stateful: true
       plugin: "nav2_controller::SimpleGoalChecker"
-      xy_goal_tolerance: 0.05
-      yaw_goal_tolerance: 0.10
+      xy_goal_tolerance: 0.08
+      yaw_goal_tolerance: 0.15
 
     FollowPath:
       plugin: "nav2_mppi_controller::MPPIController"
@@ -417,7 +417,7 @@ local_costmap:
           min_z: 0.0                  # default 10, meters
           min_obstacle_height: 0.0     # default 0, meters
           max_obstacle_height: 1.50    # default 3, meters
-          vertical_fov_angle:  0.8901  # 51 deg, radians
+          vertical_fov_angle:  0.91  # 51 deg, radians
           vertical_fov_padding: 0.1 # default 0, radians, additional padding to vertical FOV for frustum culling
           horizontal_fov_angle: 1.2915 # 74 deg, radians
           decay_acceleration: 1.0    # default 0, 1/s^2. If laser scanner MUST be 0
@@ -448,7 +448,7 @@ local_costmap:
           min_z: 0.0                  # default 10, meters
           min_obstacle_height: 0.0     # default 0, meters
           max_obstacle_height: 1.50    # default 3, meters
-          vertical_fov_angle:  0.8901  # 51 deg, radians
+          vertical_fov_angle:  0.91  # 51 deg, radians
           vertical_fov_padding: 0.1 # default 0, radians, additional padding to vertical FOV for frustum culling
           horizontal_fov_angle: 1.2915 # 74 deg, radians
           decay_acceleration: 1.0    # default 0, 1/s^2. If laser scanner MUST be 0
@@ -594,7 +594,7 @@ global_costmap:
           min_z: 0.0                  # default 10, meters
           min_obstacle_height: 0.0     # default 0, meters
           max_obstacle_height: 1.50    # default 3, meters
-          vertical_fov_angle:  0.8901  # 51 deg, radians
+          vertical_fov_angle:  0.91  # 51 deg, radians
           vertical_fov_padding: 0.1 # default 0, radians, additional padding to vertical FOV for frustum culling
           horizontal_fov_angle: 1.2915 # 74 deg, radians
           decay_acceleration: 1.0    # default 0, 1/s^2. If laser scanner MUST be 0
@@ -625,7 +625,7 @@ global_costmap:
           min_z: 0.0                  # default 10, meters
           min_obstacle_height: 0.0     # default 0, meters
           max_obstacle_height: 1.50    # default 3, meters
-          vertical_fov_angle:  0.8901  # 51 deg, radians
+          vertical_fov_angle:  0.91  # 51 deg, radians
           vertical_fov_padding: 0.1 # default 0, radians, additional padding to vertical FOV for frustum culling
           horizontal_fov_angle: 1.2915 # 74 deg, radians
           decay_acceleration: 1.0    # default 0, 1/s^2. If laser scanner MUST be 0
