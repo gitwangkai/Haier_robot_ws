@@ -140,7 +140,7 @@ class UnifiedProtocolParser:
             elif msg_type == 0x04:
                 print(f"Trigger hand {hand_id} error code: {payload[0]}")
             elif msg_type == 0xFF: 
-                data = struct.unpack('>fffffff B', payload)
+                data = struct.unpack('>fffffff B', payload[:29])
                 h['pos'][:] = data[0:3]    # 前3个：位置 x,y,z
                 h['rot'][:] = data[3:7]    # 中间4个：四元数
                 h['frame_id'] = data[7]    # 最后1个：帧ID
