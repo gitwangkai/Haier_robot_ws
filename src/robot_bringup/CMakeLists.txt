@@ -16,6 +16,7 @@ endif()
 # Find ament packages and libraries for ament and system dependencies
 ################################################################################
 find_package(ament_cmake REQUIRED)
+find_package(yaml-cpp REQUIRED)
 find_package(aid_robot_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
@@ -107,6 +108,10 @@ ament_target_dependencies(robot_pose_pub_node ${DEPENDENCIES})
 
 add_executable(cartographer_relocalization_bridge src/cartographer_relocalization_bridge.cpp)
 ament_target_dependencies(cartographer_relocalization_bridge ${DEPENDENCIES})
+
+add_executable(release_info_server src/release_info_server.cpp)
+ament_target_dependencies(release_info_server rclcpp std_srvs)
+target_link_libraries(release_info_server yaml-cpp)
 ################################################################################
 # Install
 ################################################################################
@@ -118,7 +123,7 @@ install(TARGETS
   RUNTIME DESTINATION bin
 )
 install(TARGETS robot_status_manager_node forbidden_map_create_node 
-ptz_motor_control can_sensor_node editor_map_node dock_pose_detector auto_docking robot_pose_pub_node cartographer_relocalization_bridge
+ptz_motor_control can_sensor_node editor_map_node dock_pose_detector auto_docking robot_pose_pub_node cartographer_relocalization_bridge release_info_server
 DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch param script urdf maps
   DESTINATION share/${PROJECT_NAME}
