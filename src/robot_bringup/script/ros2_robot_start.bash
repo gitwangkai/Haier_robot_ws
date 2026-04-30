@@ -106,7 +106,7 @@ ensure_iface_ip() {
   ip addr add "${ip_cidr}" dev "${iface}" >/dev/null 2>&1 || true
 }
 
-ensure_iface_ip eth0 192.168.1.120/24
+# ensure_iface_ip eth0 192.168.1.120/24
 ensure_iface_ip eth1 192.168.3.120/24
 ensure_systemd_service_running "${ETH2_GUARD_SERVICE_NAME}" "${ETH2_GUARD_SERVICE_SRC}"
 

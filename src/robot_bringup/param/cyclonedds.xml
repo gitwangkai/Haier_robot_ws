@@ -3,11 +3,17 @@
     <Domain Id="any">
         <General>
             <Interfaces>
-                <NetworkInterface name="eth0" priority="default" multicast="default" />
-                <!-- <NetworkInterface name="wlan0"/> -->
+                <NetworkInterface name="lo" priority="default" multicast="false" />
             </Interfaces>
-        <AllowMulticast>spdp</AllowMulticast>
+            <AllowMulticast>false</AllowMulticast>
         </General>
+        <Discovery>
+            <ParticipantIndex>auto</ParticipantIndex>
+            <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
+            <Peers>
+                <Peer address="localhost" />
+            </Peers>
+        </Discovery>
         
         <Internal>
         	<!--MinimumSocketReceiveBufferSize>50MB</MinimumSocketReceiveBufferSize-->
