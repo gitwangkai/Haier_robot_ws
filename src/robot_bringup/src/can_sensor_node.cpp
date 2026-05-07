@@ -181,15 +181,14 @@ class CANSensorNode : public rclcpp::Node {
 		// ptz_power_switch();
 	}
 	void InitSystem(void){
-		
-
-
 		voice_thread_info_ = std::move(std::thread(&CANSensorNode::ManagerVoiceThread,this));
 		RCLCPP_INFO(LOGGER,"init can sensor poweroff_timeout:%ld",poweroff_timeout_);
 		poweroff_status_sub_ = this->create_subscription<std_msgs::msg::Bool>(
 			"robot/soft_shutdown", 10,
 			std::bind(&CANSensorNode::RobotSoftWareCallback, this, std::placeholders::_1));
-		 
+		battery_state_sub_ = this->create_subscription<sensor_msgs::msg::BatteryState>(
+			"battery_state", 10,
+			std::bind(&CANSensorNode::batteryStateCallback, this, std::placeholders::_1));
 	}
 
 	void ExitSystem(void){
@@ -590,6 +589,19 @@ private:
 		
 	}
 
+	void batteryStateCallback(const sensor_msgs::msg::BatteryState::SharedPtr msg) {
+		can_msgs::msg::Frame can_data;
+		can_data.id = 0x401;  // 发送电池状态给mcu
+		can_data.dlc = 8;
+		std::fill(can_data.data.begin(), can_data.data.end(), 0);
+		const uint8_t status = msg->power_supply_status;
+		if (status == sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_CHARGING ||
+			status == sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_FULL) {
+			can_data.data[0] = 1;
+		}
+		can_pub_->publish(can_data);
+	}
+
 	void RobotSoftWareCallback(const std_msgs::msg::Bool::SharedPtr msg){
 		if(msg->data == true){
 			auto current = control_state_.load(std::memory_order_acquire);
@@ -654,6 +666,7 @@ private:
 	int64_t poweroff_timeout_,poweroff_checktime_,poweroff_delaytime_;
 	rclcpp::Time start_time_;
 	rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr poweroff_status_sub_;
+	rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr battery_state_sub_;
 	std::atomic<double> current_battery_;
 	double target_battery_;
 	std::vector<float> battert_vector_;
