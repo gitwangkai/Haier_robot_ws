@@ -205,7 +205,7 @@ controller_server:
       VelocityDeadbandCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 35.0
+        cost_weight: 70.0
         deadband_velocities: [0.01, 0.0, 0.05]
 
       ObstaclesCritic:
@@ -387,7 +387,7 @@ local_costmap:
         update_footprint_enabled: true
         combination_method:       1     # 1=max, 0=override
         origin_z:                 0.00   # meters
-        publish_voxel_map:        true # default off
+        publish_voxel_map:        false # default off
         transform_tolerance:      0.2   # seconds
         mapping_mode:             false # default off, saves map not for navigation
         map_save_duration:        60.0  # default 60s, how often to autosave
