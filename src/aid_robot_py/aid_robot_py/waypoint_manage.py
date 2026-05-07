@@ -42,6 +42,12 @@ class WaypointFollower(Node):
         self.current_goal_list = []
         self.current_index = 0
         self._goal_handle = None  # 保存当前 goal handle
+        self._retry_timer = None
+        self._retry_count = 0
+        self._max_retry_count = 10
+        self._retry_delay_sec = 1.0
+        self._latest_robot_pose = None
+        self._restart_skip_distance = 0.2
 
         # 订阅 & 发布
         self.nav_pose_sub = self.create_subscription(
@@ -55,6 +61,12 @@ class WaypointFollower(Node):
             '/patrol_path',
             self.navi_path_callback,
             1
+        )
+        self.robot_pose_sub = self.create_subscription(
+            PoseStamped,
+            '/base_link_pose',
+            self.robot_pose_callback,
+            10
         )
         self.task_status_pub = self.create_publisher(
             AidTaskStatus,
@@ -156,6 +168,38 @@ class WaypointFollower(Node):
         self.is_pause = False
         self.send_next_goal()
 
+    def robot_pose_callback(self, msg: PoseStamped):
+        self._latest_robot_pose = msg
+
+    def _pose_distance(self, pose_a, pose_b):
+        dx = pose_a.position.x - pose_b.position.x
+        dy = pose_a.position.y - pose_b.position.y
+        return math.hypot(dx, dy)
+
+    def _select_start_index(self, poses):
+        if not poses or self._latest_robot_pose is None:
+            return 0
+
+        distances = [
+            self._pose_distance(self._latest_robot_pose.pose, pose.pose)
+            for pose in poses
+        ]
+        nearest_index = min(range(len(distances)), key=distances.__getitem__)
+        nearest_distance = distances[nearest_index]
+
+        if nearest_distance >= self._restart_skip_distance:
+            self.get_logger().info(
+                f'Start patrol from nearest waypoint {nearest_index}, distance: {nearest_distance:.3f}'
+            )
+            return nearest_index
+
+        next_index = (nearest_index + 1) % len(poses)
+        self.get_logger().info(
+            f'Skip nearby waypoint {nearest_index}, distance: {nearest_distance:.3f}, '
+            f'start from {next_index}'
+        )
+        return next_index
+
     def navi_path_callback(self, msg: Path):
         with self.status_lock:
             if self.task_status.status in [self.TASK_WORKING, self.TASK_SUSPEND]:
@@ -180,7 +224,7 @@ class WaypointFollower(Node):
                 msg.poses[i].pose, msg.poses[next_index].pose
             )
         self.current_goal_list = msg.poses
-        self.current_index = 0
+        self.current_index = self._select_start_index(msg.poses)
         self.new_goal = True
         self.is_pause = False
         self.send_next_goal()
@@ -231,7 +275,12 @@ class WaypointFollower(Node):
         goal_msg.pose = self.current_goal_list[self.current_index]
         self.new_goal = False
 
-        self.nav_to_pose_client.wait_for_server()
+        if not self.nav_to_pose_client.wait_for_server(timeout_sec=1.0):
+            self.get_logger().warn('navigate_to_pose action server is unavailable, retrying current goal')
+            self.new_goal = True
+            self._schedule_goal_retry()
+            return
+
         self._send_goal_future = self.nav_to_pose_client.send_goal_async(
             goal_msg,
             feedback_callback=self.feedback_callback
@@ -242,10 +291,16 @@ class WaypointFollower(Node):
         self._goal_handle = future.result()  # 保存 goal handle
         if not self._goal_handle.accepted:
             self.get_logger().error('Goal rejected')
+            self._goal_handle = None
+            if self._should_retry_goal():
+                self.new_goal = True
+                self._schedule_goal_retry()
+                return
             with self.status_lock:
                 self.task_status.status = self.TASK_FAILED
-            self._goal_handle = None
             return
+
+        self._clear_goal_retry()
         self._get_result_future = self._goal_handle.get_result_async()
         self._get_result_future.add_done_callback(self.result_callback)
 
@@ -286,6 +341,7 @@ class WaypointFollower(Node):
                 self.get_logger().info(f'Navigation to goal {self.current_index} canceled')
                 return
             elif goal_status == GoalStatus.STATUS_SUCCEEDED:
+                self._clear_goal_retry()
                 if self.task_status.task_type == self.TASK_POINT:
                     self.task_status.status = self.TASK_SUCCESS
                     self.get_logger().info('Completed all nav pose actions')
@@ -299,9 +355,55 @@ class WaypointFollower(Node):
                     self.task_status.status = self.TASK_FAILED
                     self.get_logger().warn(f'Unknown goal status: {goal_status}')
 
+    def _clear_goal_retry(self):
+        self._retry_count = 0
+        if self._retry_timer is not None:
+            self._retry_timer.cancel()
+            self._retry_timer = None
+
+    def _should_retry_goal(self):
+        with self.status_lock:
+            if self.task_status.status not in [self.TASK_WORKING, self.TASK_SUSPEND]:
+                return False
+
+        return self._retry_count < self._max_retry_count
+
+    def _schedule_goal_retry(self):
+        if self._retry_timer is not None:
+            return
+
+        if not self._should_retry_goal():
+            self.get_logger().error('Goal retry limit reached')
+            with self.status_lock:
+                self.task_status.status = self.TASK_FAILED
+            return
+
+        self._retry_count += 1
+        self.get_logger().warn(
+            f'Retrying goal {self.current_index} in {self._retry_delay_sec:.1f}s '
+            f'({self._retry_count}/{self._max_retry_count})'
+        )
+        self._retry_timer = self.create_timer(self._retry_delay_sec, self._retry_current_goal)
+
+    def _retry_current_goal(self):
+        if self._retry_timer is not None:
+            self._retry_timer.cancel()
+            self._retry_timer = None
+
+        if self.is_pause:
+            return
+
+        with self.status_lock:
+            if self.task_status.status != self.TASK_WORKING:
+                return
+
+        self.new_goal = True
+        self.send_next_goal()
+
 
     # ------------------ 取消目标 ------------------
     def cancel_all_goals(self):
+        self._clear_goal_retry()
         if self._goal_handle is not None and self._goal_handle.accepted:
             cancel_future = self._goal_handle.cancel_goal_async()
             cancel_future.add_done_callback(lambda f: self.get_logger().info('Cancelled current goal'))
