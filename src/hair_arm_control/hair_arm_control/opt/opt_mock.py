@@ -110,6 +110,8 @@ class Controller:
     def SetPowerEnable(self, on_off: bool, robot_id: int = 1):
         status = "ON" if on_off else "OFF"
         print(f"[Mock] Robot {robot_id} Power: {status}")
+    def SetTime(self, time):
+        print(f"[Mock] Timeout set to {time} ms")
 
     def AddRobot(self, robot_id: int = 1) -> Robot:
         if robot_id not in self._robots:

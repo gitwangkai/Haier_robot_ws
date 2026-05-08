@@ -103,6 +103,12 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
             executable='handle_fixing_operation',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
+        Node(
+            prefix=["taskset -c 3-7"],
+            package='hair_arm_control',
+            executable='handle_fixing_operation',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 os.path.join(get_package_share_directory('hair_arm_control'), 'launch'),

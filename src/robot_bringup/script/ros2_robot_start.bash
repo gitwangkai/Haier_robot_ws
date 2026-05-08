@@ -107,9 +107,12 @@ ensure_iface_ip() {
 }
 
 # ensure_iface_ip eth0 192.168.1.120/24
+ensure_iface_ip eth0 10.251.251.120/24
 ensure_iface_ip eth1 192.168.3.120/24
 ensure_systemd_service_running "${ETH2_GUARD_SERVICE_NAME}" "${ETH2_GUARD_SERVICE_SRC}"
-
+# 删除共享内存（-f 表示不存在时静默跳过）
+rm -f /dev/shm/arm_joint_target_left /dev/shm/arm_joint_target_right \
+      /dev/shm/fisheye_pose_shm
 # # 等待eth2网卡启动成功
 # while ip addr show eth2 | grep "does not exist" > /dev/null; do
 #   echo "Waiting for eth2 to be up..."

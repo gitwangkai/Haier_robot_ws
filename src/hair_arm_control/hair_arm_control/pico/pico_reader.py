@@ -146,8 +146,8 @@ class PicoReader:
             transformations = {
                 key: val
                 for key, val in [
-                    # ('l', self.__pico_pose_to_map(lp, lr)),
-                    ('r', self.__pico_pose_to_map(rp, rr)),
+                    ('left', self.__pico_pose_to_map(lp, lr)),
+                    ('right', self.__pico_pose_to_map(rp, rr)),
                 ]
                 if val is not None
             }
