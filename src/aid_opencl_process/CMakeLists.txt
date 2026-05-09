@@ -5,6 +5,8 @@ add_compile_options(-std=c++17)
 set(CMAKE_CXX_FLAGS "-std=c++17 -O3")
 
 find_package(ament_cmake REQUIRED)
+find_package(cartographer REQUIRED)
+find_package(Eigen3 REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(pcl_conversions REQUIRED)
@@ -31,8 +33,11 @@ endif()
 
 add_library(${PROJECT_NAME} SHARED
   src/opencl_image_processor.cpp
+  src/opencl_laser_scan_point_cloud_converter.cpp
+  src/opencl_occupied_space_cost_2d_c_api.cpp
   src/opencl_pointcloud_processor.cpp
   src/opencl_pointcloud_ros_converter.cpp
+  src/opencl_timed_point_cloud_transformer.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC
@@ -46,6 +51,11 @@ ament_target_dependencies(${PROJECT_NAME}
   pcl_ros
   pcl_conversions
   sensor_msgs
+)
+
+target_link_libraries(${PROJECT_NAME}
+  cartographer
+  Eigen3::Eigen
 )
 
 if(AID_OPENCL_PROCESS_ENABLE_OPENCL AND OpenCL_FOUND)
@@ -67,6 +77,6 @@ install(DIRECTORY include/
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_libraries(${PROJECT_NAME})
-ament_export_dependencies(rclcpp pcl_ros pcl_conversions sensor_msgs)
+ament_export_dependencies(cartographer Eigen3 rclcpp pcl_ros pcl_conversions sensor_msgs)
 ament_export_include_directories(include)
 ament_package()
