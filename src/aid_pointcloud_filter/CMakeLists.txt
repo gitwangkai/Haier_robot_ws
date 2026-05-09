@@ -19,6 +19,7 @@ find_package(nav_msgs REQUIRED)
 find_package(nav2_util REQUIRED)
 find_package(nav2_costmap_2d REQUIRED)
 find_package(aid_robot_msgs REQUIRED)
+find_package(aid_opencl_process REQUIRED)
 
 set(DEPENDENCIES
 "geometry_msgs"
@@ -47,9 +48,7 @@ include_directories(
 
 add_executable(${PROJECT_NAME}_node src/pointcloud_filter_node.cpp)
 
-ament_target_dependencies(${PROJECT_NAME}_node ${DEPENDENCIES})
-target_link_libraries(${PROJECT_NAME}_node
-)
+ament_target_dependencies(${PROJECT_NAME}_node ${DEPENDENCIES} aid_opencl_process)
 
 #############
 ## Install ##
@@ -61,9 +60,14 @@ install(TARGETS ${PROJECT_NAME}_node
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
-install(DIRECTORY cfg launch include
+install(DIRECTORY cfg launch
     DESTINATION share/${PROJECT_NAME}
 )
 
+install(DIRECTORY include/
+  DESTINATION include
+)
+
+ament_export_dependencies(aid_opencl_process rclcpp pcl_ros pcl_conversions)
 ament_export_include_directories(include)
 ament_package()
