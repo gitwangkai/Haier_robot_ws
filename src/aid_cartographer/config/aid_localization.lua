@@ -19,7 +19,7 @@ options = {
   num_point_clouds = 0,
   lookup_transform_timeout_sec = 0.5,
   submap_publish_period_sec = 1.0,      -- 定位模式增大到1s
-  pose_publish_period_sec = 20e-3,      -- 降低位姿发布频率到5Hz
+  pose_publish_period_sec = 50e-3,      -- 降低位姿发布频率到20Hz
   trajectory_publish_period_sec = 100e-3, -- 降低轨迹发布频率10Hz
   rangefinder_sampling_ratio = 1.0,     -- 10Hz本身不高，全部使用
   odometry_sampling_ratio = 1.0,        -- 高精度odom全部使用
@@ -54,7 +54,7 @@ TRAJECTORY_BUILDER_2D.ceres_scan_matcher.ceres_solver_options.max_num_iterations
 -- 运动滤波配置（定位模式大幅增大阈值）
 TRAJECTORY_BUILDER_2D.motion_filter.max_time_seconds = 0.5  -- 增大到0.5s，大幅减少处理频率
 TRAJECTORY_BUILDER_2D.motion_filter.max_distance_meters = 0.2  -- 增到0.2m
-TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(3.0)  -- 增到3度
+TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(5.0)  -- 纯旋转时进一步减少scan matching频率
 
 -- 姿态图优化配置（定位模式降CPU优先）
 POSE_GRAPH.optimization_problem.huber_scale = 5e1  -- 降低以减少异常值影响（抖动）
