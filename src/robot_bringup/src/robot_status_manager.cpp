@@ -700,8 +700,8 @@ class StatusManagerNode : public rclcpp::Node {
     
 
     // 重试 GetCurrentMap
+    int retry = 0;
     while (GetCurrentMap(map_filename_) == false) {
-      int retry = 0;
       if (retry >= 6 || !rclcpp::ok()) {
         RCLCPP_WARN(rclcpp::get_logger("robot_status_manager_node"),
                     "GetCurrentMap failed after %d retries, falling back to default map", retry);
