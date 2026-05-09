@@ -1,5 +1,12 @@
 #include "pointcloud_filter/pointcloud_filter.hpp"
 
+namespace {
+
+constexpr float kSegmentMinZ = -0.1f;
+constexpr float kSegmentMaxZ = 0.1f;
+
+}  // namespace
+
 /**
  * @brief 加载PCD文件
  *
@@ -36,6 +43,25 @@ void PointCloudFilter::removeGroundByCurvature(
     return;
   }
 
+  int k_search = curvature_k_search_ > 0 ? curvature_k_search_ : 30;
+  if (static_cast<size_t>(k_search) > input_cloud->size()) {
+    k_search = static_cast<int>(input_cloud->size());
+  }
+  if (k_search < 3) {
+    k_search = 3;
+  }
+
+  if (use_opencl_point_filters_) {
+    if (!opencl_processor_) {
+      opencl_processor_ = std::make_unique<OpenClPointCloudProcessor>(logger_);
+    }
+    if (opencl_processor_->RemoveGroundByCurvature(
+            *input_cloud, k_search, curvature_threshold, ground_cloud,
+            non_ground_cloud)) {
+      return;
+    }
+  }
+
     // 1. 法线估计（同时计算曲率）
     pcl::NormalEstimation<PointT, NormalT> ne;
     pcl::search::KdTree<PointT>::Ptr tree(new pcl::search::KdTree<PointT>());
@@ -43,15 +69,7 @@ void PointCloudFilter::removeGroundByCurvature(
     ne.setSearchMethod(tree);
 
     // 使用最近邻点计算法线和曲率（曲率更稳定，计算更慢）
-    int k_search = curvature_k_search_ > 0 ? curvature_k_search_ : 30;
     // KSearch 不能大于点数，否则法线估计可能失败
-    if (static_cast<size_t>(k_search) > input_cloud->size()) {
-      k_search = static_cast<int>(input_cloud->size());
-    }
-    // KSearch 最小需要 >= 3
-    if (k_search < 3) {
-      k_search = 3;
-    }
     ne.setKSearch(k_search);
 
     NormalCloudT::Ptr normals(new NormalCloudT);
@@ -227,6 +245,37 @@ void SegmentCloudTwoPart(CloudT::Ptr in_cloud_ptr, CloudT::Ptr part_up,
 
   pass.filter(*part_up);
 }
+
+bool PointCloudFilter::PartitionCloudWithOpenCl(const CloudT::Ptr& input_cloud_ptr,
+                                                CloudT::Ptr& part_up,
+                                                CloudT::Ptr& part_down) {
+  if (!use_opencl_point_filters_) {
+    return false;
+  }
+  if (!opencl_processor_) {
+    opencl_processor_ = std::make_unique<OpenClPointCloudProcessor>(logger_);
+  }
+
+  return opencl_processor_->Partition(*input_cloud_ptr, cfg_->is_filter_blind_area_,
+                                      blind_area_min_point_, blind_area_max_point_,
+                                      kSegmentMinZ, kSegmentMaxZ, part_up, part_down);
+}
+
+bool PointCloudFilter::FilterCloudWithOpenCl(const CloudT::Ptr& input_cloud_ptr,
+                                             CloudT::Ptr& output_cloud_ptr) {
+  if (!use_opencl_point_filters_) {
+    return false;
+  }
+  if (!opencl_processor_) {
+    opencl_processor_ = std::make_unique<OpenClPointCloudProcessor>(logger_);
+  }
+
+  return opencl_processor_->FilterBaseBounds(*input_cloud_ptr,
+                                             static_cast<float>(cfg_->base_max_x_),
+                                             static_cast<float>(cfg_->base_max_y_),
+                                             static_cast<float>(cfg_->base_min_y_),
+                                             output_cloud_ptr);
+}
 /**
  * @brief 去除斜坡
  *
@@ -349,6 +398,7 @@ nav2_util::CallbackReturn PointCloudFilter::on_configure(
   ror_radius_ = cfg_->ror_radius_;
   ror_min_pts_ = cfg_->ror_min_pts_;
   curvature_k_search_ = cfg_->curvature_k_search_;
+  use_opencl_point_filters_ = cfg_->use_opencl_point_filters_;
   is_odom_data_received_ = false;
   
   blind_area_max_point_ =
@@ -357,6 +407,12 @@ nav2_util::CallbackReturn PointCloudFilter::on_configure(
   blind_area_min_point_ =
       Eigen::Vector4f(cfg_->blind_area_min_point_[0], cfg_->blind_area_min_point_[1],
                       cfg_->blind_area_min_point_[2], 1);
+
+  if (use_opencl_point_filters_) {
+    opencl_processor_ = std::make_unique<OpenClPointCloudProcessor>(logger_);
+  } else {
+    opencl_processor_.reset();
+  }
 
   roi_max_point_ =
       Eigen::Vector4f(cfg_->roi_max_point_[0], cfg_->roi_max_point_[1],
@@ -569,11 +625,13 @@ void PointCloudFilter::CloudCallback(
   pcl::PointCloud<PointT>::Ptr part_down(new pcl::PointCloud<PointT>);
   pcl::PointCloud<PointT>::Ptr part_ground(new pcl::PointCloud<PointT>);
 
-  if (cfg_->is_filter_blind_area_) {
-    CropBlindAreaCloud(cloud_pcl);
-  }
+  if (!PartitionCloudWithOpenCl(cloud_pcl, part_up, part_down)) {
+    if (cfg_->is_filter_blind_area_) {
+      CropBlindAreaCloud(cloud_pcl);
+    }
 
-  SegmentCloudTwoPart(cloud_pcl, part_up, part_down);
+    SegmentCloudTwoPart(cloud_pcl, part_up, part_down);
+  }
   if (cfg_->is_filter_ramp_) {
     RampRemove(part_down, part_down);
   }
@@ -613,21 +671,23 @@ void PointCloudFilter::CloudCallback(
   // // 合并点云
   *cloud_merge = *roi_in_cloud_ptr + *roi_out_cloud_ptr;
   }
+  CloudT::Ptr filtered_cloud(new CloudT());
+  if (!FilterCloudWithOpenCl(cloud_merge, filtered_cloud)) {
+    filtered_cloud->reserve(cloud_merge->size());
 
-  pcl::PointCloud<pcl::PointXYZ> filtered_cloud;
-  filtered_cloud.reserve(cloud_merge->size());
-
-  for (const auto &p : cloud_merge->points) {
-      // double dist = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
-      if (p.x < cfg_->base_max_x_ &&
-          p.y < cfg_->base_max_y_ && 
+    for (const auto& p : cloud_merge->points) {
+      if (p.x < cfg_->base_max_x_ && p.y < cfg_->base_max_y_ &&
           p.y > cfg_->base_min_y_) {
-          filtered_cloud.push_back(p);
+        filtered_cloud->push_back(p);
       }
+    }
+    filtered_cloud->width = filtered_cloud->size();
+    filtered_cloud->height = filtered_cloud->empty() ? 0U : 1U;
+    filtered_cloud->is_dense = false;
   }
 
   auto cloud_merge_msg = std::make_unique<sensor_msgs::msg::PointCloud2>();
-  pcl::toROSMsg(filtered_cloud, *cloud_merge_msg);
+  pcl::toROSMsg(*filtered_cloud, *cloud_merge_msg);
   cloud_merge_msg->header.frame_id = cfg_->pub_frame_;
   cloud_merge_msg->header.stamp = msg->header.stamp;
 
@@ -704,16 +764,29 @@ rcl_interfaces::msg::SetParametersResult PointCloudFilter::dynamicParametersCall
       curvature_k_search_ = cfg_->curvature_k_search_;
       RCLCPP_INFO(get_logger(), "Updated curvature_k_search to: %d", cfg_->curvature_k_search_);
     }
-    else if (name == "base_max_x" && param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
-      cfg_->base_max_x_ = param.as_int();
+    else if (name == "use_opencl_point_filters" && param.get_type() == rclcpp::ParameterType::PARAMETER_BOOL) {
+      cfg_->use_opencl_point_filters_ = param.as_bool();
+      use_opencl_point_filters_ = cfg_->use_opencl_point_filters_;
+      if (use_opencl_point_filters_) {
+        if (!opencl_processor_) {
+          opencl_processor_ = std::make_unique<OpenClPointCloudProcessor>(logger_);
+        }
+      } else {
+        opencl_processor_.reset();
+      }
+      RCLCPP_INFO(get_logger(), "Updated use_opencl_point_filters to: %s",
+                  use_opencl_point_filters_ ? "true" : "false");
+    }
+    else if (name == "base_max_x" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->base_max_x_ = param.as_double();
       RCLCPP_INFO(get_logger(), "Updated base_max_x to: %f", cfg_->base_max_x_);
     }
-    else if (name == "base_max_y" && param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
-      cfg_->base_max_y_ = param.as_int();
+    else if (name == "base_max_y" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->base_max_y_ = param.as_double();
       RCLCPP_INFO(get_logger(), "Updated base_max_y to: %f", cfg_->base_max_y_);
     }
-    else if (name == "base_min_y" && param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER) {
-      cfg_->base_min_y_ = param.as_int();
+    else if (name == "base_min_y" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {
+      cfg_->base_min_y_ = param.as_double();
       RCLCPP_INFO(get_logger(), "Updated base_min_y to: %f", cfg_->base_min_y_);
     }
     else if (name == "ground_thresh" && param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE) {

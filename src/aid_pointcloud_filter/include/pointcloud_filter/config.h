@@ -41,6 +41,7 @@ class Config {
   bool is_filter_body_cloud_ = false;
   bool is_filter_ramp_ = false;
   bool is_remove_ground_ = false;
+  bool use_opencl_point_filters_ = true;
   double transform_tolerance_;
   double ground_thresh_;
   double ground_curvature_threshold_;
@@ -111,6 +112,7 @@ class Config {
     READ_PARAM(bool, "is_filter_blind_area", is_filter_blind_area_, true);
     READ_PARAM(bool, "is_filter_body_cloud", is_filter_body_cloud_, true);
     READ_PARAM(bool, "is_filter_ramp", is_filter_ramp_, false);
+    READ_PARAM(bool, "use_opencl_point_filters", use_opencl_point_filters_, true);
     READ_PARAM(bool, "debug", debug, false);
     READ_PARAM(double, "transform_tolerance", transform_tolerance_, 0.5);
     READ_PARAM(bool, "is_remove_ground", is_remove_ground_, false);
