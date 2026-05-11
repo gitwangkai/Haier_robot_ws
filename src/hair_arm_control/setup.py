@@ -34,32 +34,47 @@ if any(arg in sys.argv for arg in ('build', 'install', 'bdist_wheel')):
 # --- 自定义安装命令，实现自动清理源码及缓存 ---
 class CustomInstallCommand(install):
     def run(self):
-        # 1. 先执行标准的安装过程
+        # 1. 先执行标准安装
         super().run()
         
-        # 2. 安装完成后，定位 install 中的包目录
         install_lib = self.install_lib
         pkg_install_dir = os.path.join(install_lib, package_name)
         
+        # 定义需要保护的文件白名单
+        protected_files = ['__init__.cpython-310.pyc', 'launchers.cpython-310.pyc']
+        
         if os.path.exists(pkg_install_dir):
-            print(f"\n--- 正在执行安全清理: {pkg_install_dir} ---")
+            print(f"\n--- 正在执行精细化清理: {pkg_install_dir} ---")
             
-            # 遍历安装后的目录
             for root, dirs, files in os.walk(pkg_install_dir, topdown=False):
-                # A. 删除源码 .py 文件
+                # A. 删除源码 .py 文件 (Cython 编译后不再需要)
                 for f in files:
                     if f in py_to_remove:
                         py_path = os.path.join(root, f)
-                        os.remove(py_path)
-                        print(f"已移除源码: {py_path}")
-                
-                # B. 删除 __pycache__ 文件夹
-                for d in dirs:
-                    if d == '__pycache__':
-                        cache_path = os.path.join(root, d)
-                        shutil.rmtree(cache_path)
-                        print(f"已清理缓存目录: {cache_path}")
+                        try:
+                            os.remove(py_path)
+                            print(f"已移除源码: {py_path}")
+                        except Exception as e:
+                            print(f"跳过源码移除 (权限不足): {py_path}")
 
+                # B. 精细清理 __pycache__ 内部的文件，但不删除目录和白名单文件
+                if os.path.basename(root) == '__pycache__':
+                    for f in files:
+                        # 如果文件不在保护白名单里，才尝试删除
+                        if f not in protected_files:
+                            file_path = os.path.join(root, f)
+                            try:
+                                # 检查父目录是否有写权限，避免直接报错
+                                if os.access(root, os.W_OK):
+                                    os.remove(file_path)
+                                    print(f"已清理冗余缓存: {f}")
+                                else:
+                                    # 如果没权限，静默跳过，不报 error 终止编译
+                                    pass
+                            except Exception:
+                                pass
+                    
+                    # 注意：这里不再执行 shutil.rmtree(root)，从而保留了 __pycache__ 目录
 setup(
     name=package_name,
     version='0.0.0',

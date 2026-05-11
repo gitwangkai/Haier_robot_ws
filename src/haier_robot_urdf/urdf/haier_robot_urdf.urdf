@@ -781,7 +781,7 @@
         rpy="0 0 0" />
       <geometry>
         <mesh
-          filename="package://haier_robot_urdf/meshes/pingmu_Link.stl" />
+          filename="package://haier_robot_urdf/convex/pingmu_Link_hull.stl" />
       </geometry>
     </collision>
   </link>
@@ -958,7 +958,7 @@
       xyz="0 -1 0" />
     <limit
       lower="-1.0467"
-      upper="1.7453"
+      upper="3.14"
       effort="0"
       velocity="0" />
   </joint>
@@ -1818,7 +1818,7 @@
       xyz="0 -1 0" />
     <limit
       lower="-1.0467"
-      upper="1.7453"
+      upper="3.14"
       effort="0"
       velocity="0" />
   </joint>

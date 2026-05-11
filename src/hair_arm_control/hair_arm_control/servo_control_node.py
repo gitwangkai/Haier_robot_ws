@@ -119,6 +119,18 @@ class DualArmIK:
                 if name in obj.name:
                     return i
             return None
+        #屏幕和关节2、3的碰撞
+        screen_parts = ["pingmu_Link"]
+        joint23_parts = ["left_arm_J2_link", "left_arm_J3_link","left_arm_J4_Link","left_arm_J5_Link",
+                        "right_arm_J2_link", "right_arm_J3_link","right_arm_J4_link", "right_arm_J5_link"]
+        for sp in screen_parts:
+            si = get_geom_id(sp)
+            if si is None:
+                continue
+            for jp in joint23_parts:
+                ji = get_geom_id(jp)
+                if ji is not None:
+                    self.geom_model.addCollisionPair(pin.CollisionPair(si, ji))
 
         # 双臂末端互碰
         left_end_parts = ["left_arm_J4_Link", "left_arm_J5_Link", 
@@ -809,8 +821,7 @@ class VRSystem(Node):
                 if self.enable_right_arm:
                     self._publish_joint_target('right', list(self.current_q[self.dual_ik.right_q_indices][:7]))
 
-    def _plan_collision_free_path(self, side, start_q, goal_q, q_indices, max_iter=500, step_size=0.1):
-        """RRT-Connect 关节空间避障路径规划，仅对指定臂的关节采样"""
+    def _plan_collision_free_path(self,side,start_q,goal_q,q_indices,max_iter=500,step_size=0.1,):
         import random
 
         lower = np.array([self.dual_ik.model.lowerPositionLimit[i] for i in q_indices])
@@ -834,86 +845,144 @@ class VRSystem(Node):
         def steer(from_q, to_q, max_step):
             diff = to_q - from_q
             dist = np.linalg.norm(diff)
+
+            if dist < 1e-9:
+                return to_q.copy()
+
             if dist <= max_step:
-                return to_q
+                return to_q.copy()
+
             return from_q + diff * (max_step / dist)
 
-        def is_collision_free_edge(arm_q1, arm_q2, n_checks=5):
-            for alpha in np.linspace(0, 1, n_checks):
+        def is_collision_free_edge(arm_q1, arm_q2, n_checks=10):
+            for alpha in np.linspace(0.0, 1.0, n_checks):
                 q_interp = arm_q1 + alpha * (arm_q2 - arm_q1)
                 full_q = set_arm_q(start_q, q_interp)
+
                 if self.dual_ik.check_self_collision(full_q):
                     return False
+
             return True
 
         start_arm = get_arm_q(start_q)
         goal_arm = get_arm_q(goal_q)
 
-        # 检查起点和终点
         if self.dual_ik.check_self_collision(start_q):
             self.get_logger().info(f"RRT: start config in collision for {side}")
             return []
+
         if self.dual_ik.check_self_collision(goal_q):
             self.get_logger().info(f"RRT: goal config in collision for {side}")
             return []
 
-        # 双树 RRT
-        tree_a = [(start_arm, -1)]  # (node, parent_idx)
+        tree_a = [(start_arm, -1)]
         tree_b = [(goal_arm, -1)]
+
+        tree_a_is_start = True
 
         def nearest(tree, q):
             dists = [distance(node[0], q) for node in tree]
             return int(np.argmin(dists))
 
         def extend(tree, q_target):
-            idx = nearest(tree, q_target)
-            q_near = tree[idx][0]
+            idx_near = nearest(tree, q_target)
+            q_near = tree[idx_near][0]
+
             q_new = steer(q_near, q_target, step_size)
+
             if is_collision_free_edge(q_near, q_new):
-                tree.append((q_new, idx))
+                tree.append((q_new, idx_near))
                 return len(tree) - 1, q_new
+
             return None, None
 
-        def connect(tree, q_target):
-            while True:
+        def connect(tree, q_target, max_connect_iter=50):
+            last_idx = None
+
+            for _ in range(max_connect_iter):
                 idx, q_new = extend(tree, q_target)
+
                 if idx is None:
                     return None
+
+                last_idx = idx
+
                 if distance(q_new, q_target) < 1e-3:
-                    return idx
+                    return last_idx
+
+            return None
 
         def extract_path(tree, idx):
             path = []
+
             while idx != -1:
                 path.append(tree[idx][0])
                 idx = tree[idx][1]
+
             path.reverse()
             return path
 
         for _ in range(max_iter):
-            q_rand = random_sample() if random.random() > 0.1 else goal_arm
+
+            q_rand = goal_arm if random.random() < 0.1 else random_sample()
+
             idx_a, q_new_a = extend(tree_a, q_rand)
+
             if idx_a is not None:
+
                 idx_b = connect(tree_b, q_new_a)
+
                 if idx_b is not None:
+
                     path_a = extract_path(tree_a, idx_a)
                     path_b = extract_path(tree_b, idx_b)
-                    path_b.reverse()
-                    full_path = path_a + path_b
-                    # 转为 full_q 轨迹并细分
+
+                    if tree_a_is_start:
+                        path_b.reverse()
+                        full_path = path_a + path_b[1:]
+                    else:
+                        path_a.reverse()
+                        full_path = path_b + path_a[1:]
+
+                    if distance(full_path[0], start_arm) > distance(full_path[-1], start_arm):
+                        full_path.reverse()
+
                     result = []
+
                     for i in range(len(full_path) - 1):
-                        n_sub = max(2, int(distance(full_path[i], full_path[i+1]) / 0.02))
-                        for alpha in np.linspace(0, 1, n_sub, endpoint=(i == len(full_path) - 2)):
-                            arm_q = full_path[i] + alpha * (full_path[i+1] - full_path[i])
-                            result.append(set_arm_q(start_q, arm_q))
-                    self.get_logger().info(f"RRT: found path with {len(result)} waypoints for {side}")
+
+                        q1 = full_path[i]
+                        q2 = full_path[i + 1]
+
+                        seg_dist = distance(q1, q2)
+
+                        n_sub = max(2, int(seg_dist / 0.02))
+
+                        is_last_segment = (i == len(full_path) - 2)
+
+                        for alpha in np.linspace(
+                            0.0,
+                            1.0,
+                            n_sub,
+                            endpoint=is_last_segment,
+                        ):
+                            arm_q = q1 + alpha * (q2 - q1)
+                            full_q = set_arm_q(start_q, arm_q)
+
+                            result.append(full_q)
+
+                    self.get_logger().info(
+                        f"RRT: found path with {len(result)} waypoints for {side}"
+                    )
+
                     return result
-            # 交换树
+
             tree_a, tree_b = tree_b, tree_a
+            tree_a_is_start = not tree_a_is_start
 
+        self.get_logger().info(f"RRT: failed to find path for {side}")
         return []
-
+    
     def reset_arm(self, side, num_steps=50):
         if side not in self.state:
             return False
@@ -943,6 +1012,7 @@ class VRSystem(Node):
 
         if collision_found:
             self.get_logger().info(f"reset_to_home: linear path has collision for {side}, using RRT planner")
+
             safe_trajectory = self._plan_collision_free_path(side, start_q_full, neutral_q_full, q_indices)
 
         if not safe_trajectory:

@@ -26,16 +26,19 @@ def generate_launch_description():
 
     # x86 用 mock SDK，aarch64 用真实 PallasSDK
     pallas_mock = '0' if is_aarch64 else '1'
-
+    common_env = {
+        'PALLAS_MOCK': pallas_mock,
+        'PYTHONDONTWRITEBYTECODE': '1'  # 强制节点内部也不写缓存
+    }
     node = Node(
-        prefix=f"taskset -c 3-7 {conda_python_bin} -u",
+        prefix=f"taskset -c 3-7 {conda_python_bin} -B -u",
         package='hair_arm_control',
         executable='servo_control_node',
         name='servo_control_node',
         output='screen',
         parameters=[config_file],
         emulate_tty=True,
-        additional_env={'PALLAS_MOCK': pallas_mock}
+        additional_env=common_env
     )
     fish_driver_node = Node(
         prefix=f"taskset -c 3-7",
@@ -60,6 +63,11 @@ def generate_launch_description():
     delayed_node = TimerAction(period=3.0, actions=[node])
 
     actions = [
+        # 1. 添加禁止生成字节码的变量
+        SetEnvironmentVariable(
+            name='PYTHONDONTWRITEBYTECODE',
+            value='1'
+        ),
         SetEnvironmentVariable(
             name='PYTHONPATH',
             value=[conda_site_packages, ':', os.environ.get('PYTHONPATH', '')]
@@ -68,6 +76,7 @@ def generate_launch_description():
             name='LD_LIBRARY_PATH',
             value=[conda_lib, ':', os.environ.get('LD_LIBRARY_PATH', '')]
         ),
+        
         fish_driver_node,
         delayed_node,
     ]
