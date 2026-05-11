@@ -1,10 +1,11 @@
-# GitLab CI/CD — Auto Release Pipeline
-# Trigger: create a tag via GitLab "New Release" (e.g. v1.0.0)
+# GitLab CI/CD — Build and Release Pipeline
+# Trigger: merge request / default branch push / create tag via GitLab "New Release" (e.g. v1.0.0)
 # Runner:  192.168.110.55, shell executor, tag: haier-robot-builder
-# Flow:    tag push → submodule checkout → write release_info.yaml
-#          → rosdep install → colcon build → OTA package & upload
+# Flow:    merge request or default branch push → submodule checkout → rosdep install → colcon build
+#          tag push → submodule checkout → write release_info.yaml → rosdep install → colcon build → OTA package & upload
 
 stages:
+  - build
   - publish
 
 variables:
@@ -22,25 +23,83 @@ variables:
 workflow:
   rules:
     - if: $CI_COMMIT_TAG
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - when: never
+
+.rosdep_cache: &rosdep_cache
+  - key: "rosdep-${ROS_DISTRO}"
+    paths:
+      - .cache/ros/
+    policy: pull-push
+
+.prepare_workspace: &prepare_workspace
+  # Override submodule URL to HTTP with token auth (CI_JOB_TOKEN_SUBMODULE set in CI/CD Variables)
+  - git config submodule."src/aid-ros-driver".url "http://gitlab-ci-token:${CI_JOB_TOKEN_SUBMODULE}@192.168.110.22:8880/aidrobo/aid-ros-driver.git"
+  - git submodule update --init --recursive
+  - |
+      echo "==> Submodule checkout done (commit: $(git -C ${CI_PROJECT_DIR}/src/aid-ros-driver rev-parse HEAD))"
+  - rm -rf "${BUILD_DIR}" "${INSTALL_DIR}"
+
+.install_dependencies: &install_dependencies
+  # Strategy: try rosdep install directly; only run init/update on failure
+  - echo "==> Installing dependencies..."
+  - . /opt/ros/${ROS_DISTRO}/setup.bash
+  - cd "${WORKSPACE}"
+  - export ROS_HOME="${CI_PROJECT_DIR}/.cache/ros"
+  - mkdir -p "${ROS_HOME}"
+  - |
+      if rosdep install --from-paths src --ignore-src --rosdistro=${ROS_DISTRO} -y; then
+        echo "==> Dependencies installed (cache hit, skipped rosdep update)"
+      else
+        echo "==> rosdep install failed, running init/update and retrying..."
+        rosdep init || true
+        MAX_RETRY=100
+        RETRY=0
+        until rosdep update --rosdistro=${ROS_DISTRO}; do
+          RETRY=$((RETRY + 1))
+          if [ ${RETRY} -ge ${MAX_RETRY} ]; then
+            echo "==> rosdep update failed after ${MAX_RETRY} retries, aborting"
+            exit 1
+          fi
+          echo "==> rosdep update failed (attempt ${RETRY}), retrying in 5s..."
+          sleep 5
+        done
+        echo "==> rosdep update succeeded"
+        rosdep install --from-paths src --ignore-src --rosdistro=${ROS_DISTRO} -y
+        echo "==> Dependencies installed"
+      fi
+
+build_workspace:
+  stage: build
+  tags:
+    - haier-robot-builder
+
+  cache: *rosdep_cache
+
+  before_script: *prepare_workspace
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+  script:
+    - *install_dependencies
+    - echo "==> Starting colcon build..."
+    - colcon build --merge-install
+    - echo "==> Build completed"
 
 publish:
   stage: publish
   tags:
     - haier-robot-builder
 
-  cache:
-    - key: "rosdep-${ROS_DISTRO}"
-      paths:
-        - .cache/ros/
-      policy: pull-push
+  cache: *rosdep_cache
 
-  before_script:
-    # Override submodule URL to HTTP with token auth (CI_JOB_TOKEN_SUBMODULE set in CI/CD Variables)
-    - git config submodule."src/aid-ros-driver".url "http://gitlab-ci-token:${CI_JOB_TOKEN_SUBMODULE}@192.168.110.22:8880/aidrobo/aid-ros-driver.git"
-    - git submodule update --init --recursive
-    - |
-      echo "==> Submodule checkout done (commit: $(git -C ${CI_PROJECT_DIR}/src/aid-ros-driver rev-parse HEAD))"
-    - rm -rf "${BUILD_DIR}" "${INSTALL_DIR}"
+  before_script: *prepare_workspace
+
+  rules:
+    - if: $CI_COMMIT_TAG
 
   script:
     - VERSION="${CI_COMMIT_TAG}"
@@ -70,34 +129,7 @@ publish:
     - echo "==> release_info.yaml generated:"
     - cat "${RELEASE_INFO_PATH}"
 
-    # Install ROS dependencies
-    # Strategy: try rosdep install directly; only run init/update on failure
-    - echo "==> Installing dependencies..."
-    - . /opt/ros/${ROS_DISTRO}/setup.bash
-    - cd "${WORKSPACE}"
-    - export ROS_HOME="${CI_PROJECT_DIR}/.cache/ros"
-    - mkdir -p "${ROS_HOME}"
-    - |
-      if rosdep install --from-paths src --ignore-src --rosdistro=${ROS_DISTRO} -y; then
-        echo "==> Dependencies installed (cache hit, skipped rosdep update)"
-      else
-        echo "==> rosdep install failed, running init/update and retrying..."
-        rosdep init || true
-        MAX_RETRY=100
-        RETRY=0
-        until rosdep update --rosdistro=${ROS_DISTRO}; do
-          RETRY=$((RETRY + 1))
-          if [ ${RETRY} -ge ${MAX_RETRY} ]; then
-            echo "==> rosdep update failed after ${MAX_RETRY} retries, aborting"
-            exit 1
-          fi
-          echo "==> rosdep update failed (attempt ${RETRY}), retrying in 5s..."
-          sleep 5
-        done
-        echo "==> rosdep update succeeded"
-        rosdep install --from-paths src --ignore-src --rosdistro=${ROS_DISTRO} -y
-        echo "==> Dependencies installed"
-      fi
+    - *install_dependencies
 
     # colcon build + OTA package + upload (handled inside publish_ros_ota.sh)
     - 'echo "==> Starting OTA publish, version: ${VERSION}..."'
