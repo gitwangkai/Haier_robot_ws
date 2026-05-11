@@ -28,6 +28,7 @@
   <depend>tf2_geometry_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>aid_robot_msgs</depend>
+  <depend>aid_opencl_process</depend>
   <export>
     <build_type>ament_cmake</build_type>
   </export>

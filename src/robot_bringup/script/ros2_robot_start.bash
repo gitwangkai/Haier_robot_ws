@@ -1,6 +1,6 @@
 ROS_DISTRO=humble
 export ROS_DOMAIN_ID=15
-sleep 2
+sleep 5
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ETH2_GUARD_SERVICE_NAME="eth2_ip_guard.service"

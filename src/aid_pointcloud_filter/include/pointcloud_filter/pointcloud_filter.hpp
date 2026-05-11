@@ -27,17 +27,14 @@
 #include <tf2_sensor_msgs/tf2_sensor_msgs.hpp>
 #include <vector>
 
+#include "aid_opencl_process/opencl_pointcloud_processor.hpp"
+#include "aid_opencl_process/pointcloud_types.hpp"
 #include "aid_robot_msgs/msg/filter_cloud.hpp"
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
 #include "nav2_util/lifecycle_node.hpp"
 #include "pointcloud_filter/config.h"
 #include "rclcpp/rclcpp.hpp"
 #include "tf2_ros/create_timer_ros.h"
-
-typedef pcl::PointXYZ PointT;
-typedef pcl::PointCloud<PointT> CloudT;
-typedef pcl::PointNormal NormalT;
-typedef pcl::PointCloud<NormalT> NormalCloudT;
 
 typedef std::vector<CloudT::Ptr> RampCloudArray;
 
@@ -123,10 +120,12 @@ class PointCloudFilter : public nav2_util::LifecycleNode {
   double ror_radius_;
   int ror_min_pts_;
     int curvature_k_search_;
+    bool use_opencl_point_filters_;
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
   tf2::Duration transform_tolerance_;
   std::unique_ptr<nav2_costmap_2d::FootprintSubscriber> footprint_sub_;
+    std::unique_ptr<OpenClPointCloudProcessor> opencl_processor_;
   rclcpp::Logger logger_{rclcpp::get_logger("point_cloud_filter")};
   bool is_odom_data_received_;
   
@@ -143,11 +142,18 @@ class PointCloudFilter : public nav2_util::LifecycleNode {
   void OdomCallback(const nav_msgs::msg::Odometry::SharedPtr odom_ptr);
   void CreateBodyCloud(CloudT::Ptr in_cloud_ptr);
   void CropBlindAreaCloud(CloudT::Ptr input_cloud_ptr);
-  void PlanRemove(CloudT::Ptr& in_cloud_ptr, CloudT::Ptr& out_cloud_ptr, CloudT::Ptr& ground_cloud_ptr);
+    void PlanRemove(CloudT::Ptr& in_cloud_ptr,
+                                    CloudT::Ptr& out_cloud_ptr,
+                                    CloudT::Ptr& ground_cloud_ptr);
   void CropCloud(CloudT::Ptr input_cloud_ptr, CloudT::Ptr roi_in_cloud_ptr,
                  Rectangle rectangle);
   void RampRemove(CloudT::Ptr in_cloud_ptr, CloudT::Ptr out_cloud_ptr);
   void MapCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg);
+    bool PartitionCloudWithOpenCl(const CloudT::Ptr& input_cloud_ptr,
+                                                                CloudT::Ptr& part_up,
+                                                                CloudT::Ptr& part_down);
+    bool FilterCloudWithOpenCl(const CloudT::Ptr& input_cloud_ptr,
+                                                         CloudT::Ptr& output_cloud_ptr);
   
   // Dynamic parameter callback
   rcl_interfaces::msg::SetParametersResult dynamicParametersCallback(

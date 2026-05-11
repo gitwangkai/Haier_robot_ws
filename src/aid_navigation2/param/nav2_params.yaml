@@ -113,7 +113,7 @@ bt_navigator_navigate_to_pose_rclcpp_node:
 
 controller_server:
   ros__parameters:
-    controller_frequency: 8.0
+    controller_frequency: 10.0
     use_sim_time: true
     min_x_velocity_threshold: 0.01
     min_y_velocity_threshold: 0.0
@@ -137,8 +137,8 @@ controller_server:
     FollowPath:
       plugin: "nav2_mppi_controller::MPPIController"
       time_steps: 30
-      model_dt: 0.125
-      batch_size: 1000
+      model_dt: 0.11
+      batch_size: 2000
       iteration_count: 1
       prune_distance: 1.7
       transform_tolerance: 0.1
@@ -248,8 +248,8 @@ controller_server:
 local_costmap:
   local_costmap:
     ros__parameters:
-      update_frequency: 8.0
-      publish_frequency: 4.0
+      update_frequency: 10.0
+      publish_frequency: 5.0
       global_frame: odom
       robot_base_frame: base_footprint
       use_sim_time: true
@@ -303,7 +303,7 @@ local_costmap:
           observation_persistence: 0.3
       safty_layer:
         plugin: "aid_costmap_plugin/SaftyLayer"
-        enabled: true
+        enabled: false
         observation_sources: rgbd
         footprint_clearing_enabled: true
         max_obstacle_height: 0.75
@@ -319,7 +319,7 @@ local_costmap:
           min_ground_height: -0.03
           data_type: "PointCloud2"
           inf_is_valid: false
-          observation_persistence: 0.3
+          observation_persistence: 1.0
       voxel_layer:
         plugin: "nav2_costmap_2d::VoxelLayer"
         enabled: true
@@ -469,7 +469,7 @@ local_costmap:
 global_costmap:
   global_costmap:
     ros__parameters:
-      update_frequency: 0.5
+      update_frequency: 1.0
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_footprint
