@@ -28,12 +28,27 @@ workflow:
     - when: never
 
 .rosdep_cache: &rosdep_cache
-  - key: "rosdep-${ROS_DISTRO}"
-    paths:
-      - .cache/ros/
-    policy: pull-push
+  key: "rosdep-${ROS_DISTRO}"
+  paths:
+    - .cache/ros/
+  policy: pull-push
 
-.prepare_workspace: &prepare_workspace
+.colcon_cache: &colcon_cache
+  key: "colcon-${ROS_DISTRO}-${CI_COMMIT_REF_SLUG}"
+  paths:
+    - build/
+    - install/
+  policy: pull-push
+
+.prepare_workspace_incremental: &prepare_workspace_incremental
+  # Override submodule URL to HTTP with token auth (CI_JOB_TOKEN_SUBMODULE set in CI/CD Variables)
+  - git config submodule."src/aid-ros-driver".url "http://gitlab-ci-token:${CI_JOB_TOKEN_SUBMODULE}@192.168.110.22:8880/aidrobo/aid-ros-driver.git"
+  - git submodule update --init --recursive
+  - |
+      echo "==> Submodule checkout done (commit: $(git -C ${CI_PROJECT_DIR}/src/aid-ros-driver rev-parse HEAD))"
+  - mkdir -p "${BUILD_DIR}" "${INSTALL_DIR}"
+
+.prepare_workspace_clean: &prepare_workspace_clean
   # Override submodule URL to HTTP with token auth (CI_JOB_TOKEN_SUBMODULE set in CI/CD Variables)
   - git config submodule."src/aid-ros-driver".url "http://gitlab-ci-token:${CI_JOB_TOKEN_SUBMODULE}@192.168.110.22:8880/aidrobo/aid-ros-driver.git"
   - git submodule update --init --recursive
@@ -75,9 +90,11 @@ build_workspace:
   tags:
     - haier-robot-builder
 
-  cache: *rosdep_cache
+  cache:
+    - *rosdep_cache
+    - *colcon_cache
 
-  before_script: *prepare_workspace
+  before_script: *prepare_workspace_incremental
 
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -94,9 +111,10 @@ publish:
   tags:
     - haier-robot-builder
 
-  cache: *rosdep_cache
+  cache:
+    - *rosdep_cache
 
-  before_script: *prepare_workspace
+  before_script: *prepare_workspace_clean
 
   rules:
     - if: $CI_COMMIT_TAG
