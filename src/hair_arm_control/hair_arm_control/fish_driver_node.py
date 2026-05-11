@@ -59,7 +59,8 @@ class FishDriverNode(Node):
 
     def __init__(self):
         super().__init__('fish_driver_node')
-
+        from hair_arm_control.version.version import __version__, __build_time__
+        self.get_logger().info(f"Version: {__version__} Build Time: {__build_time__}")
         # ── 参数声明 ──
         for name, default in self._COMMON_PARAMS:
             self.declare_parameter(name, default)

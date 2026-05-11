@@ -351,12 +351,13 @@ class VRSystem(Node):
         self.pico_port = int(self.get_parameter('pico_port').value)
         self.enable_left_arm = bool(self.get_parameter('enable_left_arm').value)
         self.enable_right_arm = bool(self.get_parameter('enable_right_arm').value)
-
+        
 
         self.get_logger().info(f"ENABLE_DRIVERS={int(self.enable_drivers)} ENABLE_PICO={int(self.enable_pico)} "
                                f"ENABLE_LEFT_ARM={int(self.enable_left_arm)} ENABLE_RIGHT_ARM={int(self.enable_right_arm)}")
         self.get_logger().info(f"pico_ip={self.pico_ip} pico_port={self.pico_port}")
-
+        from hair_arm_control.version.version import __version__, __build_time__
+        self.get_logger().info(f"Version: {__version__} Build Time: {__build_time__}")
 
         self._left_arm_needs_init = True if (self.enable_drivers and self.enable_left_arm) else False
         self._right_arm_needs_init = True if (self.enable_drivers and self.enable_right_arm) else False

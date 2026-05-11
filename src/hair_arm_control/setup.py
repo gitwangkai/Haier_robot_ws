@@ -77,7 +77,7 @@ class CustomInstallCommand(install):
                     # 注意：这里不再执行 shutil.rmtree(root)，从而保留了 __pycache__ 目录
 setup(
     name=package_name,
-    version='0.0.0',
+    version='1.0.0',
     packages=find_packages(),
     ext_modules=ext_modules,
     cmdclass={

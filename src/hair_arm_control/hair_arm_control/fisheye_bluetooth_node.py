@@ -196,6 +196,8 @@ class FisheyeBluetoothNode(Node):
         # ── 手柄定位状态发布 ──
         self._hand_status_pub = self.create_publisher(String, '/fisheye_hand_status', _RT_QOS)
         self.create_timer(0.1, self._publish_hand_status)
+        from hair_arm_control.version.version import __version__, __build_time__
+        self.get_logger().info(f"Version: {__version__} Build Time: {__build_time__}")
 
     def __InitSocketServer(self):
         if os.path.exists(self.__socket_path):

@@ -308,7 +308,8 @@ class HandleFixingOperationNode(Node):
         self.get_logger().info(
             f'HandleFixingOperationNode 已初始化  pico={pico_ip}:{pico_port}'
         )
-
+        from hair_arm_control.version.version import __version__, __build_time__
+        self.get_logger().info(f"Version: {__version__} Build Time: {__build_time__}")
         # ---- Web 控制接口 ----
         self._web_thread: Optional[threading.Thread] = None
         self._start_web_interface()
