@@ -33,12 +33,6 @@ workflow:
     - .cache/ros/
   policy: pull-push
 
-.ccache_cache: &ccache_cache
-  key: "ccache-${ROS_DISTRO}"
-  paths:
-    - .ccache/
-  policy: pull-push
-
 .colcon_cache: &colcon_cache
   key: "colcon-${ROS_DISTRO}-${CI_COMMIT_REF_SLUG}"
   paths:
@@ -91,17 +85,6 @@ workflow:
         echo "==> Dependencies installed"
       fi
 
-.setup_ccache: &setup_ccache
-  - export CCACHE_DIR="${CI_PROJECT_DIR}/.ccache"
-  - export CCACHE_BASEDIR="${CI_PROJECT_DIR}"
-  - export CCACHE_COMPILERCHECK="content"
-  - export CCACHE_COMPRESS="true"
-  - export CCACHE_NOHASHDIR="true"
-  - export PATH="/usr/lib/ccache:${PATH}"
-  - mkdir -p "${CCACHE_DIR}"
-  - ccache --set-config=max_size=10G
-  - ccache --zero-stats || true
-
 build_workspace:
   stage: build
   tags:
@@ -113,7 +96,6 @@ build_workspace:
 
   cache:
     - *rosdep_cache
-    - *ccache_cache
     - *colcon_cache
 
   before_script: *prepare_workspace_incremental
@@ -124,11 +106,8 @@ build_workspace:
 
   script:
     - *install_dependencies
-    - *setup_ccache
-    - echo "==> Starting colcon build with ccache..."
-    - colcon build --merge-install --cmake-args -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-    - echo "==> ccache statistics after build:"
-    - ccache --show-stats || true
+    - echo "==> Starting colcon build..."
+    - colcon build --merge-install
     - echo "==> Build completed"
 
 publish:
@@ -138,7 +117,6 @@ publish:
 
   cache:
     - *rosdep_cache
-    - *ccache_cache
 
   before_script: *prepare_workspace_clean
 
@@ -174,7 +152,6 @@ publish:
     - cat "${RELEASE_INFO_PATH}"
 
     - *install_dependencies
-    - *setup_ccache
 
     # colcon build + OTA package + upload (handled inside publish_ros_ota.sh)
     - 'echo "==> Starting OTA publish, version: ${VERSION}..."'
@@ -184,6 +161,4 @@ publish:
         --version "${VERSION#v}" \
         --min-version 1.0.0 \
         --arch arm64
-    - echo "==> ccache statistics after publish:"
-    - ccache --show-stats || true
     - echo "==> OTA publish completed"
