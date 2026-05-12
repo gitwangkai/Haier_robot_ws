@@ -1,4 +1,4 @@
-#include "aid_opencl_process/opencl_laser_scan_point_cloud_converter.hpp"
+#include "opencl_laser_scan_point_cloud_converter.hpp"
 
 #include <cmath>
 #include <cstring>

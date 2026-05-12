@@ -16,7 +16,7 @@
 
 #include "cartographer_ros/sensor_bridge.h"
 
-#include "aid_opencl_process/opencl_timed_point_cloud_transformer.hpp"
+#include "opencl_timed_point_cloud_transformer.hpp"
 #include "absl/memory/memory.h"
 #include "cartographer_ros/msg_conversion.h"
 #include "cartographer_ros/time_conversion.h"
