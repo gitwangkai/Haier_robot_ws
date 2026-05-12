@@ -34,7 +34,7 @@ workflow:
   policy: pull-push
 
 .colcon_cache: &colcon_cache
-  key: "colcon-${ROS_DISTRO}-${CI_COMMIT_REF_SLUG}"
+  key: "colcon-${ROS_DISTRO}-cache"
   paths:
     - build/
     - install/
