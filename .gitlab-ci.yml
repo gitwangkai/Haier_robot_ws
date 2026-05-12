@@ -90,6 +90,10 @@ build_workspace:
   tags:
     - haier-robot-builder
 
+  variables:
+    # Reuse the shell runner checkout so unchanged tracked files keep their timestamps.
+    GIT_STRATEGY: fetch
+
   cache:
     - *rosdep_cache
     - *colcon_cache
