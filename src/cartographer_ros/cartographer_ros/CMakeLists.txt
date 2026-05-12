@@ -18,7 +18,6 @@ cmake_minimum_required(VERSION 3.5)
 project(cartographer_ros)
 
 find_package(ament_cmake REQUIRED)
-find_package(aid_opencl_process REQUIRED)
 
 # Default to C++17
 set(CMAKE_CXX_STANDARD 17)
@@ -53,6 +52,25 @@ find_package(tf2_ros REQUIRED)
 find_package(urdf REQUIRED)
 find_package(visualization_msgs REQUIRED)
 
+option(CARTOGRAPHER_ROS_ENABLE_OPENCL "Enable OpenCL acceleration for Cartographer ROS point cloud conversion" ON)
+if(CARTOGRAPHER_ROS_ENABLE_OPENCL)
+  find_package(OpenCL QUIET)
+  if(NOT OpenCL_FOUND)
+    find_path(OpenCL_INCLUDE_DIR CL/cl.h PATHS /usr/include)
+    find_library(OpenCL_LIBRARY NAMES OpenCL PATHS /usr/lib /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu)
+    if(OpenCL_INCLUDE_DIR AND OpenCL_LIBRARY)
+      set(OpenCL_FOUND TRUE)
+      set(OpenCL_INCLUDE_DIRS ${OpenCL_INCLUDE_DIR})
+      set(OpenCL_LIBRARIES ${OpenCL_LIBRARY})
+    endif()
+  endif()
+  if(OpenCL_FOUND)
+    message(STATUS "cartographer_ros OpenCL backend enabled: ${OpenCL_LIBRARIES}")
+  else()
+    message(WARNING "OpenCL not found. cartographer_ros will use CPU fallback for point cloud conversion.")
+  endif()
+endif()
+
 # glog is not linked, however we look for it to detect the glog version
 # and use a different code path if glog >= 0.7.0 is detected
 find_package(glog CONFIG QUIET)
@@ -73,6 +91,8 @@ add_library(${PROJECT_NAME} SHARED
   src/node_constants.cpp
   src/node.cpp
   src/node_options.cpp
+  src/opencl_laser_scan_point_cloud_converter.cpp
+  src/opencl_timed_point_cloud_transformer.cpp
   src/playable_bag.cpp
   src/ros_log_sink.cpp
   src/ros_map.cpp
@@ -94,9 +114,6 @@ target_include_directories(${PROJECT_NAME} PUBLIC
   ${CAIRO_INCLUDE_DIRS}
   ${pcl_conversions_INCLUDE_DIRS}
 )
-target_include_directories(${PROJECT_NAME} PRIVATE
-  ${aid_opencl_process_INCLUDE_DIRS}
-)
 if ("$ENV{ROS_DISTRO}" STRLESS "kilted")
   # In Kilted, pcl_conversions was converted over to an INTERFACE target,
   # but prior to it it is only available as the INCLUDE_DIRS.  So we have this
@@ -112,7 +129,6 @@ endif()
 target_link_libraries(${PROJECT_NAME} PUBLIC
   absl::synchronization
   ${builtin_interfaces_TARGETS}
-  ${aid_opencl_process_LIBRARIES}
   cartographer
   ${cartographer_ros_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
@@ -126,6 +142,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
 )
 target_link_libraries(${PROJECT_NAME} PRIVATE
   ${CAIRO_LIBRARIES}
+  Eigen3::Eigen
   pcl_common
   ${std_msgs_TARGETS}
   tf2::tf2
@@ -133,6 +150,12 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   ${tf2_msgs_TARGETS}
   urdf::urdf
 )
+
+if(CARTOGRAPHER_ROS_ENABLE_OPENCL AND OpenCL_FOUND)
+  target_include_directories(${PROJECT_NAME} PRIVATE ${OpenCL_INCLUDE_DIRS})
+  target_compile_definitions(${PROJECT_NAME} PRIVATE AID_POINTCLOUD_FILTER_HAS_OPENCL CL_TARGET_OPENCL_VERSION=120)
+  target_link_libraries(${PROJECT_NAME} PRIVATE ${OpenCL_LIBRARIES})
+endif()
 
 # Executables
 add_executable(cartographer_node src/node_main.cpp)
@@ -296,7 +319,6 @@ ament_export_targets(${PROJECT_NAME})
 ament_export_include_directories(include/${PROJECT_NAME})
 ament_export_libraries(${PROJECT_NAME})
 ament_export_dependencies(
-  aid_opencl_process
   absl
   builtin_interfaces
   cartographer
