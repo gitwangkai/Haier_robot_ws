@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-#include "aid_opencl_process/opencl_timed_point_cloud_transformer.hpp"
+#include "opencl_timed_point_cloud_transformer.hpp"
 #include "Eigen/Core"
 #include "absl/memory/memory.h"
 #include "cartographer/common/configuration_file_resolver.h"
