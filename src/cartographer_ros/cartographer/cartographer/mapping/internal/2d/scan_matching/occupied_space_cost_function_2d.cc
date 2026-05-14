@@ -35,6 +35,8 @@ namespace {
 
 constexpr char kForceCpuEnvVar[] =
     "CARTOGRAPHER_OCCUPIED_SPACE_COST_2D_FORCE_CPU";
+constexpr char kUseOpenClEnvVar[] =
+  "CARTOGRAPHER_OCCUPIED_SPACE_COST_2D_USE_OPENCL";
 
 bool EnvVarIsTruthy(const char* const env_var_name) {
   const char* const value = std::getenv(env_var_name);
@@ -287,7 +289,8 @@ class OpenClOccupiedSpaceCostFunction2D : public ceres::CostFunction {
 ceres::CostFunction* CreateOccupiedSpaceCostFunction2D(
     const double scaling_factor, const sensor::PointCloud& point_cloud,
     const Grid2D& grid) {
-  if (!EnvVarIsTruthy(kForceCpuEnvVar)) {
+  if (EnvVarIsTruthy(kUseOpenClEnvVar) &&
+      !EnvVarIsTruthy(kForceCpuEnvVar)) {
     if (ceres::CostFunction* const opencl_cost_function =
             OpenClOccupiedSpaceCostFunction2D::CreateIfAvailable(
                 scaling_factor, point_cloud, grid)) {
