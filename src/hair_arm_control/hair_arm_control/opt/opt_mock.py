@@ -20,6 +20,8 @@ class UserFrame:
 class EMIData:
     def __init__(self, joints: List[float]):
         self.robot_joint_pos = joints
+        self.error_code = 0
+        self.robot_state = 0
 
 # --- Mock Robot 类 ---
 class Robot:

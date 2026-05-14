@@ -217,6 +217,8 @@ class FishDriverNode(Node):
                     self._set_arm_status(side, ArmStatus.IDLE)
                     arm_st = ArmStatus.IDLE
             status[side] = arm_st.value
+            if driver is not None:
+                status[f"{side}_robot_info"] = driver.get_robot_info()
         with self._fisheye_status_lock:
             status["fisheye"] = dict(self._fisheye_status)
         self._arm_status_msg.data = json.dumps(status, ensure_ascii=False)

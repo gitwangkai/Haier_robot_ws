@@ -78,7 +78,10 @@ class CustomInstallCommand(install):
 setup(
     name=package_name,
     version='1.0.0',
-    packages=find_packages(),
+    packages=find_packages(),   
+    package_data={
+        package_name: ['web_static/*'],
+    },
     ext_modules=ext_modules,
     cmdclass={
         'install': CustomInstallCommand,
