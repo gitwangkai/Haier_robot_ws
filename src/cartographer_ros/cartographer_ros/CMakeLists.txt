@@ -52,25 +52,6 @@ find_package(tf2_ros REQUIRED)
 find_package(urdf REQUIRED)
 find_package(visualization_msgs REQUIRED)
 
-option(CARTOGRAPHER_ROS_ENABLE_OPENCL "Enable OpenCL acceleration for Cartographer ROS point cloud conversion" ON)
-if(CARTOGRAPHER_ROS_ENABLE_OPENCL)
-  find_package(OpenCL QUIET)
-  if(NOT OpenCL_FOUND)
-    find_path(OpenCL_INCLUDE_DIR CL/cl.h PATHS /usr/include)
-    find_library(OpenCL_LIBRARY NAMES OpenCL PATHS /usr/lib /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu)
-    if(OpenCL_INCLUDE_DIR AND OpenCL_LIBRARY)
-      set(OpenCL_FOUND TRUE)
-      set(OpenCL_INCLUDE_DIRS ${OpenCL_INCLUDE_DIR})
-      set(OpenCL_LIBRARIES ${OpenCL_LIBRARY})
-    endif()
-  endif()
-  if(OpenCL_FOUND)
-    message(STATUS "cartographer_ros OpenCL backend enabled: ${OpenCL_LIBRARIES}")
-  else()
-    message(WARNING "OpenCL not found. cartographer_ros will use CPU fallback for point cloud conversion.")
-  endif()
-endif()
-
 # glog is not linked, however we look for it to detect the glog version
 # and use a different code path if glog >= 0.7.0 is detected
 find_package(glog CONFIG QUIET)
@@ -91,8 +72,6 @@ add_library(${PROJECT_NAME} SHARED
   src/node_constants.cpp
   src/node.cpp
   src/node_options.cpp
-  src/opencl_laser_scan_point_cloud_converter.cpp
-  src/opencl_timed_point_cloud_transformer.cpp
   src/playable_bag.cpp
   src/ros_log_sink.cpp
   src/ros_map.cpp
@@ -142,7 +121,6 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
 )
 target_link_libraries(${PROJECT_NAME} PRIVATE
   ${CAIRO_LIBRARIES}
-  Eigen3::Eigen
   pcl_common
   ${std_msgs_TARGETS}
   tf2::tf2
@@ -150,12 +128,6 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   ${tf2_msgs_TARGETS}
   urdf::urdf
 )
-
-if(CARTOGRAPHER_ROS_ENABLE_OPENCL AND OpenCL_FOUND)
-  target_include_directories(${PROJECT_NAME} PRIVATE ${OpenCL_INCLUDE_DIRS})
-  target_compile_definitions(${PROJECT_NAME} PRIVATE AID_POINTCLOUD_FILTER_HAS_OPENCL CL_TARGET_OPENCL_VERSION=120)
-  target_link_libraries(${PROJECT_NAME} PRIVATE ${OpenCL_LIBRARIES})
-endif()
 
 # Executables
 add_executable(cartographer_node src/node_main.cpp)
@@ -208,10 +180,6 @@ target_link_libraries(cartographer_offline_node PRIVATE
   cartographer
   gflags
   rclcpp::rclcpp
-  ${std_msgs_TARGETS}
-  tf2::tf2
-  tf2_eigen::tf2_eigen
-  ${tf2_msgs_TARGETS}
   urdf::urdf
 )
 
@@ -285,7 +253,6 @@ target_link_libraries(cartographer_rosbag_validate
 
 if($ENV{ROS_DISTRO} MATCHES "humble" OR $ENV{ROS_DISTRO} MATCHES "iron")
   target_compile_definitions(${PROJECT_NAME} PRIVATE PRE_JAZZY_SERIALIZED_BAG_MSG_FIELD_NAME)
-  target_compile_definitions(cartographer_offline_node PRIVATE PRE_JAZZY_SERIALIZED_BAG_MSG_FIELD_NAME)
   target_compile_definitions(cartographer_rosbag_validate PRIVATE PRE_JAZZY_SERIALIZED_BAG_MSG_FIELD_NAME)
 endif()
 

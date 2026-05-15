@@ -18,6 +18,7 @@
 
 #include <cstdlib>
 #include <dlfcn.h>
+#include <random>
 
 #include "cartographer/mapping/2d/probability_grid.h"
 #include "cartographer/mapping/probability_values.h"
@@ -157,6 +158,70 @@ TEST(OccupiedSpaceCostFunction2DTest, OpenClMatchesCpuResidualsAndJacobians) {
   }
   for (size_t i = 0; i < cpu_jacobians.size(); ++i) {
     EXPECT_NEAR(cpu_jacobians[i], opencl_jacobians[i], 1e-4);
+  }
+}
+
+TEST(OccupiedSpaceCostFunction2DTest,
+     HelperPathMatchesCpuAcrossRandomizedInputs) {
+  if (!OpenClHelperLibraryAvailable()) {
+    GTEST_SKIP() << "libaid_opencl_process.so is not available; set LD_LIBRARY_PATH to the workspace install lib directory to exercise the helper path.";
+  }
+
+  std::mt19937 random_engine(42);
+  std::uniform_real_distribution<float> probability_distribution(0.1f, 0.9f);
+  std::uniform_real_distribution<float> point_distribution(-1.5f, 1.5f);
+  std::uniform_real_distribution<double> translation_distribution(-0.3, 0.3);
+  std::uniform_real_distribution<double> rotation_distribution(-0.7, 0.7);
+  constexpr int kNumXCells = 32;
+  constexpr int kNumYCells = 40;
+  constexpr int kHelperPathPointCount = 9000;
+
+  ValueConversionTables conversion_tables;
+  ProbabilityGrid grid(
+      MapLimits(0.05, Eigen::Vector2d(2.0, 1.6),
+                CellLimits(kNumXCells, kNumYCells)),
+      &conversion_tables);
+  for (int row = 0; row < kNumYCells; ++row) {
+    for (int column = 0; column < kNumXCells; ++column) {
+      grid.SetProbability(Eigen::Array2i(column, row),
+                          probability_distribution(random_engine));
+    }
+  }
+
+  sensor::PointCloud point_cloud;
+  for (int index = 0; index < kHelperPathPointCount; ++index) {
+    point_cloud.push_back({Eigen::Vector3f(point_distribution(random_engine),
+                                           point_distribution(random_engine),
+                                           0.f)});
+  }
+
+  for (int pose_index = 0; pose_index < 3; ++pose_index) {
+    const std::array<double, 3> pose_estimate{{
+        1.0 + translation_distribution(random_engine),
+        0.8 + translation_distribution(random_engine),
+        rotation_distribution(random_engine),
+    }};
+
+    std::vector<double> cpu_residuals;
+    std::vector<double> cpu_jacobians;
+    EvaluateCostFunction(point_cloud, grid, pose_estimate, nullptr, "1",
+                         &cpu_residuals, &cpu_jacobians);
+
+    std::vector<double> helper_residuals;
+    std::vector<double> helper_jacobians;
+    EvaluateCostFunction(point_cloud, grid, pose_estimate, "1", nullptr,
+                         &helper_residuals, &helper_jacobians);
+
+    ASSERT_EQ(cpu_residuals.size(), helper_residuals.size());
+    ASSERT_EQ(cpu_jacobians.size(), helper_jacobians.size());
+    for (size_t i = 0; i < cpu_residuals.size(); ++i) {
+      EXPECT_NEAR(cpu_residuals[i], helper_residuals[i], 1e-6)
+          << "residual mismatch at pose " << pose_index << ", point " << i;
+    }
+    for (size_t i = 0; i < cpu_jacobians.size(); ++i) {
+      EXPECT_NEAR(cpu_jacobians[i], helper_jacobians[i], 1e-5)
+          << "jacobian mismatch at pose " << pose_index << ", entry " << i;
+    }
   }
 }
 

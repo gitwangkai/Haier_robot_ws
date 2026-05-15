@@ -16,7 +16,6 @@
 
 #include "cartographer_ros/sensor_bridge.h"
 
-#include "opencl_timed_point_cloud_transformer.hpp"
 #include "absl/memory/memory.h"
 #include "cartographer_ros/msg_conversion.h"
 #include "cartographer_ros/time_conversion.h"
@@ -28,11 +27,6 @@ namespace carto = ::cartographer;
 using carto::transform::Rigid3d;
 
 namespace {
-
-OpenClTimedPointCloudTransformer& TimedPointCloudTransformer() {
-  static OpenClTimedPointCloudTransformer transformer;
-  return transformer;
-}
 
 const std::string& CheckNoLeadingSlash(const std::string& frame_id) {
   if (frame_id.size() > 0) {
@@ -245,9 +239,8 @@ void SensorBridge::HandleRangefinder(
     trajectory_builder_->AddSensorData(
         sensor_id, carto::sensor::TimedPointCloudData{
                        time, sensor_to_tracking->translation().cast<float>(),
-               TimedPointCloudTransformer().Transform(
-                 ranges, sensor_to_tracking->cast<float>()),
-               intensities_});
+                       carto::sensor::TransformTimedPointCloud(
+                           ranges, sensor_to_tracking->cast<float>()), intensities_});
   }
 }
 

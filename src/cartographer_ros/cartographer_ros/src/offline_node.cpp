@@ -303,7 +303,7 @@ void RunOfflineNode(const MapBuilderFactory& map_builder_factory,
       continue;
     }
 #else
-    if (msg.recv_timestamp <
+    if (msg.time_stamp <
         (begin_time.nanoseconds() + rclcpp::Duration(FLAGS_skip_seconds, 0).nanoseconds())) {
       continue;
     }
@@ -390,7 +390,7 @@ void RunOfflineNode(const MapBuilderFactory& map_builder_factory,
 #ifdef PRE_JAZZY_SERIALIZED_BAG_MSG_FIELD_NAME
     clock.clock = rclcpp::Time(msg.time_stamp);
 #else
-    clock.clock = rclcpp::Time(msg.recv_timestamp);
+    clock.clock = rclcpp::Time(msg.time_stamp);
 #endif
     clock_publisher->publish(clock);
     rclcpp::spin_some(cartographer_offline_node);

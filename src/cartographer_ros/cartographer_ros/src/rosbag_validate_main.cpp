@@ -379,7 +379,7 @@ void Run(const std::string& bag_filename, const bool dump_timing) {
 #ifdef PRE_JAZZY_SERIALIZED_BAG_MSG_FIELD_NAME
       msg_timestamp = message->time_stamp;
 #else
-      msg_timestamp = message->recv_timestamp;
+      msg_timestamp = message->time_stamp;
 #endif
 
       if (dump_timing) {
