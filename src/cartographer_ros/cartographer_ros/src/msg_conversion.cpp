@@ -17,9 +17,7 @@
 #include "cartographer_ros/msg_conversion.h"
 
 #include <cmath>
-#include <limits>
 
-#include "opencl_laser_scan_point_cloud_converter.hpp"
 #include "cartographer/common/math.h"
 #include "cartographer/common/port.h"
 #include "cartographer/common/time.h"
@@ -87,11 +85,6 @@ using ::cartographer::transform::Rigid3d;
 using ::cartographer_ros_msgs::msg::LandmarkEntry;
 using ::cartographer_ros_msgs::msg::LandmarkList;
 
-OpenClLaserScanPointCloudConverter& LaserScanPointCloudConverter() {
-  static OpenClLaserScanPointCloudConverter converter;
-  return converter;
-}
-
 sensor_msgs::msg::PointCloud2 PreparePointCloud2Message(const int64_t timestamp,
                                                    const std::string& frame_id,
                                                    const int num_points) {
@@ -146,37 +139,30 @@ LaserScanToPointCloudWithIntensities(const LaserMessageType& msg) {
   } else {
     CHECK_GT(msg.angle_min, msg.angle_max);
   }
-  std::vector<float> ranges(msg.ranges.size(),
-                            std::numeric_limits<float>::quiet_NaN());
-  std::vector<float> intensities;
-  if (!msg.intensities.empty()) {
-    intensities.resize(msg.ranges.size(), 0.f);
-  }
-
-  bool checked_intensity_size = false;
+  PointCloudWithIntensities point_cloud;
+  float angle = msg.angle_min;
   for (size_t i = 0; i < msg.ranges.size(); ++i) {
     const auto& echoes = msg.ranges[i];
-    if (!HasEcho(echoes)) {
-      continue;
-    }
-
-    const float first_echo = GetFirstEcho(echoes);
-    ranges[i] = first_echo;
-    if (!intensities.empty() && msg.range_min <= first_echo &&
-        first_echo <= msg.range_max) {
-      if (!checked_intensity_size) {
-        CHECK_EQ(msg.intensities.size(), msg.ranges.size());
-        checked_intensity_size = true;
+    if (HasEcho(echoes)) {
+      const float first_echo = GetFirstEcho(echoes);
+      if (msg.range_min <= first_echo && first_echo <= msg.range_max) {
+        const Eigen::AngleAxisf rotation(angle, Eigen::Vector3f::UnitZ());
+        const cartographer::sensor::TimedRangefinderPoint point{
+            rotation * (first_echo * Eigen::Vector3f::UnitX()),
+            i * msg.time_increment};
+        point_cloud.points.push_back(point);
+        if (msg.intensities.size() > 0) {
+          CHECK_EQ(msg.intensities.size(), msg.ranges.size());
+          const auto& echo_intensities = msg.intensities[i];
+          CHECK(HasEcho(echo_intensities));
+          point_cloud.intensities.push_back(GetFirstEcho(echo_intensities));
+        } else {
+          point_cloud.intensities.push_back(0.f);
+        }
       }
-      const auto& echo_intensities = msg.intensities[i];
-      CHECK(HasEcho(echo_intensities));
-      intensities[i] = GetFirstEcho(echo_intensities);
     }
+    angle += msg.angle_increment;
   }
-
-  PointCloudWithIntensities point_cloud = LaserScanPointCloudConverter().Convert(
-      ranges, intensities, msg.angle_min, msg.angle_increment,
-      msg.time_increment, msg.range_min, msg.range_max);
   ::cartographer::common::Time timestamp = FromRos(msg.header.stamp);
   if (!point_cloud.points.empty()) {
     const double duration = point_cloud.points.back().time;
