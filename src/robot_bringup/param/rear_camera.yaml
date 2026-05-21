@@ -4,7 +4,7 @@ rear_camera/usb_cam_node:
       framerate: 30.0
       io_method: "mmap"
       frame_id: "rear_camera"
-      pixel_format: "yuyv2rgb"  # use raw YUYV input so usb_cam can run GPU color conversion
+      pixel_format: "mjpeg2rgb"  # use raw YUYV input so usb_cam can run GPU color conversion
       av_device_format: "YUV422P"
       use_opencl_color_convert: true
       image_width: 640

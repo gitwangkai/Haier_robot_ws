@@ -41,9 +41,9 @@ ContinuousDetector::ContinuousDetector(const rclcpp::NodeOptions & options)
     // Declare and get parameters
     draw_tag_detections_image_ = nh_->declare_parameter<bool>("publish_tag_detections_image", false);
     std::string tag_detections_image_topic = nh_->declare_parameter<std::string>("tag_detections_image_topic", "tag_detections_image");
-    std::string image_topic = nh_->declare_parameter<std::string>("image_topic", "color/image_raw");
+    image_topic_ = nh_->declare_parameter<std::string>("image_topic", "color/image_raw");
     std::string camera_info_topic = nh_->declare_parameter<std::string>("camera_info_topic", "color/camera_info");
-    int queue_size = nh_->declare_parameter<int>("queue_size", 1);
+    queue_size_ = nh_->declare_parameter<int>("queue_size", 1);
     std::string tag_detections_topic = nh_->declare_parameter<std::string>("tag_detections_topic", "tag_detections");
     alpha_ = nh_->declare_parameter<double>("contrast_alpha", 1.5);  // 对比度系数
     beta_  = nh_->declare_parameter<int>("contrast_beta", 0);        // 亮度偏移
@@ -52,14 +52,12 @@ ContinuousDetector::ContinuousDetector(const rclcpp::NodeOptions & options)
     // Image_transport
     it_ = std::make_shared<image_transport::ImageTransport>(nh_);
 
-    // 单独订阅 image
-    image_sub_ = it_->subscribe(image_topic, queue_size,
-                                &ContinuousDetector::ImageCallbackImage, this);
-
     // 单独订阅 camera_info
     camera_info_sub_ = nh_->create_subscription<sensor_msgs::msg::CameraInfo>(
-        camera_info_topic, queue_size,
+        camera_info_topic, queue_size_,
         std::bind(&ContinuousDetector::CameraInfoCallback, this, std::placeholders::_1));
+
+    // 图像订阅默认不创建，等 enable_detection 服务开启后再订阅
 
     tag_detections_publisher_ = nh_->create_publisher<apriltag_ros_interfaces::msg::AprilTagDetectionArray>(tag_detections_topic, 10);
 
@@ -77,6 +75,17 @@ void ContinuousDetector::detectionServiceCallback(
     std::shared_ptr<std_srvs::srv::SetBool::Response> response)
 {
     enable_detection_ = request->data;
+    if (enable_detection_) {
+        // 开启检测时订阅图像
+        if (!image_sub_) {
+            image_sub_ = it_->subscribe(image_topic_, queue_size_,
+                                        &ContinuousDetector::ImageCallbackImage, this);
+        }
+    } else {
+        // 关闭检测时取消订阅图像
+        image_sub_.shutdown();
+        last_image_.reset();
+    }
     response->success = true;
     response->message = enable_detection_ ? "Detection enabled" : "Detection disabled";
     RCLCPP_INFO(nh_->get_logger(), "Detection switch: %s", response->message.c_str());
