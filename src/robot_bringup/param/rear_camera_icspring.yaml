@@ -1,0 +1,27 @@
+rear_camera/usb_cam_node:
+    ros__parameters:
+      video_device: "/dev/video_rear"
+      framerate: 30.0
+      io_method: "mmap"
+      frame_id: "rear_camera"
+      pixel_format: "yuyv2rgb"  # use raw YUYV input so usb_cam can run GPU color conversion
+      av_device_format: "YUV422P"
+      use_opencl_color_convert: false
+      image_width: 640
+      image_height: 480
+      camera_name: "rear_camera"
+      camera_info_url: "package://robot_bringup/param/camera_info.yaml"
+      brightness: 10
+      contrast: 20 # min=0 max=64 step=1 default=30
+      saturation: 0
+      hue: 0
+      gamma: 100
+      gain: -1
+      sharpness: 9
+      backlight_compensation: 0
+      power_line_frequency: 1   # 50Hz
+      auto_white_balance: true
+      white_balance: 4000
+      autoexposure: true
+      exposure: 313
+      exposure_dynamic_framerate: false
