@@ -30,6 +30,7 @@
  */
 
 #include "apriltag_ros/continuous_detector.hpp"
+#include "opencv2/imgcodecs.hpp"
 
 using namespace apriltag_ros;
 
@@ -120,7 +121,20 @@ void ContinuousDetector::TryProcess()
 
     try
     {
-        cv_image_ = cv_bridge::toCvCopy(image_rect, image_rect->encoding);
+        if (image_rect->encoding == "jpeg" || image_rect->encoding == "jpg") {
+            // Decode JPEG data directly with OpenCV
+            cv::Mat jpeg_data(1, image_rect->data.size(), CV_8UC1,
+                const_cast<uint8_t*>(image_rect->data.data()));
+            cv::Mat decoded = cv::imdecode(jpeg_data, cv::IMREAD_COLOR);
+            if (decoded.empty()) {
+                RCLCPP_ERROR(nh_->get_logger(), "Failed to decode JPEG image");
+                return;
+            }
+            cv_image_ = std::make_shared<cv_bridge::CvImage>(
+                image_rect->header, "bgr8", decoded);
+        } else {
+            cv_image_ = cv_bridge::toCvCopy(image_rect, image_rect->encoding);
+        }
     }
     catch (cv_bridge::Exception& e)
     {
