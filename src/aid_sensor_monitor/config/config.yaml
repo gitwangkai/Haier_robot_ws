@@ -3,7 +3,7 @@ aid_sensor_monitor_node:
     sensor_list:
         camera:
             "0": 
-              topic: /rear_camera/image_raw
+              topic: /rear_camera/image_raw_bak
               desc: "回充摄像头"
               timeout: 0.5
               switch: true

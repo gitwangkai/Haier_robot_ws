@@ -30,9 +30,9 @@ SensorDiagnosticsNode::SensorDiagnosticsNode()
         std::bind(&SensorDiagnosticsNode::gyroscope_callback, this, _1));
 
     // 后置摄像头
-    rear_camera_sub_ = this->create_subscription<sensor_msgs::msg::Image>(
-        "/rear_camera/image_raw", qos,
-        std::bind(&SensorDiagnosticsNode::rear_camera_callback, this, _1));
+    // rear_camera_sub_ = this->create_subscription<sensor_msgs::msg::Image>(
+    //     "/rear_camera/image_raw", qos,
+    //     std::bind(&SensorDiagnosticsNode::rear_camera_callback, this, _1));
 
     // RGBD 点云 1
     rgbd_aurora1_sub_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(
