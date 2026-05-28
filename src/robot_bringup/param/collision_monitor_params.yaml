@@ -66,6 +66,7 @@ cloud_filter_up_rgbd_node:
     ground_thresh: 0.03  # 去除地面厚度
     ground_curvature_threshold: 0.03  # 去除地面曲率阈值
     curvature_k_search: 30  # 曲率法线估计邻域点数(KSearch)
+    use_opencl_point_filters: false
     is_filter_blind_area: true
     
     blind_area_max_point: [0.22, 0.22, 1.05]
