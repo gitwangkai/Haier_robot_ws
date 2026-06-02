@@ -138,6 +138,7 @@ int LocalizationConfidenceNode::getGridValueByCell(int col, int row) const
       row < 0 || row >= static_cast<int>(info.height)) {
     return -1;  // 越界
   }
+  // 索引公式 index = row * widt +col
   return static_cast<int>(
     map_->data[static_cast<size_t>(row) * info.width + static_cast<size_t>(col)]);
 }
@@ -148,7 +149,7 @@ LocalizationConfidenceNode::EvalResult LocalizationConfidenceNode::evaluateScan(
 {
   EvalResult result;
 
-  // 从四元数提取 yaw（仅适用于 2D 机器人）
+  // 从四元数提取 yaw
   const auto & q = tf.transform.rotation;
   const auto & t = tf.transform.translation;
   double yaw = std::atan2(
@@ -178,7 +179,7 @@ LocalizationConfidenceNode::EvalResult LocalizationConfidenceNode::evaluateScan(
   const double oy  = minfo.origin.position.y;
 
   for (int i = 0; i < n; i += step) {
-    float r = scan.ranges[i];
+    float r = scan.ranges[i];  // 距离 
 
     // 过滤无效测距
     if (!std::isfinite(r) ||
@@ -188,17 +189,17 @@ LocalizationConfidenceNode::EvalResult LocalizationConfidenceNode::evaluateScan(
     }
 
     double angle = scan.angle_min +
-                   static_cast<double>(i) * scan.angle_increment;
-    double lx = r * std::cos(angle);
+                   static_cast<double>(i) * scan.angle_increment; // 角度
+    double lx = r * std::cos(angle); // 激光坐标系下的x/y
     double ly = r * std::sin(angle);
 
     total_count++;
 
-    // 投影到地图坐标系（2D 刚体变换）
-    double mx = cos_yaw * lx - sin_yaw * ly + tx;
+    // 投影到地图坐标系 (mx, my) = R(yaw) · (lx, ly) + (tx, ty)
+    double mx = cos_yaw * lx - sin_yaw * ly + tx; 
     double my = sin_yaw * lx + cos_yaw * ly + ty;
 
-    // 计算栅格索引
+    // 计算栅格索引 index = row * width + col 
     int cell_col = static_cast<int>(std::floor((mx - ox) / res));
     int cell_row = static_cast<int>(std::floor((my - oy) / res));
     int grid_val = getGridValueByCell(cell_col, cell_row);
@@ -207,8 +208,8 @@ LocalizationConfidenceNode::EvalResult LocalizationConfidenceNode::evaluateScan(
       continue;
     }
 
-    // 检查 3×3 邻域：容忍 1 个栅格（~5cm）的定位/地图量化误差
-    bool is_hit = false;
+    // 邻域搜索能容忍小偏差
+    bool is_hit = false;  // dc（delta column）和 dr（delta row）
     for (int dr = -1; dr <= 1 && !is_hit; ++dr) {
       for (int dc = -1; dc <= 1 && !is_hit; ++dc) {
         if (getGridValueByCell(cell_col + dc, cell_row + dr) > occ_thresh) {
