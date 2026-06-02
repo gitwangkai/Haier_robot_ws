@@ -1,4 +1,5 @@
 #include "robot_bringup/map_utils.hpp"
+#include "aid_robot_msgs/msg/localization_confidence.hpp"
 #include "aid_robot_msgs/srv/get_dock_pose.hpp"
 #include "aid_robot_msgs/srv/set_dock_pose.hpp"
 #include "aid_robot_msgs/srv/set_string.hpp"
@@ -39,6 +40,11 @@ class DockServiceServer : public rclcpp::Node {
     dock_service_ = create_service<aid_robot_msgs::srv::SetString>(
         "cmd_dock", std::bind(&DockServiceServer::handleCmdDockService, this,
                               std::placeholders::_1, std::placeholders::_2));
+    loc_confidence_sub_ = this->create_subscription<aid_robot_msgs::msg::LocalizationConfidence>(
+      "localization_confidence", rclcpp::QoS(10),
+      [this](const aid_robot_msgs::msg::LocalizationConfidence::SharedPtr msg) {
+        localization_trusted_ = msg->trusted;
+      });
     battery_state_sub_ = this->create_subscription<sensor_msgs::msg::BatteryState>(
       "battery_state", 1,
       [this](const sensor_msgs::msg::BatteryState::SharedPtr state) {
@@ -93,6 +99,8 @@ class DockServiceServer : public rclcpp::Node {
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr result_publisher_;
   rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr
         battery_state_sub_;
+  rclcpp::Subscription<aid_robot_msgs::msg::LocalizationConfidence>::SharedPtr
+        loc_confidence_sub_;
   GoalHandleDock::SharedPtr goal_handle_;
   rclcpp::TimerBase::SharedPtr status_timer_;
   std::string current_status_;
@@ -108,6 +116,7 @@ class DockServiceServer : public rclcpp::Node {
   uint8_t last_sub_status_cnt_ = 0;
   bool is_charging_ = false;
   double charging_threshold_ = 0.01;
+  bool localization_trusted_ = false;
   
   void timer_publish() {
     auto msg = std_msgs::msg::String();
@@ -473,6 +482,16 @@ class DockServiceServer : public rclcpp::Node {
   void handleCmdDockService(
       const std::shared_ptr<aid_robot_msgs::srv::SetString::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+      // 等待定位可信，最多重试 10 次，每次间隔 100ms
+      for (int i = 0; i < 10; i++) {
+        if (localization_trusted_) break;
+        usleep(1e5);
+      }
+      if (!localization_trusted_) {
+        response->success = false;
+        response->message = "502 Current localization is not trusted";
+        return;
+      }
     dock_result_ = "";
     if (request->data == "set_dock_pose") {
       handleSetDockPoseService(nullptr, response);
