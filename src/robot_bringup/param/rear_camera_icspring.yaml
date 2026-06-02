@@ -25,3 +25,4 @@ rear_camera/usb_cam_node:
       autoexposure: true
       exposure: 313
       exposure_dynamic_framerate: false
+      rotate_180: true
