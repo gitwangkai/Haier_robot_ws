@@ -21,7 +21,13 @@
 #include <thread>
 #include <chrono>
 #include "can_msgs/msg/frame.hpp"
+#include <string>
 namespace sensor_diagnostics {
+
+struct VersionMsg {
+    uint32_t SEND_ID;
+    uint32_t RECV_ID;
+};
 
 class SensorDiagnosticsNode : public rclcpp::Node
 {
@@ -68,9 +74,9 @@ private:
     void getSelfCheckApkVersionCallback(
         const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
         std::shared_ptr<std_srvs::srv::Trigger::Response> response);
-    void getMcuVersionCallback(
-        const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
-        std::shared_ptr<std_srvs::srv::Trigger::Response> response);
+    void getEmbeddedVersion(
+        const std::shared_ptr<aid_robot_msgs::srv::SetString::Request> request,
+        std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response);
     // 订阅者
     rclcpp::Subscription<sensor_msgs::msg::Range>::SharedPtr        ultrasonic_sub_;
     rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr    lidar_sub_;
@@ -99,8 +105,8 @@ private:
     rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr haier_apk_version_srv_;
 
     rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr selfcheck_apk_version_srv_;
-    rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr mcu_version_srv_;
-    // MCU版本查询：CAN topic收发
+    rclcpp::Service<aid_robot_msgs::srv::SetString>::SharedPtr get_embedded_version_;
+    // MCU版本查询：CAN topic 收发
     rclcpp::Publisher<can_msgs::msg::Frame>::SharedPtr can3_transmit_pub_;
     rclcpp::Subscription<can_msgs::msg::Frame>::SharedPtr can3_receive_sub_;
     rclcpp::CallbackGroup::SharedPtr mcu_cb_group_;
@@ -109,6 +115,7 @@ private:
     bool mcu_resp_ready_ = false;
     uint32_t mcu_wait_id_ = 0;
     can_msgs::msg::Frame mcu_resp_frame_;
+    std::unordered_map<std::string,VersionMsg> version_map_;
     // 每个传感器的消息计数（评估周期内累积）
     size_t ultrasonic_count_   = 0;
     size_t lidar_count_        = 0;
@@ -146,7 +153,7 @@ private:
     double cliff_rr_hz_     = 0.0;
 
     // 参数
-    double eval_period_sec_      = 3.0;   // 评估周期（秒）
+    double eval_period_sec_      = 10.0;   // 评估周期（秒）
     double default_threshold_hz_ = 1.0;   // 默认最低频率阈值
     double rgbd_threshold_hz_    = 1.0;   // RGBD 最低频率阈值
     double upper_limit_ = -100.0;
