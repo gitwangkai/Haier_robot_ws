@@ -16,6 +16,7 @@
 
 #include "cartographer/mapping/internal/2d/scan_matching/occupied_space_cost_function_2d.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <dlfcn.h>
 
@@ -35,6 +36,11 @@ namespace {
 
 constexpr char kForceCpuEnvVar[] =
     "CARTOGRAPHER_OCCUPIED_SPACE_COST_2D_FORCE_CPU";
+constexpr char kUseOpenClEnvVar[] =
+  "CARTOGRAPHER_OCCUPIED_SPACE_COST_2D_USE_OPENCL";
+constexpr char kDebugCompareEnvVar[] =
+  "CARTOGRAPHER_OCCUPIED_SPACE_COST_2D_DEBUG_COMPARE";
+constexpr size_t kMinPointCountForOpenCl = 8192;
 
 bool EnvVarIsTruthy(const char* const env_var_name) {
   const char* const value = std::getenv(env_var_name);
@@ -145,6 +151,35 @@ struct OpenClOccupiedSpaceCost2DApi {
   }
 };
 
+class CopiedGridArrayAdapter {
+ public:
+  enum { DATA_DIMENSION = 1 };
+
+  CopiedGridArrayAdapter(const std::vector<float>& grid_values,
+                         const int num_x_cells,
+                         const int num_y_cells,
+                         const float max_correspondence_cost)
+      : grid_values_(grid_values),
+        num_x_cells_(num_x_cells),
+        num_y_cells_(num_y_cells),
+        max_correspondence_cost_(max_correspondence_cost) {}
+
+  void GetValue(const int row, const int column, double* const value) const {
+    if (row < 0 || column < 0 || row >= num_y_cells_ || column >= num_x_cells_) {
+      *value = max_correspondence_cost_;
+      return;
+    }
+    *value = static_cast<double>(
+        grid_values_[static_cast<size_t>(row) * num_x_cells_ + column]);
+  }
+
+ private:
+  const std::vector<float>& grid_values_;
+  const int num_x_cells_;
+  const int num_y_cells_;
+  const float max_correspondence_cost_;
+};
+
 const OpenClOccupiedSpaceCost2DApi& GetOpenClOccupiedSpaceCost2DApi() {
   static const OpenClOccupiedSpaceCost2DApi api = [] {
     OpenClOccupiedSpaceCost2DApi loaded_api;
@@ -182,7 +217,8 @@ class OpenClOccupiedSpaceCostFunction2D : public ceres::CostFunction {
       const sensor::PointCloud& point_cloud,
       const Grid2D& grid) {
     const auto& api = GetOpenClOccupiedSpaceCost2DApi();
-    if (!api.available() || point_cloud.empty()) {
+    if (!api.available() || point_cloud.empty() ||
+        point_cloud.size() < kMinPointCountForOpenCl) {
       return nullptr;
     }
 
@@ -220,7 +256,9 @@ class OpenClOccupiedSpaceCostFunction2D : public ceres::CostFunction {
     }
 
     return new OpenClOccupiedSpaceCostFunction2D(
-        api, handle, std::move(local_points));
+      api, handle, std::move(local_points), std::move(grid_values),
+      num_x_cells, num_y_cells, limits.resolution(), limits.max().x(),
+      limits.max().y(), grid.GetMaxCorrespondenceCost(), scaling_factor);
   }
 
   ~OpenClOccupiedSpaceCostFunction2D() override {
@@ -252,6 +290,11 @@ class OpenClOccupiedSpaceCostFunction2D : public ceres::CostFunction {
       return false;
     }
 
+    if (EnvVarIsTruthy(kDebugCompareEnvVar)) {
+      DebugCompareAgainstCeresReference(pose, residuals, dresidual_dworld_x_ptr,
+                                        dresidual_dworld_y_ptr);
+    }
+
     if (jacobians != nullptr && jacobians[0] != nullptr) {
       const double cos_theta = std::cos(pose[2]);
       const double sin_theta = std::sin(pose[2]);
@@ -271,15 +314,113 @@ class OpenClOccupiedSpaceCostFunction2D : public ceres::CostFunction {
  private:
   OpenClOccupiedSpaceCostFunction2D(const OpenClOccupiedSpaceCost2DApi& api,
                                     AidOpenClOccupiedSpaceCost2DHandle* handle,
-                                    std::vector<Eigen::Vector2f> points)
-      : api_(api), handle_(handle), points_(std::move(points)) {
+                                    std::vector<Eigen::Vector2f> points,
+                                    std::vector<float> grid_values,
+                                    const int num_x_cells,
+                                    const int num_y_cells,
+                                    const double resolution,
+                                    const double max_x,
+                                    const double max_y,
+                                    const float max_correspondence_cost,
+                                    const double scaling_factor)
+      : api_(api),
+        handle_(handle),
+        points_(std::move(points)),
+        grid_values_(std::move(grid_values)),
+        num_x_cells_(num_x_cells),
+        num_y_cells_(num_y_cells),
+        resolution_(resolution),
+        max_x_(max_x),
+        max_y_(max_y),
+        max_correspondence_cost_(max_correspondence_cost),
+        scaling_factor_(scaling_factor) {
     set_num_residuals(points_.size());
     mutable_parameter_block_sizes()->push_back(3);
+  }
+
+  void DebugCompareAgainstCeresReference(
+      const double* pose,
+      const double* residuals,
+      const double* dresidual_dworld_x,
+      const double* dresidual_dworld_y) const {
+    static std::atomic<int> remaining_logs{3};
+    int remaining = remaining_logs.load();
+    while (remaining > 0 &&
+           !remaining_logs.compare_exchange_weak(remaining, remaining - 1)) {
+    }
+    if (remaining <= 0) {
+      return;
+    }
+
+    const CopiedGridArrayAdapter adapter(grid_values_, num_x_cells_,
+                                         num_y_cells_,
+                                         max_correspondence_cost_);
+    ceres::BiCubicInterpolator<CopiedGridArrayAdapter> interpolator(adapter);
+    const double cos_theta = std::cos(pose[2]);
+    const double sin_theta = std::sin(pose[2]);
+    double max_residual_diff = 0.;
+    double max_dx_diff = 0.;
+    double max_dy_diff = 0.;
+    size_t max_residual_index = 0;
+    size_t max_dx_index = 0;
+    size_t max_dy_index = 0;
+    for (size_t i = 0; i < points_.size(); ++i) {
+      const double point_x = points_[i].x();
+      const double point_y = points_[i].y();
+      const double world_x = cos_theta * point_x - sin_theta * point_y + pose[0];
+      const double world_y = sin_theta * point_x + cos_theta * point_y + pose[1];
+      const double row_coordinate = (max_x_ - world_x) / resolution_ - 0.5;
+      const double column_coordinate = (max_y_ - world_y) / resolution_ - 0.5;
+      double reference_value = 0.;
+      double reference_drow = 0.;
+      double reference_dcolumn = 0.;
+      interpolator.Evaluate(row_coordinate, column_coordinate, &reference_value,
+                            &reference_drow, &reference_dcolumn);
+      const double reference_residual = scaling_factor_ * reference_value;
+      const double reference_dx = scaling_factor_ * reference_drow *
+                                  (-1.0 / resolution_);
+      const double reference_dy = scaling_factor_ * reference_dcolumn *
+                                  (-1.0 / resolution_);
+
+      const double residual_diff = std::abs(residuals[i] - reference_residual);
+      if (residual_diff > max_residual_diff) {
+        max_residual_diff = residual_diff;
+        max_residual_index = i;
+      }
+      if (dresidual_dworld_x != nullptr) {
+        const double dx_diff = std::abs(dresidual_dworld_x[i] - reference_dx);
+        if (dx_diff > max_dx_diff) {
+          max_dx_diff = dx_diff;
+          max_dx_index = i;
+        }
+      }
+      if (dresidual_dworld_y != nullptr) {
+        const double dy_diff = std::abs(dresidual_dworld_y[i] - reference_dy);
+        if (dy_diff > max_dy_diff) {
+          max_dy_diff = dy_diff;
+          max_dy_index = i;
+        }
+      }
+    }
+
+    LOG(INFO) << "occupied_space_cost_2d helper-vs-ceres diff: points="
+              << points_.size() << ", max_residual_diff=" << max_residual_diff
+              << " @" << max_residual_index << ", max_dx_diff="
+              << max_dx_diff << " @" << max_dx_index << ", max_dy_diff="
+              << max_dy_diff << " @" << max_dy_index;
   }
 
   const OpenClOccupiedSpaceCost2DApi& api_;
   AidOpenClOccupiedSpaceCost2DHandle* const handle_;
   const std::vector<Eigen::Vector2f> points_;
+  const std::vector<float> grid_values_;
+  const int num_x_cells_;
+  const int num_y_cells_;
+  const double resolution_;
+  const double max_x_;
+  const double max_y_;
+  const float max_correspondence_cost_;
+  const double scaling_factor_;
 };
 
 }  // namespace
@@ -287,7 +428,8 @@ class OpenClOccupiedSpaceCostFunction2D : public ceres::CostFunction {
 ceres::CostFunction* CreateOccupiedSpaceCostFunction2D(
     const double scaling_factor, const sensor::PointCloud& point_cloud,
     const Grid2D& grid) {
-  if (!EnvVarIsTruthy(kForceCpuEnvVar)) {
+  if (EnvVarIsTruthy(kUseOpenClEnvVar) &&
+      !EnvVarIsTruthy(kForceCpuEnvVar)) {
     if (ceres::CostFunction* const opencl_cost_function =
             OpenClOccupiedSpaceCostFunction2D::CreateIfAvailable(
                 scaling_factor, point_cloud, grid)) {

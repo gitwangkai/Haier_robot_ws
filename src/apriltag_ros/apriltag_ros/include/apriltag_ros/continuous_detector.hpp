@@ -88,7 +88,9 @@ class ContinuousDetector
         sensor_msgs::msg::CameraInfo::ConstSharedPtr last_camera_info_;
         double alpha_;
         int beta_;
-        bool enable_detection_;
+        bool enable_detection_ = false;
+        std::string image_topic_;
+        int queue_size_;
     
         rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr detection_service_;
         std::shared_ptr<image_transport::ImageTransport> it_;

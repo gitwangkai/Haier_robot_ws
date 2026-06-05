@@ -11,7 +11,7 @@ import threading
 import rclpy
 from rclpy.node import Node, QoSProfile
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
-from std_msgs.msg import String
+from std_msgs.msg import String, Bool
 from flask import Flask, jsonify, request, render_template_string
 from flask_cors import CORS
 
@@ -124,6 +124,7 @@ HTML = r'''<!DOCTYPE html>
     <button id="btn-pico"    class="btn-pico"    onclick="switchMode('pico')">切换 Pico 模式</button>
     <button id="btn-fisheye" class="btn-fisheye" onclick="switchMode('fisheye')">切换 鱼眼 模式</button>
     <button class="btn-refresh" onclick="fetchStatus();fetchArmStatus()">刷新</button>
+    <button id="btn-vis" class="btn-pico" onclick="toggleVis()">开启可视化</button>
   </div>
   <div class="msg" id="msg-switch"></div>
 </div>
@@ -133,10 +134,14 @@ HTML = r'''<!DOCTYPE html>
   <h3 style="margin-top:0">驱动状态 <small style="font-size:.7em;color:#999">/arm_status</small>
     <span class="spinner" id="spin-drv"></span></h3>
   <table>
-    <tr><th>手臂</th><th>驱动状态</th><th>鱼眼在线</th></tr>
-    <tr><td>左臂</td><td id="drv-l-status">—</td><td id="drv-l-fish">—</td></tr>
-    <tr><td>右臂</td><td id="drv-r-status">—</td><td id="drv-r-fish">—</td></tr>
+    <tr><th>手臂</th><th>驱动状态</th><th>错误码</th><th>机器人状态</th><th>鱼眼在线</th></tr>
+    <tr><td>左臂</td><td id="drv-l-status">—</td><td id="drv-l-err">—</td><td id="drv-l-state">—</td><td id="drv-l-fish">—</td></tr>
+    <tr><td>右臂</td><td id="drv-r-status">—</td><td id="drv-r-err">—</td><td id="drv-r-state">—</td><td id="drv-r-fish">—</td></tr>
   </table>
+  <div style="margin-top:10px">
+    <div><strong>左臂关节(°):</strong> <span id="drv-l-joints" style="font-family:monospace;font-size:.85em">—</span></div>
+    <div><strong>右臂关节(°):</strong> <span id="drv-r-joints" style="font-family:monospace;font-size:.85em">—</span></div>
+  </div>
   <div class="msg" id="msg-drv"></div>
 </div>
 
@@ -250,6 +255,23 @@ function armPower(side, on) {
 
 fetchStatus();
 fetchArmStatus();
+setInterval(fetchArmStatus, 2000);
+
+let visEnabled = false;
+function toggleVis() {
+  const newState = !visEnabled;
+  fetch('/api/toggle_vis', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({enabled: newState})
+  }).then(r=>r.json()).then(data=>{
+    if (data.code===200) { visEnabled = newState; updateVisBtn(); }
+  }).catch(()=>{});
+}
+function updateVisBtn() {
+  const btn = document.getElementById('btn-vis');
+  btn.textContent = visEnabled ? '关闭可视化' : '开启可视化';
+  btn.className = visEnabled ? 'btn-off' : 'btn-pico';
+}
 
 function drvBadge(val) {
   const map = {idle:'空闲', ready:'就绪', resetting:'复位中', stopping:'关机中'};
@@ -271,6 +293,22 @@ function fetchArmStatus() {
       const fish = data.fisheye || {};
       document.getElementById('drv-l-fish').innerHTML = boolBadge(fish.left_online,'在线','badge-conn','离线','badge-disc');
       document.getElementById('drv-r-fish').innerHTML = boolBadge(fish.right_online,'在线','badge-conn','离线','badge-disc');
+      // 错误码 / 状态码 / 关节角度
+      function fillRobotInfo(prefix, info) {
+        if (!info) {
+          document.getElementById(prefix+'-err').textContent = '—';
+          document.getElementById(prefix+'-state').textContent = '—';
+          document.getElementById(prefix+'-joints').textContent = '—';
+          return;
+        }
+        const ec = info.error_code;
+        document.getElementById(prefix+'-err').innerHTML = ec === 0 ? badge('0','badge-ok') : badge(ec,'badge-busy');
+        document.getElementById(prefix+'-state').textContent = info.robot_state;
+        const angles = info.joint_angles_deg || [];
+        document.getElementById(prefix+'-joints').textContent = angles.map(a => a.toFixed(2)).join(', ') || '—';
+      }
+      fillRobotInfo('drv-l', data.left_robot_info);
+      fillRobotInfo('drv-r', data.right_robot_info);
     })
     .catch(() => {
       document.getElementById('spin-drv').style.display = 'none';
@@ -316,6 +354,16 @@ def api_switch():
     return jsonify(result)
 
 
+@app.route('/api/toggle_vis', methods=['POST'])
+def api_toggle_vis():
+    if _ros_node is None:
+        return jsonify({'code': 503, 'msg': 'ROS node not ready'})
+    body = request.get_json(silent=True) or {}
+    enabled = bool(body.get('enabled', False))
+    _ros_node.publish_vis_toggle(enabled)
+    return jsonify({'code': 200, 'msg': 'ok', 'enabled': enabled})
+
+
 @app.route('/api/arm_status')
 def api_arm_status():
     if _ros_node is None:
@@ -359,6 +407,7 @@ class ServoStatusNode(Node):
             depth=1,
         )
         self.create_subscription(String, '/arm_status', self._on_arm_status, _RT_QOS)
+        self._vis_pub = self.create_publisher(Bool, '/enable_meshcat_display', 1)
         self.get_logger().info('ServoStatusNode started')
 
     def _on_arm_status(self, msg: String):
@@ -402,6 +451,12 @@ class ServoStatusNode(Node):
 
     def call_arm_control(self, payload: dict):
         return self._call_service(self._control_client, payload)
+
+    def publish_vis_toggle(self, enabled: bool):
+        msg = Bool()
+        msg.data = enabled
+        self._vis_pub.publish(msg)
+        self.get_logger().info(f'Published /enable_meshcat_display: {enabled}')
 
 
 # ---------------------------------------------------------------------------
