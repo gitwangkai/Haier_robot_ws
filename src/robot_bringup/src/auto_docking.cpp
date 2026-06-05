@@ -482,16 +482,16 @@ class DockServiceServer : public rclcpp::Node {
   void handleCmdDockService(
       const std::shared_ptr<aid_robot_msgs::srv::SetString::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
-      // 等待定位可信，最多重试 10 次，每次间隔 100ms
-      for (int i = 0; i < 10; i++) {
-        if (localization_trusted_) break;
-        usleep(1e5);
-      }
-      if (!localization_trusted_) {
-        response->success = false;
-        response->message = "502 Current localization is not trusted";
-        return;
-      }
+      // // 等待定位可信，最多重试 10 次，每次间隔 100ms
+      // for (int i = 0; i < 10; i++) {
+      //   if (localization_trusted_) break;
+      //   usleep(1e5);
+      // }
+      // if (!localization_trusted_) {
+      //   response->success = false;
+      //   response->message = "502 Current localization is not trusted";
+      //   return;
+      // }
     dock_result_ = "";
     if (request->data == "set_dock_pose") {
       handleSetDockPoseService(nullptr, response);
