@@ -270,6 +270,26 @@ private:
 		can_pub_->publish(can_data);
 	}
 
+	void cliff_sensor_pub(const std::array<uint8_t, 8>& data) {
+		auto cliff_msg = aid_robot_msgs::msg::BoolSensor();
+		cliff_msg.header.stamp = this->now();
+
+		cliff_msg.header.frame_id = "cliff_front_left_link";
+		cliff_msg.data = (data[0] << 8) | data[1];
+		cliff_front_left_pub_->publish(cliff_msg);
+
+		cliff_msg.header.frame_id = "cliff_rear_left_link";
+		cliff_msg.data = (data[2] << 8) | data[3];
+		cliff_rear_left_pub_->publish(cliff_msg);
+
+		cliff_msg.header.frame_id = "cliff_front_right_link";
+		cliff_msg.data = (data[4] << 8) | data[5];
+		cliff_front_right_pub_->publish(cliff_msg);
+
+		cliff_msg.header.frame_id = "cliff_rear_right_link";
+		cliff_msg.data = (data[6] << 8) | data[7];
+		cliff_rear_right_pub_->publish(cliff_msg);
+	}
 	int volPercent(float voltage) {
 		constexpr float kMaxV = 24.5f;
 		constexpr float kMinV = 20.5f;
@@ -480,24 +500,7 @@ private:
 				}
 			}
 		} else if (std_id == 0x107) {
-			auto cliff_msg = aid_robot_msgs::msg::BoolSensor();
-			cliff_msg.header.stamp = this->now();
-
-			cliff_msg.header.frame_id = "cliff_front_left_link";
-			cliff_msg.data = (data[0] << 8) | data[1];
-			cliff_front_left_pub_->publish(cliff_msg);
-
-			cliff_msg.header.frame_id = "cliff_rear_left_link";
-			cliff_msg.data = (data[2] << 8) | data[3];
-			cliff_front_right_pub_->publish(cliff_msg);
-
-			cliff_msg.header.frame_id = "cliff_front_right_link";
-			cliff_msg.data = (data[4] << 8) | data[5];
-			cliff_rear_left_pub_->publish(cliff_msg);
-
-			cliff_msg.header.frame_id = "cliff_rear_right_link";
-			cliff_msg.data = (data[6] << 8) | data[7];
-			cliff_rear_right_pub_->publish(cliff_msg);
+			cliff_sensor_pub(data);
 		} 
 	}
 
