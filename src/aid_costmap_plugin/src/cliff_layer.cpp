@@ -113,7 +113,7 @@ namespace aid_costmap_plugin
       return;
     }
 
-    sensors_[msg->header.frame_id] = msg->triggered;
+    sensors_[msg->header.frame_id] = msg->data;
   }
   void CliffLayer::activate() {
 

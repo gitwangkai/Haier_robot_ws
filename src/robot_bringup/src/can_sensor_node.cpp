@@ -270,23 +270,24 @@ private:
 		can_pub_->publish(can_data);
 	}
 
-	void cliff_sensor_pub(uint8_t data) {
+	void cliff_sensor_pub(const std::array<uint8_t, 8>& data) {
 		auto cliff_msg = aid_robot_msgs::msg::BoolSensor();
 		cliff_msg.header.stamp = this->now();
+
 		cliff_msg.header.frame_id = "cliff_front_left_link";
-		cliff_msg.triggered = (data & 0x04) != 0;
+		cliff_msg.data = (data[0] << 8) | data[1];
 		cliff_front_left_pub_->publish(cliff_msg);
 
-		cliff_msg.header.frame_id = "cliff_front_right_link";
-		cliff_msg.triggered = (data & 0x01) != 0;
-		cliff_front_right_pub_->publish(cliff_msg);
-
 		cliff_msg.header.frame_id = "cliff_rear_left_link";
-		cliff_msg.triggered = (data & 0x02) != 0;
+		cliff_msg.data = (data[2] << 8) | data[3];
 		cliff_rear_left_pub_->publish(cliff_msg);
 
+		cliff_msg.header.frame_id = "cliff_front_right_link";
+		cliff_msg.data = (data[4] << 8) | data[5];
+		cliff_front_right_pub_->publish(cliff_msg);
+
 		cliff_msg.header.frame_id = "cliff_rear_right_link";
-		cliff_msg.triggered = (data & 0x08) != 0;
+		cliff_msg.data = (data[6] << 8) | data[7];
 		cliff_rear_right_pub_->publish(cliff_msg);
 	}
 	int volPercent(float voltage) {
@@ -383,7 +384,6 @@ private:
 			range_msg.range = static_cast<float>((data[5] << 8) | data[6]) / 1000.0f;
 			if ((data[0] & 4) == 0) ultrasonic_rear_right_->publish(range_msg);
 
-			cliff_sensor_pub(data[7]);
 
 		}
 		// 解析IMU数据 (ID: 0x102)
@@ -499,7 +499,9 @@ private:
 					}
 				}
 			}
-		}
+		} else if (std_id == 0x107) {
+			cliff_sensor_pub(data);
+		} 
 	}
 
 	ControlState NumToState(int type){
