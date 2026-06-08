@@ -725,7 +725,18 @@ bool TebLocalPlannerROS::transformGlobalPlan(const std::vector<geometry_msgs::ms
 //    plan_pose.header.frame_id, plan_to_global_transform);
 
     //let's get the pose of the robot in the frame of the plan
-    geometry_msgs::msg::PoseStamped robot_pose = tf_->transform(global_pose, plan_pose.header.frame_id);
+    geometry_msgs::msg::PoseStamped robot_pose;
+    try {
+        robot_pose = tf_->transform(global_pose, plan_pose.header.frame_id, tf2::durationFromSec(cfg_->robot.transform_tolerance));
+    } catch (const tf2::ExtrapolationException& ex) {
+        // Robot pose timestamp may be slightly ahead of latest TF data.
+        // Retry with timestamp set to latest available (rclcpp::Time(0) = tf2::TimePointZero)
+        RCLCPP_WARN_THROTTLE(logger_, *clock_, 5000,
+            "Transform extrapolation for robot pose (time diff). Retrying with latest available TF.");
+        geometry_msgs::msg::PoseStamped tmp_pose = global_pose;
+        tmp_pose.header.stamp = rclcpp::Time(0, 0, RCL_ROS_TIME);
+        robot_pose = tf_->transform(tmp_pose, plan_pose.header.frame_id, tf2::durationFromSec(cfg_->robot.transform_tolerance));
+    }
 
     //we'll discard points on the plan that are outside the local costmap
     double dist_threshold = std::max(costmap.getSizeInCellsX() * costmap.getResolution() / 2.0,
