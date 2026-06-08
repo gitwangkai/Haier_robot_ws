@@ -106,9 +106,42 @@ ensure_iface_ip() {
   ip addr add "${ip_cidr}" dev "${iface}" >/dev/null 2>&1 || true
 }
 
-# ensure_iface_ip eth0 192.168.1.120/24
-ensure_iface_ip eth0 10.251.251.120/24
-ensure_iface_ip eth1 192.168.3.120/24
+ensure_iface_via_raw_broadcast() {
+  local iface="$1"       # 传入 eth0 或 eth1
+  local raw_string="$2"  # 传入完整的 ia:s,ip:... 字符串
+  local timeout_s="${3:-15}"
+
+  echo "开始配置 ${iface}..."
+
+  for i in $(seq 1 "${timeout_s}"); do
+    # 优化检查 1：仅检查是否已经成功分配了任意 IPv4 地址 (inet)，无视网线是否插好
+    if ip -4 addr show dev "${iface}" 2>&1 | grep -q "inet "; then
+      echo "SUCCESS: ${iface} 检测到 IP 已生效 (第 ${i} 次尝试成功)"
+      ip -4 addr show dev "${iface}" | grep "inet "
+      return 0
+    fi
+
+    echo "[$i/${timeout_s}] 正在发送原始广播设置 ${iface}..."
+    
+    # 严格按照你要求的格式执行，保留 and
+    # 移除 >/dev/null 2>&1 以便万一有报错能直接看到
+    and am broadcast -a a.e.c --es "${iface}" "${raw_string}"
+
+    # 关键改动：延长等待时间。Android 处理广播并应用到内核需要时间，
+    # 如果 sleep 太短（如 1 秒），在 IP 还没生效时连续轰炸广播，会导致网络服务卡死。
+    sleep 3
+  done
+
+  echo "ERROR: ${iface} 设置超时，未检测到 IP 生效"
+  return 1
+}
+
+# 设置 eth1
+ensure_iface_via_raw_broadcast "eth1" "ia:s,ip:192.168.3.120,sm:24,gw:192.168.3.1,dns1:114.114.114.114,dns2:8.8.8.8"
+# 设置 eth0
+ensure_iface_via_raw_broadcast "eth0" "ia:s,ip:10.251.251.120,sm:24,gw:10.251.251.1,dns1:114.114.114.114,dns2:8.8.8.8"
+
+
 ensure_systemd_service_running "${ETH2_GUARD_SERVICE_NAME}" "${ETH2_GUARD_SERVICE_SRC}"
 # 删除共享内存（-f 表示不存在时静默跳过）
 rm -f /dev/shm/arm_joint_target_left /dev/shm/arm_joint_target_right \
