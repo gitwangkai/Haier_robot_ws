@@ -32,6 +32,7 @@
 
 import argparse
 import os
+import subprocess
 from pathlib import Path  # noqa: E402
 import sys
 from ament_index_python.packages import get_package_share_directory
@@ -44,10 +45,25 @@ from launch.actions import GroupAction  # noqa: E402
 from launch_ros.actions import Node  # noqa: E402
 
 
-camera_config = os.path.join(get_package_share_directory('robot_bringup'),
-    'param',
-    'rear_camera.yaml'
-)
+def detect_icspring_camera():
+    """Detect if icSpring camera (32e6:9005) is connected."""
+    try:
+        result = subprocess.run(['lsusb'], capture_output=True, text=True, timeout=5)
+        return '32e6:9005' in result.stdout
+    except Exception:
+        return False
+
+
+if detect_icspring_camera():
+    camera_config = os.path.join(get_package_share_directory('robot_bringup'),
+        'param',
+        'rear_camera_icspring.yaml'
+    )
+else:
+    camera_config = os.path.join(get_package_share_directory('robot_bringup'),
+        'param',
+        'rear_camera.yaml'
+    )
 
 
 def generate_launch_description():

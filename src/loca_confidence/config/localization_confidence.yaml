@@ -1,0 +1,43 @@
+localization_confidence_node:
+  ros__parameters:
+    # 占据栅格地图话题
+    map_topic: "/map"
+
+    # 激光话题
+    scan_topic: "scan"
+
+    # 地图坐标系名称
+    map_frame: "map"
+
+    #  激光过滤参数 
+    # 栅格值高于此阈值视为"占据"（OccupancyGrid: 0-100）
+    occupied_threshold: 65.0
+
+    # 激光有效距离范围（米）—— 与 aid_localization.lua 保持一致
+    min_range: 0.1
+    max_range: 12.0
+
+    # 角度降采样步长（每 N 条射线取 1 条），1 = 全部使用
+    angular_step: 1
+
+    #  滤波 & 状态判断参数（TrimmedMeanFilter + 单阈值）
+    # 滑动窗口大小（帧数）：以 10Hz 发布，10帧=1秒的历史数据
+    filter_window_size: 10
+
+    # 最少积累样本数后才开始做可信度判断
+    min_filter_samples: 3
+
+    # 滤波后分数 >= 此值 → TRUSTED，否则 NOT_TRUSTED
+    # 实测：定位正常约 20-81%，完全迷失约 2%
+    trusted_high_threshold: 0.15
+
+    #  异常保护参数 
+    # 激光超时阈值（秒），超时则判为"不可信"
+    laser_timeout_sec: 2.0
+
+    # 最少有效点数，不足则判为"不可信"
+    min_valid_points: 30
+
+    #  输出频率 
+    # 发布频率（Hz）
+    publish_rate: 10.0

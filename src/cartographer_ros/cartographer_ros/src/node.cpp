@@ -20,7 +20,6 @@
 #include <string>
 #include <vector>
 
-#include "opencl_timed_point_cloud_transformer.hpp"
 #include "Eigen/Core"
 #include "absl/memory/memory.h"
 #include "cartographer/common/configuration_file_resolver.h"
@@ -57,12 +56,6 @@ using TrajectoryState =
     ::cartographer::mapping::PoseGraphInterface::TrajectoryState;
 
 namespace {
-
-OpenClTimedPointCloudTransformer& TimedPointCloudTransformer() {
-  static OpenClTimedPointCloudTransformer transformer;
-  return transformer;
-}
-
 // Subscribes to the 'topic' for 'trajectory_id' using the 'node_handle' and
 // calls 'handler' on the 'node' to handle messages. Returns the subscriber.
 template <typename MessageType>
@@ -277,8 +270,8 @@ void Node::PublishLocalTrajectoryData() {
         scan_matched_point_cloud_publisher_->publish(ToPointCloud2Message(
             carto::common::ToUniversal(trajectory_data.local_slam_data->time),
             node_options_.map_frame,
-          TimedPointCloudTransformer().Transform(
-            point_cloud, trajectory_data.local_to_map.cast<float>())));
+            carto::sensor::TransformTimedPointCloud(
+                point_cloud, trajectory_data.local_to_map.cast<float>())));
       }
       extrapolator.AddPose(trajectory_data.local_slam_data->time,
                            trajectory_data.local_slam_data->local_pose);

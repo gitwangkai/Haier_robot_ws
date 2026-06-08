@@ -97,6 +97,7 @@ class OptArmDriver:
         self._target_shm = JointStateSharedMemory(side, create=False, prefix='arm_joint_target')
         self._target_shm.open()
         self._error_code = 0
+        self._robot_state = 0
 
     def __init_arm_limits(self):
         self._arm_max_deg = np.array([194.92, 104.96, 49.96, 89.95, 84.96, 29.96, 6.99])
@@ -296,6 +297,7 @@ class OptArmDriver:
         next_loop_time = time.perf_counter()
         gripper_counter = 0
         GRIPPER_CHECK_INTERVAL = 5  # 100Hz / 5 = 20Hz
+        last_target = None  # 缓存上一次有效读取
 
         while self._threads_running.is_set():
             now = time.perf_counter()
@@ -312,18 +314,22 @@ class OptArmDriver:
                 robot = self._robot
 
             # ── ServoJ 下发 (100Hz) ──
-            # 优先从共享内存读取目标，回退到本地 _target_angles
+            # 优先从共享内存读取目标，读取失败时 hold 上次指令
             shm_data = self._target_shm.read()
             if shm_data is not None and len(shm_data) >= 8:
                 target = list(shm_data[:7])
+                last_target = target  # 更新缓存
                 gripper_cmd_val = shm_data[7]
                 if gripper_cmd_val >= 0:
                     new_status = gripper_cmd_val < 0.5
                     if new_status != self._gripper_status:
                         self.set_gripper_status(new_status)
             else:
-                self._logger.info(f"get shm target joint empty")
-                continue
+                if last_target is not None:
+                    target = last_target
+                else:
+                    self._logger.info("get shm angles is empty")
+                    continue
 
             if len(target) >= 7 and robot is not None:
                 try:
@@ -392,10 +398,9 @@ class OptArmDriver:
         if len(data.robot_joint_pos) >= 7:
             with self._state_lock:
                 self._current_angles = [p * self._d2r for p in data.robot_joint_pos[:7]]
+                self._robot_state = data.robot_state
+                self._error_code = data.error_code
             self._state_event.set()
-        if self._error_code != data.error_code:
-            self._error_code = data.error_code
-            print(f"emi error code:{data.error_code}")
 
     def set_target_angles(self, angles: List[float]) -> None:
         if len(angles) == 7:
@@ -407,6 +412,17 @@ class OptArmDriver:
             self._gripper_command = status
             self._gripper_status = status
         self._gripper_command_event.set()
+
+    def get_robot_info(self) -> dict:
+        with self._state_lock:
+            angles_deg = [a * self._r2d for a in self._current_angles]
+            error_code = self._error_code
+            robot_state = self._robot_state
+        return {
+            "error_code": error_code,
+            "robot_state": robot_state,
+            "joint_angles_deg": angles_deg,
+        }
 
     def get_current_joint(self):
         with self._state_lock:

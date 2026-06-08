@@ -13,12 +13,10 @@ from rclpy.node import Node
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 
 import casadi
-import meshcat.geometry as g
 import numpy as np
 import pinocchio as pin
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from pinocchio import casadi as cpin
-from pinocchio.visualize import MeshcatVisualizer
 
 from std_msgs.msg import Bool
 from aid_robot_msgs.srv import ArmControl
@@ -29,6 +27,7 @@ from hair_arm_control.fisheye.fisheye_interactor import FishEyeInteractor
 from hair_arm_control.pico.pico_reader import PicoReader
 from hair_arm_control.filter.weighted_moving_filter import WeightedMovingFilter
 from hair_arm_control.fisheye.joint_state_shared_memory import JointStateSharedMemory
+from hair_arm_control.web_view.web_visualizer import WebVisualizer
 
 
 @dataclass
@@ -37,7 +36,6 @@ class DualArmConfig:
     model: Optional[pin.Model] = None
     visual_model: Optional[pin.GeometryModel] = None
     collision_model: Optional[pin.GeometryModel] = None
-    vis: Optional[MeshcatVisualizer] = None
     enable_left: bool = False
     enable_right: bool = True
 
@@ -46,8 +44,6 @@ class DualArmIK:
     def __init__(self, config: DualArmConfig):
         self.model = config.model
         self.visual_model = config.visual_model
-        self.vis = config.vis
-        self.meshcat_enabled = False
         self.init_q = config.init_q.copy()
         self.enable_left = config.enable_left
         self.enable_right = config.enable_right
@@ -109,7 +105,6 @@ class DualArmIK:
             self.__InitCollision()
 
         self.__init_ik_model()
-        self.__init_visualization()
 
     def __InitCollision(self):
         self.monitored_pair_ids = []
@@ -178,26 +173,6 @@ class DualArmIK:
         LOG.info(f"[COLLISION] Added {len(self.geom_model.collisionPairs)} collision pairs.")
         self.monitored_pair_ids = list(range(len(self.geom_model.collisionPairs)))
         self.geometry_data = pin.GeometryData(self.geom_model)
-
-    def set_vis(self, vis):
-        """动态设置/清除 meshcat visualizer(用于延迟初始化)"""
-        self.vis = vis
-        if vis is not None:
-            self.__init_visualization()
-
-    def __init_visualization(self):
-        if self.vis is None:
-            return
-        try:
-            if self.enable_left:
-                self.vis.viewer['arm_left'].set_object(g.triad(0.15))
-                self.vis.viewer['arm_left'].set_transform(self.left_zero_mat.homogeneous)
-            if self.enable_right:
-                self.vis.viewer['arm_right'].set_object(g.triad(0.15))
-                self.vis.viewer['arm_right'].set_transform(self.right_zero_mat.homogeneous)
-        except Exception:
-            LOG.info("Meshcat visualization initialization failed; disabling vis.")
-            self.vis = None
 
     def __init_ik_model(self):
         self.cmodel = cpin.Model(self.model)
@@ -320,10 +295,6 @@ class DualArmIK:
                 LOG.info(f"IK solution rejected due to collision ({side})")
                 return current_full_q, False
 
-            if self.vis is not None and self.meshcat_enabled:
-                target_node = 'arm_left' if side == 'left' else 'arm_right'
-                self.vis.viewer[target_node].set_transform(target_mat)
-
             return result_q, True
 
         except Exception as exc:
@@ -373,9 +344,10 @@ class VRSystem(Node):
                 self._joint_target_shm[side] = shm
         self._current_joint_targets = {'left': [0.0] * 7, 'right': [0.0] * 7}
 
-        # meshcat显示开关（默认关闭，收到True时开启）
-        self._meshcat_display_enabled = False
-        self.create_subscription(Bool, '/enable_meshcat_display', self._on_meshcat_display, 1)
+        # Web可视化显示开关（默认关闭，收到True时开启）
+        self._vis_display_enabled = False
+        self._web_vis = None
+        self.create_subscription(Bool, '/enable_meshcat_display', self._on_vis_display, 1)
 
 
         # /arm_driver_notify 服务（fish_driver_node 调用，同步状态）
@@ -389,7 +361,6 @@ class VRSystem(Node):
             model=self.model,
             visual_model=self.visual_model,
             collision_model=self.collision_model,
-            vis=self.vis,
             enable_left=self.enable_left_arm,
             enable_right=self.enable_right_arm,
         )
@@ -449,6 +420,7 @@ class VRSystem(Node):
         if self.enable_right_arm:
             self._joint_filters['right'] = WeightedMovingFilter(filter_weights, data_size=7)
 
+        self._last_vis_update = 0.0
         self.__show_current_vis(force=True)
         self.__running = False
         self._pico_grip_prev = {'left': False, 'right': False}  # Pico 扳机上一帧状态
@@ -456,43 +428,61 @@ class VRSystem(Node):
         self._filter_log = {'raw': [], 'filtered': [], 'timestamps': []}
 
     def __show_current_vis(self, force=False):
-        if self.vis and (self._meshcat_display_enabled or force):
-            try:
-                self.vis.display(self.current_q)
-            except Exception:
-                self.get_logger().info("Meshcat display failed")
+        if self._web_vis and (self._vis_display_enabled or force):
+            self._update_web_vis()
 
-    def _on_meshcat_display(self, msg: Bool):
-        if self._meshcat_display_enabled == msg.data:
+    def _update_web_vis(self):
+        """将当前关节角和末端IK目标推送到WebVisualizer（和meshcat一样）"""
+        if self._web_vis is None:
             return
-        self._meshcat_display_enabled = msg.data
-        if self.dual_ik is not None:
-            self.dual_ik.meshcat_enabled = msg.data
-        if msg.data:
-            self._ensure_meshcat()
-            # 切回启用时刷新一次当前姿态
-            if self.vis is not None:
-                try:
-                    self.vis.display(self.current_q)
-                except Exception:
-                    pass
-        self.get_logger().info(f"Meshcat display {'enabled' if msg.data else 'disabled'}")
+        left_angles = None
+        right_angles = None
+        if self.enable_left_arm and self.dual_ik:
+            left_angles = self.current_q[self.dual_ik.left_q_indices].tolist()
+        if self.enable_right_arm and self.dual_ik:
+            right_angles = self.current_q[self.dual_ik.right_q_indices].tolist()
+        self._web_vis.update_joints(left_angles, right_angles)
 
-    def _ensure_meshcat(self):
-        """首次启用时创建 meshcat(只创建一次,之后复用同一实例避免泄漏)"""
-        if self.vis is not None:
+    def _on_vis_display(self, msg: Bool):
+        if self._vis_display_enabled == msg.data:
+            return
+        self._vis_display_enabled = msg.data
+        if msg.data:
+            self._ensure_web_vis()
+            self._update_web_vis()
+        else:
+            if self._web_vis is not None:
+                self._web_vis.stop()
+                self._web_vis = None
+        self.get_logger().info(f"Web visualizer {'enabled' if msg.data else 'disabled'}")
+
+    def _ensure_web_vis(self):
+        """首次启用时创建 WebVisualizer"""
+        if self._web_vis is not None:
             return
         try:
-            self.vis = MeshcatVisualizer(self.model, self.visual_model, self.visual_model)
-            self.vis.initViewer(open=False)
-            self.vis.loadViewerModel()
-            self.vis.display(self.current_q)
-            if self.dual_ik is not None:
-                self.dual_ik.set_vis(self.vis)
-            self.get_logger().info(f"Meshcat initialized: {self.vis.viewer.url()}")
+            left_names = [
+                'left_arm_J1_joint', 'left_arm_J2_joint', 'left_arm_J3_joint',
+                'left_arm_J4_joint', 'left_arm_J5_joint',
+                'left_arm_J6_wrist_2_joint', 'left_arm_J6_wrist_1_joint'
+            ] if self.enable_left_arm else []
+            right_names = [
+                'right_arm_J1_joint', 'right_arm_J2_joint', 'right_arm_J3_joint',
+                'right_arm_J4_joint', 'right_arm_J5_joint',
+                'right_arm_J6_wrist_2_joint', 'right_arm_J6_wrist_1_joint'
+            ] if self.enable_right_arm else []
+            self._web_vis = WebVisualizer(
+                urdf_package_name='haier_robot_urdf',
+                urdf_package_dir=self._urdf_package_dir,
+                port=7000,
+                left_joint_names=left_names,
+                right_joint_names=right_names,
+            )
+            self._web_vis.start()
+            self.get_logger().info("WebVisualizer started on port 7000")
         except Exception as e:
-            self.get_logger().info(f"Failed to initialize Meshcat: {e}")
-            self.vis = None
+            self.get_logger().info(f"Failed to initialize WebVisualizer: {e}")
+            self._web_vis = None
 
     def _publish_joint_target(self, side: str, angles: list):
         """将关节目标写入共享内存（fish_driver_node 读取后下发到驱动）"""
@@ -534,8 +524,8 @@ class VRSystem(Node):
             self.init_model_q = pin.neutral(self.model)
             self.current_q = self.init_model_q.copy()
 
-            # meshcat 延迟初始化：仅在 _meshcat_display_enabled=True 时创建
-            self.vis = None
+            # 保存URDF包目录供WebVisualizer使用
+            self._urdf_package_dir = servo_share
         except Exception as e:
             self.get_logger().info(f"Model initialization failed: {e}")
             raise
@@ -809,12 +799,9 @@ class VRSystem(Node):
             # 滤波处理
             self._apply_joint_filter()
 
-            # 可视化（仅在 meshcat 启用时更新）
-            if self.vis is not None and self._meshcat_display_enabled:
-                try:
-                    self.vis.display(self.current_q)
-                except Exception:
-                    pass
+            # 可视化更新
+            if self._web_vis is not None and self._vis_display_enabled:
+                self._update_web_vis()
             # 发布关节：滤波后左右臂一起写入共享内存
             if self.enable_drivers:
                 if self.enable_left_arm:
@@ -990,10 +977,8 @@ class VRSystem(Node):
         if self.dual_ik is None:
             return False
         st = self.state[side]
-        ee_id = self.dual_ik.L_ee_id if side == "left" else self.dual_ik.R_ee_id
         q_indices = self.dual_ik.left_q_indices if side == "left" else self.dual_ik.right_q_indices
         zero_mat = self.dual_ik.left_zero_mat if side == "left" else self.dual_ik.right_zero_mat
-        target_node = 'arm_left' if side == "left" else 'arm_right'
         neutral_q_full = self.init_model_q.copy()
         start_q_full = self.current_q.copy()
 
@@ -1030,26 +1015,16 @@ class VRSystem(Node):
             if self.enable_drivers:
                 self._publish_joint_target(side, arm_angles)
 
-            if self.vis is not None and self._meshcat_display_enabled:
-                try:
-                    pin.forwardKinematics(self.model, self.dual_ik.data, interp_q_full)
-                    pin.updateFramePlacements(self.model, self.dual_ik.data)
-                    current_ee_mat = self.dual_ik.data.oMf[ee_id].homogeneous
-                    self.vis.viewer[target_node].set_transform(current_ee_mat)
-                    self.vis.display(interp_q_full)
-                except Exception:
-                    self.get_logger().info("Visualization update failed during reset step")
+            if self._web_vis is not None and self._vis_display_enabled:
+                self._update_web_vis()
             time.sleep(dt)
 
         self.current_q = safe_trajectory[-1].copy()
         st['actual_start_ee'] = zero_mat.copy()
         st['pressing'] = False
 
-        if self.vis is not None and self._meshcat_display_enabled:
-            try:
-                self.vis.viewer[target_node].set_transform(zero_mat.homogeneous)
-            except Exception:
-                self.get_logger().info("Failed to set Meshcat reset transform")
+        if self._web_vis is not None and self._vis_display_enabled:
+            self._update_web_vis()
 
         self.get_logger().info(f"{side.capitalize()} arm reset complete.")
         return True
@@ -1134,11 +1109,6 @@ class VRSystem(Node):
         return transforms, left_pressing, right_pressing, left_ok, right_ok, left_grip, right_grip
     def Run(self):
         self.__running = True
-        if self.vis is not None:
-            try:
-                self.get_logger().info(f"Meshcat: {self.vis.viewer.url()}")
-            except Exception:
-                self.get_logger().info("Failed to get Meshcat URL")
 
         self.loop_freq = 100.0
         self.loop_period = 1.0 / self.loop_freq
@@ -1181,6 +1151,8 @@ class VRSystem(Node):
     def stop(self):
         self.__running = False
         self.fisheye_gamepad.stop()
+        if self._web_vis is not None:
+            self._web_vis.stop()
         for shm in self._joint_target_shm.values():
             shm.unlink()
             shm.close()

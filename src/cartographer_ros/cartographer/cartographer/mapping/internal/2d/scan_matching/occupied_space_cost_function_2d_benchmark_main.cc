@@ -51,6 +51,8 @@ namespace {
 
 constexpr char kForceCpuEnvVar[] =
     "CARTOGRAPHER_OCCUPIED_SPACE_COST_2D_FORCE_CPU";
+constexpr char kUseOpenClEnvVar[] =
+  "CARTOGRAPHER_OCCUPIED_SPACE_COST_2D_USE_OPENCL";
 
 struct BenchmarkResult {
   std::string label;
@@ -59,7 +61,15 @@ struct BenchmarkResult {
   double checksum = 0.;
 };
 
-void SetForceCpuEnv(const bool force_cpu) {
+void SetBackendEnv(const bool use_opencl, const bool force_cpu) {
+  if (use_opencl) {
+    CHECK_EQ(setenv(kUseOpenClEnvVar, "1", 1), 0)
+        << "Failed to set " << kUseOpenClEnvVar;
+  } else {
+    CHECK_EQ(unsetenv(kUseOpenClEnvVar), 0)
+        << "Failed to unset " << kUseOpenClEnvVar;
+  }
+
   if (force_cpu) {
     CHECK_EQ(setenv(kForceCpuEnvVar, "1", 1), 0)
         << "Failed to set " << kForceCpuEnvVar;
@@ -111,11 +121,12 @@ sensor::PointCloud BuildPointCloud() {
 }
 
 BenchmarkResult RunBenchmark(const std::string& label,
+                             const bool use_opencl,
                              const bool force_cpu,
                              const sensor::PointCloud& point_cloud,
                              const Grid2D& grid,
                              const std::array<double, 3>& pose) {
-  SetForceCpuEnv(force_cpu);
+  SetBackendEnv(use_opencl, force_cpu);
 
   std::unique_ptr<ceres::CostFunction> cost_function(
       CreateOccupiedSpaceCostFunction2D(FLAGS_scaling_factor, point_cloud,
@@ -159,7 +170,7 @@ int main(int argc, char** argv) {
   google::InitGoogleLogging(argv[0]);
   google::SetUsageMessage(
       "Benchmarks the 2D occupied-space cost function Evaluate() path for "
-      "forced CPU and default backend selection.");
+      "forced CPU and explicit OpenCL selection.");
   google::ParseCommandLineFlags(&argc, &argv, true);
 
   CHECK_GT(FLAGS_num_points, 0);
@@ -180,10 +191,11 @@ int main(int argc, char** argv) {
   const std::array<double, 3> pose{{0.5 * width, 0.5 * height, FLAGS_rotation}};
 
   const auto cpu_result = cartographer::mapping::scan_matching::RunBenchmark(
-      "forced_cpu_autodiff", true, point_cloud, grid, pose);
-  const auto default_result =
+      "forced_cpu_autodiff", false, true, point_cloud, grid, pose);
+    const auto opencl_result =
       cartographer::mapping::scan_matching::RunBenchmark(
-          "default_backend", false, point_cloud, grid, pose);
+        "opencl_opt_in", true, false, point_cloud, grid, pose);
+    unsetenv("CARTOGRAPHER_OCCUPIED_SPACE_COST_2D_USE_OPENCL");
   unsetenv("CARTOGRAPHER_OCCUPIED_SPACE_COST_2D_FORCE_CPU");
 
   std::cout << std::fixed << std::setprecision(3);
@@ -195,12 +207,12 @@ int main(int argc, char** argv) {
   std::cout << cpu_result.label << ": total_ms=" << cpu_result.total_ms
             << ", avg_us_per_eval=" << cpu_result.average_us
             << ", checksum=" << cpu_result.checksum << "\n";
-  std::cout << default_result.label << ": total_ms="
-            << default_result.total_ms << ", avg_us_per_eval="
-            << default_result.average_us << ", checksum="
-            << default_result.checksum << "\n";
+  std::cout << opencl_result.label << ": total_ms="
+            << opencl_result.total_ms << ", avg_us_per_eval="
+            << opencl_result.average_us << ", checksum="
+            << opencl_result.checksum << "\n";
   std::cout << "speedup_vs_forced_cpu="
-            << cpu_result.average_us / default_result.average_us << "x\n";
+            << cpu_result.average_us / opencl_result.average_us << "x\n";
 
   return EXIT_SUCCESS;
 }

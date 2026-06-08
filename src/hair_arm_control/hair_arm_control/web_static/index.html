@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Robot Arm Visualizer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #1a1a2e; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+  #canvas3d { width: 100vw; height: 100vh; display: block; }
+  #overlay {
+    position: fixed; top: 12px; left: 12px;
+    color: #e0e0e0; font-size: 13px;
+    background: rgba(0,0,0,0.55); padding: 10px 14px;
+    border-radius: 8px; pointer-events: none;
+    line-height: 1.6;
+  }
+  #overlay .status { color: #4fc3f7; }
+  #overlay .warn   { color: #ffb74d; }
+</style>
+</head>
+<body>
+
+<canvas id="canvas3d"></canvas>
+<div id="overlay">
+  <div>Robot Arm Visualizer</div>
+  <div>WebSocket: <span id="ws-status" class="warn">connecting…</span></div>
+  <div>Joints: <span id="joint-count">0</span></div>
+</div>
+
+<!-- Three.js r160 -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/": "https://cdn.jsdelivr.net/npm/three@0.160.0/",
+    "urdf-loader": "https://cdn.jsdelivr.net/npm/urdf-loader@0.12.4/src/URDFLoader.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
+import URDFLoader from 'urdf-loader';
+
+// ── Scene setup ──────────────────────────────────────────────
+const canvas = document.getElementById('canvas3d');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a2e);
+scene.fog = new THREE.Fog(0x1a1a2e, 5, 20);
+
+// Camera
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 100);
+camera.position.set(1.2, 1.0, 1.5);
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0.4, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.1;
+controls.update();
+
+// Lights
+const ambient = new THREE.AmbientLight(0xffffff, 0.5);
+scene.add(ambient);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+dirLight.position.set(3, 5, 3);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+scene.add(dirLight);
+
+const hemi = new THREE.HemisphereLight(0x8888ff, 0x444422, 0.4);
+scene.add(hemi);
+
+// Ground grid
+const grid = new THREE.GridHelper(4, 40, 0x444466, 0x333355);
+grid.position.y = -0.01;
+scene.add(grid);
+
+// ── URDF Robot ───────────────────────────────────────────────
+let robot = null;
+const jointMap = {};          // joint_name → URDF joint object
+const stlLoader = new STLLoader();
+const jointCountEl = document.getElementById('joint-count');
+
+function loadRobot(urdfUrl, urdfPackage) {
+  const loader = new URDFLoader();
+  // The manager resolves  package://  paths
+  loader.packages = (pkg) => {
+    return `/package/${pkg}`;
+  };
+  // Custom mesh loader for STL
+  loader.loadMeshCb = (path, manager, onComplete) => {
+    stlLoader.load(path, (geometry) => {
+      const material = new THREE.MeshPhongMaterial({
+        color: 0xb0b0b0,
+        specular: 0x222222,
+        shininess: 60,
+        flatShading: false,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      onComplete(mesh);
+    }, undefined, (err) => {
+      console.warn('Mesh load error:', path, err);
+      onComplete(new THREE.Object3D());
+    });
+  };
+
+  loader.load(urdfUrl, (result) => {
+    robot = result;
+    robot.rotation.x = -Math.PI / 2;   // URDF Z-up  → Three.js Y-up
+    scene.add(robot);
+
+    // Build joint lookup
+    robot.traverse((child) => {
+      if (child.isURDFJoint) {
+        jointMap[child.name] = child;
+      }
+    });
+    console.log('URDF loaded. Joints:', Object.keys(jointMap));
+  });
+}
+
+// ── WebSocket ────────────────────────────────────────────────
+const wsStatusEl = document.getElementById('ws-status');
+let ws = null;
+let wsRetryTimer = null;
+
+function connectWS() {
+  const host = window.location.hostname || 'localhost';
+  const wsPort = window.location.port || '7000';
+  const url = `ws://${host}:${wsPort}`;
+  console.log('[WS] Connecting to:', url);
+  ws = new WebSocket(url);
+
+  ws.onopen = () => {
+    wsStatusEl.textContent = 'connected';
+    wsStatusEl.className = 'status';
+  };
+  ws.onclose = () => {
+    wsStatusEl.textContent = 'disconnected';
+    wsStatusEl.className = 'warn';
+    scheduleReconnect();
+  };
+  ws.onerror = () => {
+    ws.close();
+  };
+  ws.onmessage = (evt) => {
+    try {
+      const msg = JSON.parse(evt.data);
+      if (msg.type === 'init') {
+        if (!robot) {
+          loadRobot(msg.urdf_url, msg.urdf_package);
+        }
+      } else if (msg.type === 'joint_state') {
+        applyJoints(msg.joints);
+      }
+    } catch (e) {
+      console.warn('WS parse error', e);
+    }
+  };
+}
+
+function scheduleReconnect() {
+  if (wsRetryTimer) return;
+  wsRetryTimer = setTimeout(() => {
+    wsRetryTimer = null;
+    connectWS();
+  }, 2000);
+}
+
+function applyJoints(joints) {
+  let count = 0;
+  for (const [name, angle] of Object.entries(joints)) {
+    const joint = jointMap[name];
+    if (joint) {
+      joint.setJointValue(angle);
+      count++;
+    }
+  }
+  jointCountEl.textContent = count;
+}
+
+// ── Render loop ──────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Start WebSocket
+connectWS();
+</script>
+</body>
+</html>
