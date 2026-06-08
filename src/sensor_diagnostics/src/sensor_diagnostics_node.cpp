@@ -6,6 +6,8 @@ using std::placeholders::_2;
 namespace sensor_diagnostics {
 constexpr uint32_t MCU_SEND_ID       = 0x0013FFF0u;  // 发送广播 RTR 帧
 constexpr uint32_t MCU_RECV_ID       = 0x0013F001u;  // MCU 响应帧 ID
+constexpr uint32_t electrical_board_SEND_ID = 0x001302F0u;  // 发送广播 RTR 帧
+constexpr uint32_t electrical_board_RECV_ID = 0x0013F002u;  // 响应帧 ID
 constexpr uint32_t MCU_APP_TYPE_APP  = 0xAAAAu;
 constexpr uint32_t MCU_APP_TYPE_BOOT = 0x5555u;
 
@@ -86,6 +88,10 @@ SensorDiagnosticsNode::SensorDiagnosticsNode()
         {"go_ahead",   make_twist(0.1,   0.0)},
         {"go_back",    make_twist(-0.1,  0.0)},
     };
+    version_map_ = {
+        {"mcu_board",       {MCU_SEND_ID, MCU_RECV_ID}},
+        {"electrical_board",{electrical_board_SEND_ID, electrical_board_RECV_ID}},
+    };
     motion_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(20),
         std::bind(&SensorDiagnosticsNode::motionTimer, this));
@@ -113,10 +119,10 @@ SensorDiagnosticsNode::SensorDiagnosticsNode()
     selfcheck_apk_version_srv_ = this->create_service<std_srvs::srv::Trigger>(
         "get_selfcheck_apk_version",
         std::bind(&SensorDiagnosticsNode::getSelfCheckApkVersionCallback, this, _1, _2));
-    mcu_version_srv_ = this->create_service<std_srvs::srv::Trigger>(
-        "get_mcu_version",
-        std::bind(&SensorDiagnosticsNode::getMcuVersionCallback, this, _1, _2));
 
+    get_embedded_version_ = this->create_service<aid_robot_msgs::srv::SetString>(
+        "get_embedded_version",
+        std::bind(&SensorDiagnosticsNode::getEmbeddedVersion, this, _1, _2));
     can3_transmit_pub_ = this->create_publisher<can_msgs::msg::Frame>("CAN/can3/transmit", 20);
     mcu_cb_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
     rclcpp::SubscriptionOptions mcu_sub_opts;
@@ -328,6 +334,67 @@ void SensorDiagnosticsNode::motorDetectCallback(
     response->success = "true";
 }
 
+void SensorDiagnosticsNode::getEmbeddedVersion(
+    const std::shared_ptr<aid_robot_msgs::srv::SetString::Request> request,
+    std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    auto it = version_map_.find(request->data);
+    if (it == version_map_.end()){
+        response->message = "unknown command: " + request->data;
+        response->success = "false";
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mcu_resp_mutex_);
+        mcu_resp_ready_ = false;
+        mcu_wait_id_    = it->second.RECV_ID;
+        RCLCPP_INFO(this->get_logger(), "mcu_wait_id change to  id=0x%08X", mcu_wait_id_);
+    }
+    // 发送扩展 RTR 帧至 CAN/can3/transmit，广播发送等待对应的返回
+    can_msgs::msg::Frame req;
+    req.header.stamp = this->now();
+    req.id          = it->second.SEND_ID;
+    req.is_extended = true;
+    req.is_rtr      = true;
+    req.dlc         = 0;
+    can3_transmit_pub_->publish(req);
+    RCLCPP_INFO(this->get_logger(), "Sent RTR frame id=0x%08X", req.id);
+
+    std::unique_lock<std::mutex> lock(mcu_resp_mutex_);
+    if (!mcu_resp_cv_.wait_for(lock, std::chrono::seconds(1),
+            [this] { return mcu_resp_ready_; })) {
+        response->success = false;
+        response->message = "Timeout: no response from MCU (node 0x01)";
+        RCLCPP_WARN(this->get_logger(), "MCU version query timeout");
+        return;
+    }
+
+    can_msgs::msg::Frame resp = mcu_resp_frame_;
+    lock.unlock();
+
+    // 解析版本信息
+    const uint32_t hw_ver  = (static_cast<uint32_t>(resp.data[0]) << 16)
+                           | (static_cast<uint32_t>(resp.data[1]) <<  8)
+                           |  static_cast<uint32_t>(resp.data[2]);
+    const uint32_t sw_ver  = (static_cast<uint32_t>(resp.data[3]) << 16)
+                           | (static_cast<uint32_t>(resp.data[4]) <<  8)
+                           |  static_cast<uint32_t>(resp.data[5]);
+    const uint32_t app_type = (static_cast<uint32_t>(resp.data[7]) << 8)
+                            |  static_cast<uint32_t>(resp.data[6]);
+
+    const std::string type_str = (app_type == MCU_APP_TYPE_APP)  ? "APP"
+                                : (app_type == MCU_APP_TYPE_BOOT) ? "BOOT"
+                                : "UNKNOWN";
+    response->message = "hw_ver: v" +
+        std::to_string((hw_ver >> 16) & 0xFF) + "." +
+        std::to_string((hw_ver >>  8) & 0xFF) + "." +
+        std::to_string( hw_ver        & 0xFF) + ", sw_ver: v" +
+        std::to_string((sw_ver >> 16) & 0xFF) + "." +
+        std::to_string((sw_ver >>  8) & 0xFF) + "." +
+        std::to_string( sw_ver        & 0xFF) + ", type: " + type_str;
+    response->success = true;
+    RCLCPP_INFO(this->get_logger(), "MCU version: %s", response->message.c_str());
+}
+
 void SensorDiagnosticsNode::getRomVersionCallback(
     const std::shared_ptr<std_srvs::srv::Trigger::Request> /*request*/,
     std::shared_ptr<std_srvs::srv::Trigger::Response> response)
@@ -410,59 +477,5 @@ void SensorDiagnosticsNode::getSelfCheckApkVersionCallback(
     RCLCPP_INFO(this->get_logger(), "SelfCheck APK version: %s", result.c_str());
 }
 
-void SensorDiagnosticsNode::getMcuVersionCallback(
-    const std::shared_ptr<std_srvs::srv::Trigger::Request> ,
-    std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
-    {
-        std::lock_guard<std::mutex> lock(mcu_resp_mutex_);
-        mcu_resp_ready_ = false;
-        mcu_wait_id_    = MCU_RECV_ID;
-    }
-
-    // 发送扩展 RTR 帧至 CAN/can3/transmit，广播发送等待对应的返回
-    can_msgs::msg::Frame req;
-    req.header.stamp = this->now();
-    req.id          = MCU_SEND_ID;
-    req.is_extended = true;
-    req.is_rtr      = true;
-    req.dlc         = 0;
-    can3_transmit_pub_->publish(req);
-    RCLCPP_INFO(this->get_logger(), "Sent RTR frame id=0x%08X", req.id);
-
-    std::unique_lock<std::mutex> lock(mcu_resp_mutex_);
-    if (!mcu_resp_cv_.wait_for(lock, std::chrono::seconds(1),
-            [this] { return mcu_resp_ready_; })) {
-        response->success = false;
-        response->message = "Timeout: no response from MCU (node 0x01)";
-        RCLCPP_WARN(this->get_logger(), "MCU version query timeout");
-        return;
-    }
-
-    can_msgs::msg::Frame resp = mcu_resp_frame_;
-    lock.unlock();
-
-    // 解析版本信息
-    const uint32_t hw_ver  = (static_cast<uint32_t>(resp.data[0]) << 16)
-                           | (static_cast<uint32_t>(resp.data[1]) <<  8)
-                           |  static_cast<uint32_t>(resp.data[2]);
-    const uint32_t sw_ver  = (static_cast<uint32_t>(resp.data[3]) << 16)
-                           | (static_cast<uint32_t>(resp.data[4]) <<  8)
-                           |  static_cast<uint32_t>(resp.data[5]);
-    const uint32_t app_type = (static_cast<uint32_t>(resp.data[7]) << 8)
-                            |  static_cast<uint32_t>(resp.data[6]);
-
-    const std::string type_str = (app_type == MCU_APP_TYPE_APP)  ? "APP"
-                                : (app_type == MCU_APP_TYPE_BOOT) ? "BOOT"
-                                : "UNKNOWN";
-    response->message = "hw_ver: v" +
-        std::to_string((hw_ver >> 16) & 0xFF) + "." +
-        std::to_string((hw_ver >>  8) & 0xFF) + "." +
-        std::to_string( hw_ver        & 0xFF) + ", sw_ver: v" +
-        std::to_string((sw_ver >> 16) & 0xFF) + "." +
-        std::to_string((sw_ver >>  8) & 0xFF) + "." +
-        std::to_string( sw_ver        & 0xFF) + ", type: " + type_str;
-    response->success = true;
-    RCLCPP_INFO(this->get_logger(), "MCU version: %s", response->message.c_str());
-}
 
 }  // namespace sensor_diagnostics
