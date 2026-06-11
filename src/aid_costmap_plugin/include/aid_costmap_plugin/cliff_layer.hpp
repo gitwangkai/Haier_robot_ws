@@ -49,7 +49,7 @@ private:
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
   std::vector<rclcpp::Subscription<aid_robot_msgs::msg::BoolSensor>::SharedPtr> subs_;
-  std::map<std::string, bool> sensors_;
+  std::map<std::string, int8_t> sensors_;
   std::vector<std::pair<double, double>> active_points_;
   bool was_reset_;
 };
