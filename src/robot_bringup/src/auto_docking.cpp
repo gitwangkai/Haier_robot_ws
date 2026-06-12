@@ -276,6 +276,91 @@ class DockServiceServer : public rclcpp::Node {
     return true;
   }
 
+  bool sendDockGoal(bool allow_charge_recovery_retry) {
+    auto goal_msg = std::make_shared<Dock::Goal>();
+    if (!getDockPose(goal_msg->dock_pose)) {
+      RCLCPP_ERROR(this->get_logger(), "Failed to get dock pose");
+      return false;
+    }
+
+    goal_msg->navigate_to_staging_pose = true;
+    goal_msg->use_dock_id = false;
+
+    current_status_ = "goto_dock_pose";
+
+    auto send_goal_options = rclcpp_action::Client<Dock>::SendGoalOptions();
+    send_goal_options.goal_response_callback =
+        [this](const GoalHandleDock::SharedPtr& goal_handle) {
+          if (!goal_handle) {
+            RCLCPP_ERROR(get_logger(), "Goal was rejected by server");
+            this->dock_result_ = "dock_failed";
+            this->current_status_ = "undock";
+          } else {
+            RCLCPP_INFO(get_logger(), "Goal accepted by server");
+            goal_handle_ = goal_handle;
+          }
+        };
+
+    send_goal_options.result_callback =
+        [this, allow_charge_recovery_retry](
+            const GoalHandleDock::WrappedResult& result) {
+          if (result.code == rclcpp_action::ResultCode::SUCCEEDED &&
+              result.result != nullptr && !result.result->success &&
+              result.result->error_code == Dock::Result::FAILED_TO_CHARGE &&
+              !is_charging_ && allow_charge_recovery_retry) {
+            RCLCPP_WARN(
+                this->get_logger(),
+                "Dock finished without charging, clearing stale dock state and retrying once");
+            goal_handle_.reset();
+            current_status_ = "undock";
+
+            if (!Undock()) {
+              RCLCPP_ERROR(this->get_logger(),
+                           "Failed to clear stale dock state before retry");
+              this->dock_result_ = "dock_failed";
+              return;
+            }
+
+            if (!sendDockGoal(false)) {
+              this->current_status_ = "undock";
+              this->dock_result_ = "dock_failed";
+            }
+            return;
+          }
+
+          if (result.code != rclcpp_action::ResultCode::SUCCEEDED) {
+            this->dock_result_ = "dock_failed";
+            this->current_status_ = "undock";
+            goal_handle_.reset();
+            return;
+          }
+          if (result.result == nullptr) {
+            this->dock_result_ = "dock_failed";
+            this->current_status_ = "undock";
+            goal_handle_.reset();
+            return;
+          }
+
+          if (result.result->success == false) {
+            this->current_status_ = "undock";
+            if (result.result->error_code ==
+                Dock::Result::FAILED_TO_DETECT_DOCK) {
+              this->dock_result_ = "detect_dock_failed";
+            } else {
+              this->dock_result_ = "dock_failed";
+            }
+            goal_handle_.reset();
+            return;
+          }
+          this->dock_result_ = "dock_succeeded";
+          this->current_status_ = "charging";
+          goal_handle_.reset();
+        };
+
+    dock_action_client_->async_send_goal(*goal_msg, send_goal_options);
+    return true;
+  }
+
   void handleSetDockPoseService(
       const std::shared_ptr<aid_robot_msgs::srv::SetString::Request>,
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
@@ -390,61 +475,19 @@ class DockServiceServer : public rclcpp::Node {
       return;
     }
 
-    auto goal_msg = std::make_shared<Dock::Goal>();
-    if (!getDockPose(goal_msg->dock_pose)) {
+    geometry_msgs::msg::PoseStamped dock_pose;
+    if (!getDockPose(dock_pose)) {
       response->success = false;
       response->message = "Failed to get dock pose";
       return;
     }
-    goal_msg->navigate_to_staging_pose = true;
-    goal_msg->use_dock_id = false;
 
-    auto send_goal_options = rclcpp_action::Client<Dock>::SendGoalOptions();
-    current_status_ = "goto_dock_pose";
-    send_goal_options.goal_response_callback =
-        [this](const GoalHandleDock::SharedPtr& goal_handle) {
-          if (!goal_handle) {
-            RCLCPP_ERROR(get_logger(), "Goal was rejected by server");
-            this->dock_result_ = "dock_failed";
-          } else {
-            RCLCPP_INFO(get_logger(), "Goal accepted by server");
-            goal_handle_ = goal_handle;
-          }
-        };
+    if (!sendDockGoal(true)) {
+      response->success = false;
+      response->message = "Failed to send docking goal";
+      return;
+    }
 
-    send_goal_options.result_callback =
-        [this](const GoalHandleDock::WrappedResult& result) {
-          if (result.code != rclcpp_action::ResultCode::SUCCEEDED) {
-            this->dock_result_ = "dock_failed";
-            this->current_status_ = "undock";
-            goal_handle_.reset();
-            return;
-          }
-          if (result.result == nullptr) {
-            this->dock_result_ = "dock_failed";
-            this->current_status_ = "undock";
-            goal_handle_.reset();
-            return;
-          }
-
-          if (result.result->success == false) {
-            this->current_status_ = "undock";
-            if (result.result->error_code ==
-                Dock::Result::FAILED_TO_DETECT_DOCK) {
-              this->dock_result_ = "detect_dock_failed";
-            } else {
-              this->dock_result_ = "dock_failed";
-            }
-            goal_handle_.reset();
-            return;
-          }
-          this->dock_result_ = "dock_succeeded";
-          this->current_status_ = "charging";
-          goal_handle_.reset();
-        };
-
-    auto future_goal_handle =
-        dock_action_client_->async_send_goal(*goal_msg, send_goal_options);
     response->success = true;
     response->message = "Docking initiated";
   }
