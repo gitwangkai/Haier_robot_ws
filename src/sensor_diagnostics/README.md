@@ -318,4 +318,56 @@
 
 ---
 
+## 二、悬崖传感器话题
+
+
+
+### triggered 枚举
+
+| 值 | 常量 | 含义 |
+|----|------|------|
+| `-1` | `UNKNOWN` | 未知（传感器数据无效） |
+| `0` | `NOT_TRIGGERED` | 未触发（正常，无悬崖） |
+| `1` | `TRIGGERED` | 触发（检测到悬崖） |
+
+### 订阅请求
+
+```json
+{
+  "op": "subscribe",
+  "topic": "/cliff_front_left",
+  "type": "aid_robot_msgs/msg/BoolSensor",
+  "id": "cliff_fl"
+}
+```
+
+
+---
+
+## 三、查询嵌入式版本 `get_embedded_version`
+
+| 项目 | 内容 |
+|------|------|
+| 服务名 | `/get_embedded_version` |
+| 类型 | `aid_robot_msgs/srv/SetString` |
+
+### 请求参数
+
+| `data` 取值 | 说明 |
+|-------------|------|
+| `"mcu_board"` | 查询 MCU 主板版本 |
+| `"electrical_board"` | 查询电控板版本 |
+
+### 请求
+
+```json
+{
+  "op": "call_service",
+  "service": "/get_embedded_version",
+  "args": {
+    "data": "mcu_board"
+  }
+}
+```
+
 
