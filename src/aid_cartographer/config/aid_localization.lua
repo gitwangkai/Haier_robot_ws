@@ -60,8 +60,11 @@ TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(5.0)  -- 纯旋
 POSE_GRAPH.optimization_problem.huber_scale = 5e1  -- 降低以减少异常值影响（抖动）
 POSE_GRAPH.optimize_every_n_nodes = 50  -- 大幅增加，减少优化频率
 POSE_GRAPH.constraint_builder.min_score = 0.65  -- 适当降低以应对抖动
+POSE_GRAPH.constraint_builder.global_localization_min_score = 0.78  -- 提高全局重定位通过阈值，降低相似环境误匹配
 POSE_GRAPH.constraint_builder.sampling_ratio = 0.1  -- 大幅降低到10%，减少约束计算
 POSE_GRAPH.constraint_builder.max_constraint_distance = 12.0  -- 匹配雷达范围
+POSE_GRAPH.global_sampling_ratio = 0.001  -- 降低全局重定位采样概率，减少误触发机会
+POSE_GRAPH.global_constraint_search_after_n_seconds = 20.  -- 拉长全局约束搜索间隔，避免频繁错误重定位
 
 -- 优化问题参数（充分信任高精度传感器）
 POSE_GRAPH.optimization_problem.odometry_translation_weight = 1e4  -- 大幅提高，高精度odom
