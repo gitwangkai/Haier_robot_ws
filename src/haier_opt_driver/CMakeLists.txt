@@ -39,7 +39,7 @@ else()
                     "fallback to ${PALLAS_ARCH} based on compiler target")
 endif()
 
-set(PALLAS_SDK_LIB "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/lib/${PALLAS_ARCH}/libPallasSDK_static.a")
+set(PALLAS_SDK_LIB "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/${PALLAS_ARCH}/libPallasSDK_static.a")
 message(STATUS "PallasSDK library: ${PALLAS_SDK_LIB}")
 
 # ── Libraries ──
@@ -81,9 +81,9 @@ install(TARGETS haier_opt_driver_lib fish_driver_node
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
-install(DIRECTORY include/
-  DESTINATION include
-)
+# install(DIRECTORY include/
+#   DESTINATION include
+# )
 
 # ── 安装配置文件 ──
 install(DIRECTORY config/
