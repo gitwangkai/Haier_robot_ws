@@ -94,7 +94,7 @@ class WebVisualizer:
         try:
             self._loop.run_until_complete(self._serve())
         except Exception as exc:
-            LOG.error(f"WebVisualizer crashed: {exc}")
+            LOG.info(f"WebVisualizer crashed: {exc}")
         finally:
             self._loop.close()
 

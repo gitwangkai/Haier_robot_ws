@@ -42,19 +42,19 @@ class SimulatedRobot:
         self.is_moving = False
         print(f"[仿真] 创建模拟机械臂 #{robot_id}")
     
-    def SetFrameType(self, frame_type: int):
+    def set_frame_type(self, frame_type: int):
         """设置坐标系类型"""
         self.frame_type = frame_type
     
-    def SetSpeed(self, speed: int):
+    def set_speed(self, speed: int):
         """设置运动速度 (0-100)"""
         self.speed = max(0, min(100, speed))
     
-    def SetJogMode(self, mode: int, enable: bool):
+    def set_jog_mode(self, mode: int, enable: bool):
         """设置点动模式"""
         self.jog_mode = (mode, enable)
     
-    def MoveJ(self, location_j):
+    def move_j(self, location_j):
         """关节运动到目标位置"""
         if hasattr(location_j, '__iter__'):
             # LocationJ 对象或列表
@@ -76,7 +76,7 @@ class SimulatedRobot:
         time.sleep(1)
         self.is_moving = False
     
-    def Abort(self):
+    def abort(self):
         """中止当前运动"""
         self.is_moving = False
 
@@ -90,30 +90,30 @@ class SimulatedController:
         self.robots = {}
         self.ip_address = None
     
-    def Connect(self, ip: str):
+    def connect(self, ip: str):
         """连接到控制器"""
         self.ip_address = ip
         self.connected = True
     
-    def IsConnected(self) -> bool:
+    def is_connected(self) -> bool:
         """检查连接状态"""
         return self.connected
     
-    def SetPowerEnable(self, enable: bool):
+    def set_power_enable(self, enable: bool):
         """设置电源使能"""
         self.power_enabled = enable
     
-    def AddRobot(self, robot_id: int) -> SimulatedRobot:
+    def add_robot(self, robot_id: int) -> SimulatedRobot:
         """添加机械臂"""
         robot = SimulatedRobot(robot_id)
         self.robots[robot_id] = robot
         return robot
     
-    def Disconnect(self):
+    def disconnect(self):
         """断开连接"""
         self.connected = False
     
-    def ResetRobots(self):
+    def reset_robots(self):
         """重置所有机械臂"""
         self.robots.clear()
 
@@ -530,15 +530,15 @@ class HandleFixingOperationNode(Node):
             self.get_logger().info('🎮 仿真模式：使用模拟机械臂')
             try:
                 self._ctrl = SimulatedController()
-                self._ctrl.Connect(self._robot_ip)
-                self._ctrl.SetPowerEnable(True)
-                self._robot = self._ctrl.AddRobot(1)
-                self._robot.SetFrameType(1)
-                self._robot.SetSpeed(self._robot_speed)
-                self._robot.SetJogMode(0, False)
+                self._ctrl.connect(self._robot_ip)
+                self._ctrl.set_power_enable(True)
+                self._robot = self._ctrl.add_robot(1)
+                self._robot.set_frame_type(1)
+                self._robot.set_speed(self._robot_speed)
+                self._robot.set_jog_mode(0, False)
                 self.get_logger().info(
                     f'🤖 [仿真] 模拟机械臂已连接 {self._robot_ip}'
-                    f'  IsConnected={self._ctrl.IsConnected()}'
+                    f'  IsConnected={self._ctrl.is_connected()}'
                 )
             except Exception as exc:
                 self.get_logger().info(f'仿真机械臂初始化失败: {exc}')
@@ -548,15 +548,15 @@ class HandleFixingOperationNode(Node):
             if _PALLAS_AVAILABLE:
                 try:
                     self._ctrl = Controller()
-                    self._ctrl.Connect(self._robot_ip)
-                    self._ctrl.SetPowerEnable(True)
-                    self._robot = self._ctrl.AddRobot(1)
-                    self._robot.SetFrameType(1)
-                    self._robot.SetSpeed(self._robot_speed)
-                    self._robot.SetJogMode(0, False)
+                    self._ctrl.connect(self._robot_ip)
+                    self._ctrl.set_power_enable(True)
+                    self._robot = self._ctrl.add_robot(1)
+                    self._robot.set_frame_type(1)
+                    self._robot.set_speed(self._robot_speed)
+                    self._robot.set_jog_mode(0, False)
                     self.get_logger().info(
                         f'🤖 机械臂已连接 {self._robot_ip}'
-                        f'  IsConnected={self._ctrl.IsConnected()}'
+                        f'  IsConnected={self._ctrl.is_connected()}'
                     )
                     self.__open_hand_comport()
                 except Exception as exc:
@@ -618,10 +618,10 @@ class HandleFixingOperationNode(Node):
         if self._ctrl is not None:
             try:
                 if self._robot is not None:
-                    self._robot.Abort()
-                self._ctrl.SetPowerEnable(False)
-                self._ctrl.Disconnect()
-                self._ctrl.ResetRobots()
+                    self._robot.abort()
+                self._ctrl.set_power_enable(False)
+                self._ctrl.disconnect()
+                self._ctrl.reset_robots()
                 self.__close_hand_comport()
             except Exception as exc:
                 self.get_logger().info(f'断开机械臂时异常: {exc}')
@@ -653,7 +653,14 @@ class HandleFixingOperationNode(Node):
             
             self.get_logger().info('🌐 Web 控制接口已启动: http://localhost:8082')
         except ImportError as e:
-            self.get_logger().info(f'Web 控制接口加载失败（缺少依赖）: {e}')
+            err_msg = str(e)
+            if '_request_ctx_stack' in err_msg:
+                self.get_logger().info(
+                    f'Web 控制接口加载失败: Flask 版本不兼容 ({err_msg})。'
+                    f'请升级 flask-socketio: pip install --upgrade flask-socketio'
+                )
+            else:
+                self.get_logger().info(f'Web 控制接口加载失败（缺少依赖）: {e}')
         except Exception as e:
             self.get_logger().info(f'Web 控制接口启动失败: {e}')
 
@@ -730,7 +737,7 @@ class HandleFixingOperationNode(Node):
                         else:
                             location = LocationJ(*deg_list)
                         
-                        self._robot.MoveJ(location)
+                        self._robot.move_j(location)
                         self._last_joint_deg = deg_list
                         self.get_logger().info(
                             f'  ✓ 点位 {idx + 1}/{len(poses)}'
@@ -807,7 +814,7 @@ class HandleFixingOperationNode(Node):
             source: 来源标识 ('web' 或 'gamepad')
         
         Returns:
-            bool: 成功排队执行返回True，否则返回False
+            bool: 成功排队执行返回True,否则返回False
         """
         if action_name not in self.action_library:
             self.get_logger().info(f'未知动作: {action_name}')
@@ -857,7 +864,7 @@ class HandleFixingOperationNode(Node):
     # 内部辅助方法
     # ====================================================================
     def _clear_web_tasks(self) -> None:
-        """清空队列中Web发起的任务（手柄优先）"""
+        """清空队列中Web发起的任务(手柄优先)"""
         cleared_count = 0
         # 创建临时列表存储非Web任务
         non_web_tasks = []
@@ -932,7 +939,7 @@ class HandleFixingOperationNode(Node):
             
             # 如果机械臂已连接，立即生效
             if self._robot is not None:
-                self._robot.SetSpeed(speed)
+                self._robot.set_speed(speed)
             
             return True
         except Exception as e:
@@ -990,7 +997,7 @@ class HandleFixingOperationNode(Node):
                 # 没有动作执行，且机械臂已连接，立即生效
                 if self._robot is not None:
                     try:
-                        self._robot.SetSpeed(int(new_speed))
+                        self._robot.set_speed(int(new_speed))
                         self._robot_speed = int(new_speed)
                         result['speed_updated'] = True
                         result['speed_applied'] = True
@@ -1026,13 +1033,13 @@ class HandleFixingOperationNode(Node):
     
     def is_robot_connected(self) -> bool:
         """检查机械臂是否已连接(线程安全)"""
-        return self._robot is not None and self._ctrl is not None and self._ctrl.IsConnected()
+        return self._robot is not None and self._ctrl is not None and self._ctrl.is_connected()
     
     def __open_hand_comport(self) -> None:
         """初始化手部通信(如果需要）"""
         if _PALLAS_AVAILABLE and self._ctrl is not None and self._simulation == False:
             try:
-                self._ctrl.ComOpen("com2", ComPort.Com_485, 115200, 8, 1, 0, True)
+                self._ctrl.com_open("com2", ComPort.Com_485, 115200, 8, 1, 0, True)
                 time.sleep(0.1)
                 self._on_gripper_control(False)
                 time.sleep(0.1)
@@ -1043,7 +1050,7 @@ class HandleFixingOperationNode(Node):
         """关闭手部通信（如果需要）"""
         if _PALLAS_AVAILABLE and self._ctrl is not None and self._simulation == False:
             try:
-                self._ctrl.ComClose("com2")
+                self._ctrl.com_close("com2")
             except Exception as ex:
                 self.get_logger().info(f"Failed to close com port ex:{ex}")
 
@@ -1069,7 +1076,7 @@ class HandleFixingOperationNode(Node):
     def _send_frame_command(self, frame: bytearray) -> None:
         try:
             hex_str = frame.hex().upper()
-            self._ctrl.ComSend("com2", hex_str)
+            self._ctrl.com_send("com2", hex_str)
             # recv = self._ctrl.ComReceive(self.port_name, 1000)
         except Exception as e:
             self.get_logger().info(f"通信异常: {e}")
@@ -1089,10 +1096,10 @@ class HandleFixingOperationNode(Node):
         if self._ctrl is not None:
             try:
                 if self._robot is not None:
-                    self._robot.Abort()
-                self._ctrl.SetPowerEnable(False)
-                self._ctrl.Disconnect()
-                self._ctrl.ResetRobots()
+                    self._robot.abort()
+                self._ctrl.set_power_enable(False)
+                self._ctrl.disconnect()
+                self._ctrl.reset_robots()
                 self.__close_hand_comport()
             except Exception:
                 pass

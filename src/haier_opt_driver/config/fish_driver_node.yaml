@@ -1,0 +1,40 @@
+# ============================================================================
+# FishDriverNode 配置文件
+# ============================================================================
+
+fish_driver_node:
+  ros__parameters:
+    # ── 仿真模式 ──
+    simulation: false                  # true=不连接真实硬件，所有指令返回模拟结果
+
+    # ── 臂使能 ──
+    enable_left_arm: true             # 是否启用左臂
+    enable_right_arm: true             # 是否启用右臂
+
+    # ── 网络 ──
+    left_arm_ip: '10.251.251.100'       # 左臂控制器 IP
+    right_arm_ip: '192.168.3.100'      # 右臂控制器 IP
+
+    # ── 频率 ──
+    arm_status_hz: 20.0                # 状态发布频率 (Hz)
+    rt_freq: 100.0                     # 实时 ServoJ 下发频率 (Hz)
+
+    # ── 左臂 EMI 参数 ──
+    left_emi_ctrl_word: 2048           # EMI 控制字
+    left_emi_scenes: 1                 # 场景模式 (1=非实时在线)
+    left_emi_period: 0.04              # EMI 通信周期 (s)，25Hz
+
+    # ── 右臂 EMI 参数 ──
+    right_emi_ctrl_word: 2048
+    right_emi_scenes: 1
+    right_emi_period: 0.04
+
+    # ── 左臂调参 ──
+    left_serial_port: 'com2'           # 左臂夹爪串口
+    left_lookahead_time: 0.03          # 前瞻时间 (s)，越小响应越快 [0.01, 1.0]
+    left_gain: 500.0                   # 增益，越大响应越快但可能超调 [10, 1000]
+
+    # ── 右臂调参 ──
+    right_serial_port: 'com2'          # 右臂夹爪串口
+    right_lookahead_time: 0.03
+    right_gain: 500.0

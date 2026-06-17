@@ -4,6 +4,7 @@ import collections
 import json
 import os
 import time
+import math
 from dataclasses import dataclass
 from typing import Optional
 import threading
@@ -26,6 +27,8 @@ LOG = rclpy.logging.get_logger('dual_arm_control_node')
 from hair_arm_control.fisheye.fisheye_interactor import FishEyeInteractor
 from hair_arm_control.pico.pico_reader import PicoReader
 from hair_arm_control.filter.weighted_moving_filter import WeightedMovingFilter
+from hair_arm_control.filter.rrt_planner import RRTPlanner
+from hair_arm_control.filter.ik_function import DecoupledWristKinematics
 from hair_arm_control.fisheye.joint_state_shared_memory import JointStateSharedMemory
 from hair_arm_control.web_view.web_visualizer import WebVisualizer
 
@@ -55,7 +58,7 @@ class DualArmIK:
             left_joint_names = [
                 'left_arm_J1_joint', 'left_arm_J2_joint', 'left_arm_J3_joint',
                 'left_arm_J4_joint', 'left_arm_J5_joint',
-                'left_arm_J6_wrist_2_joint', 'left_arm_J6_wrist_1_joint'
+                'left_arm_J6_wrist_1_joint', 'left_arm_J6_wrist_2_joint'
             ]
             self.left_arm_indices = [
                 self.model.getJointId(name)
@@ -71,7 +74,7 @@ class DualArmIK:
             right_joint_names = [
                 'right_arm_J1_joint', 'right_arm_J2_joint', 'right_arm_J3_joint',
                 'right_arm_J4_joint', 'right_arm_J5_joint',
-                'right_arm_J6_wrist_2_joint', 'right_arm_J6_wrist_1_joint'
+                'right_arm_J6_wrist_1_joint', 'right_arm_J6_wrist_2_joint'
             ]
             self.right_arm_indices = [
                 self.model.getJointId(name)
@@ -222,7 +225,21 @@ class DualArmIK:
 
         lower = np.array([self.model.lowerPositionLimit[i] for i in arm_q_indices])
         upper = np.array([self.model.upperPositionLimit[i] for i in arm_q_indices])
+        LOG.info(f"lower:{lower}     high:{upper}")
         opti.subject_to(opti.bounded(lower, var_q_active, upper))
+        # =========================================================================
+        var_pitch = var_q_active[-2]  # 第6轴
+        var_roll  = var_q_active[-1]  # 第7轴
+
+        # 直接使用 upper 里的弧度值（-2 对应 pitch 轴上限，-1 对应 roll 轴上限）
+        # 这样即使以后在 URDF 里把 12度/6度 改成了别的值，代码也完全不用动
+        pitch_limit = upper[-2]
+        roll_limit  = upper[-1]
+
+        # 施加非线性内切椭圆约束
+        ellipse_constraint = (var_pitch / pitch_limit)**2 + (var_roll / roll_limit)**2
+        opti.subject_to(ellipse_constraint <= 1.0)
+        # =========================================================================
         opti.minimize(30 * totalcost + 0.01 * reg_cost + 1.5 * smooth_cost)
 
         opts = {
@@ -306,13 +323,16 @@ class VRSystem(Node):
         ('enable_left_arm',  True),
         ('enable_right_arm', True)
     ]
-
-    def __init__(self):
-        super().__init__('servo_control_node')
+    def __LoadParameters(self):
         self.declare_parameter('enable_drivers', True)
         self.declare_parameter('enable_pico', False)
         self.declare_parameter('pico_ip', '192.168.112.79')
         self.declare_parameter('pico_port', 12345)
+        self.declare_parameter('reset_deg_per_step', 1.0)
+        self.declare_parameter('rrt_step_size', 0.1)
+        self.declare_parameter('rrt_sub_step_res', 0.02)
+        self.declare_parameter('left_arm_pick_angles', [0.0, 0.0, 0.0, 1.50, 0.0, 0.0, 0.0])
+        self.declare_parameter('right_arm_pick_angles', [0.0, 0.0, 0.0, 1.50, 0.0, 0.0, 0.0])
         for name, default in self._COMMON_PARAMS:
             self.declare_parameter(name, default)
 
@@ -322,12 +342,29 @@ class VRSystem(Node):
         self.pico_port = int(self.get_parameter('pico_port').value)
         self.enable_left_arm = bool(self.get_parameter('enable_left_arm').value)
         self.enable_right_arm = bool(self.get_parameter('enable_right_arm').value)
-        
+        self.reset_deg_per_step = float(self.get_parameter('reset_deg_per_step').value)
+        self.rrt_step_size = np.deg2rad(float(self.get_parameter('rrt_step_size').value))
+        self.rrt_sub_step_res = np.deg2rad(float(self.get_parameter('rrt_sub_step_res').value))
+        _default_pick = [0.0, 0.0, 0.0, 1.50, 0.0, 0.0, 0.0]
+        _left_pick = [float(v) for v in self.get_parameter('left_arm_pick_angles').value]
+        self.left_arm_pick_angles = _left_pick if len(_left_pick) == 7 else _default_pick
+        _right_pick = [float(v) for v in self.get_parameter('right_arm_pick_angles').value]
+        self.right_arm_pick_angles = _right_pick if len(_right_pick) == 7 else _default_pick
 
         self.get_logger().info(f"ENABLE_DRIVERS={int(self.enable_drivers)} ENABLE_PICO={int(self.enable_pico)} "
                                f"ENABLE_LEFT_ARM={int(self.enable_left_arm)} ENABLE_RIGHT_ARM={int(self.enable_right_arm)}")
         self.get_logger().info(f"pico_ip={self.pico_ip} pico_port={self.pico_port}")
+        self.get_logger().info(f"reset_deg_per_step={self.reset_deg_per_step}° "
+                               f"rrt_step_size={np.rad2deg(self.rrt_step_size):.1f}° "
+                               f"rrt_sub_step_res={np.rad2deg(self.rrt_sub_step_res):.2f}°")
+        self.get_logger().info(f"left_arm_pick_angles={self.left_arm_pick_angles}")
+        self.get_logger().info(f"right_arm_pick_angles={self.right_arm_pick_angles}")
+    def __init__(self):
+        super().__init__('servo_control_node')
+        self.__LoadParameters()
         from hair_arm_control.version.version import __version__, __build_time__
+        self._version = __version__
+        self._build_time = __build_time__
         self.get_logger().info(f"Version: {__version__} Build Time: {__build_time__}")
 
         self._left_arm_needs_init = True if (self.enable_drivers and self.enable_left_arm) else False
@@ -370,6 +407,18 @@ class VRSystem(Node):
         except Exception as ex:
             self.get_logger().info(f"DualArmIK failed to initialize: {ex}")
             raise
+
+        # RRT 路径规划器（用于无碰撞轨迹规划）
+        self._rrt_planner = RRTPlanner(
+            self.dual_ik, self.get_logger(),
+            rrt_step_size=self.rrt_step_size,
+            rrt_sub_step_res=self.rrt_sub_step_res,
+        )
+
+        # ── 手腕运动学引擎 (pitch/roll FK/IK 校验) ──
+        self._wrist_kinematics = DecoupledWristKinematics()
+        self._wrist_pitch_roll = {}   # side → (pitch_deg, roll_deg) FK 正解值
+        self._last_wrist_joints = {}  # side → (j5_rad, j6_rad) 上次成功 IK 结果
 
         try:
             if self.enable_pico:
@@ -464,12 +513,12 @@ class VRSystem(Node):
             left_names = [
                 'left_arm_J1_joint', 'left_arm_J2_joint', 'left_arm_J3_joint',
                 'left_arm_J4_joint', 'left_arm_J5_joint',
-                'left_arm_J6_wrist_2_joint', 'left_arm_J6_wrist_1_joint'
+                'left_arm_J6_wrist_1_joint', 'left_arm_J6_wrist_2_joint'
             ] if self.enable_left_arm else []
             right_names = [
                 'right_arm_J1_joint', 'right_arm_J2_joint', 'right_arm_J3_joint',
                 'right_arm_J4_joint', 'right_arm_J5_joint',
-                'right_arm_J6_wrist_2_joint', 'right_arm_J6_wrist_1_joint'
+                'right_arm_J6_wrist_1_joint', 'right_arm_J6_wrist_2_joint'
             ] if self.enable_right_arm else []
             self._web_vis = WebVisualizer(
                 urdf_package_name='haier_robot_urdf',
@@ -485,11 +534,40 @@ class VRSystem(Node):
             self._web_vis = None
 
     def _publish_joint_target(self, side: str, angles: list):
-        """将关节目标写入共享内存（fish_driver_node 读取后下发到驱动）"""
-        self._current_joint_targets[side] = [float(v) for v in angles[:7]]
+        """将关节目标写入共享内存（fish_driver_node 读取后下发到驱动）
+
+        angles[5], angles[6] = Pinocchio 虚拟轴 pitch, roll (rad)
+        _current_joint_targets 存储：[j0..j4(rad), pitch(deg), roll(deg)]
+        shm.write 下发：[j0..j4(rad), j5_motor(rad), j6_motor(rad), gripper]
+
+        通过 IK 将 pitch/roll → 电机 j5/j6；失败回退上次成功值。
+        """
+        arr = [float(v) for v in angles[:7]]
+        # angles[5]=pitch(rad), angles[6]=roll(rad) — Pinocchio 虚拟轴
+        pitch_deg = math.degrees(arr[5])
+        roll_deg = math.degrees(arr[6])
+        # Clamp to safe range
+        self._wrist_pitch_roll[side] = (pitch_deg, roll_deg)
+
+        # IK: pitch/roll → 电机物理 j5/j6
+        try:
+            new_j5, new_j6 = self._wrist_kinematics.inverse_kinematics(pitch_deg, roll_deg)
+            self._last_wrist_joints[side] = (new_j5, new_j6)
+        except Exception as e:
+            self.get_logger().info(
+                f'[{side}] wrist IK failed before shm.write: {e}, '
+                f'using last good j5/j6')
+            if side in self._last_wrist_joints:
+                new_j5, new_j6 = self._last_wrist_joints[side]
+            else:
+                new_j5, new_j6 = 0.0, 0.0
+
+        # 存储：j0..j4 电机弧度 + pitch/roll 角度值
+        self._current_joint_targets[side] = arr[:5] + [pitch_deg, roll_deg]
+        # 下发：j0..j4 电机弧度 + 电机 j5/j6 弧度
         shm = self._joint_target_shm.get(side)
         if shm:
-            shm.write(self._current_joint_targets[side] + [-1.0])  # gripper: -1 = 不变
+            shm.write(arr[:5] + [new_j5, new_j6] + [-1.0])  # gripper: -1 = 不变
 
     def __init_model(self):
         try:
@@ -591,6 +669,8 @@ class VRSystem(Node):
                         self.fisheye_gamepad.is_connected()
                         if isinstance(self.fisheye_gamepad, PicoReader) else False
                     ),
+                    "version": self._version,
+                    "build_time": self._build_time,
                     "arms": arms_info,
                 }
                 response.response = json.dumps(res_data, ensure_ascii=False)
@@ -613,6 +693,19 @@ class VRSystem(Node):
                 angles = payload.get('angles', [])
                 if angles and len(angles) >= 7:
                     arr = np.asarray(angles[:7], dtype=float)
+                    # FK: 电机反馈 j5/j6 → pitch/roll, Pinocchio 虚拟轴存 pitch/roll(rad)
+                    try:
+                        j5_phys = float(arr[5])
+                        j6_phys = float(arr[6])
+                        pitch, roll = self._wrist_kinematics.forward_kinematics(j5_phys, j6_phys)
+                        self._wrist_pitch_roll[side] = (pitch, roll)
+                        arr[5] = np.radians(pitch)
+                        arr[6] = np.radians(roll)
+                        self.get_logger().info(
+                            f'{side} wrist FK: motor j5={j5_phys:.4f} j6={j6_phys:.4f} '
+                            f'→ pitch={pitch:.2f}° roll={roll:.2f}°')
+                    except Exception as e:
+                        self.get_logger().info(f'{side} wrist FK failed: {e}')
                     q_indices = self.dual_ik.left_q_indices if side == 'left' else self.dual_ik.right_q_indices
                     for i, idx in enumerate(q_indices[:7]):
                         self.current_q[idx] = arr[i]
@@ -623,7 +716,10 @@ class VRSystem(Node):
                 else:
                     self._right_arm_needs_init = False
                 self.__show_current_vis()
-
+                self.__set_arm_busy(side, True)
+                self._execute_arm_move_pick(side)
+                self.get_logger().info(f'{side} arm go to pick arm status')
+                self.__set_arm_busy(side, False)
             elif act == 'power_off':
                 if side == 'left':
                     self._left_arm_needs_init = True
@@ -653,6 +749,16 @@ class VRSystem(Node):
                 if angles and len(angles) >= 7:
                     with self._lock:
                         arr = np.asarray(angles[:7], dtype=float)
+                        # FK: 电机反馈 j5/j6 → pitch/roll, Pinocchio 虚拟轴存 pitch/roll(rad)
+                        try:
+                            j5_phys = float(arr[5])
+                            j6_phys = float(arr[6])
+                            pitch, roll = self._wrist_kinematics.forward_kinematics(j5_phys, j6_phys)
+                            self._wrist_pitch_roll[side] = (pitch, roll)
+                            arr[5] = np.radians(pitch)
+                            arr[6] = np.radians(roll)
+                        except Exception as e:
+                            self.get_logger().info(f'{side} wrist FK failed: {e}')
                         q_indices = self.dual_ik.left_q_indices if side == 'left' else self.dual_ik.right_q_indices
                         for i, idx in enumerate(q_indices[:7]):
                             self.current_q[idx] = arr[i]
@@ -809,236 +915,165 @@ class VRSystem(Node):
                 if self.enable_right_arm:
                     self._publish_joint_target('right', list(self.current_q[self.dual_ik.right_q_indices][:7]))
 
-    def _plan_collision_free_path(self,side,start_q,goal_q,q_indices,max_iter=500,step_size=0.1,):
-        import random
+    # ── trajectory helpers ──────────────────────────────────────────
 
-        lower = np.array([self.dual_ik.model.lowerPositionLimit[i] for i in q_indices])
-        upper = np.array([self.dual_ik.model.upperPositionLimit[i] for i in q_indices])
+    def _linear_interpolate(self, side, target_q_full, min_steps=50):
+        """Linearly interpolate arm joints from *current_q* to *target_q_full*.
 
-        def get_arm_q(full_q):
-            return np.array([full_q[i] for i in q_indices])
-
-        def set_arm_q(full_q, arm_q):
-            q = full_q.copy()
-            for i, idx in enumerate(q_indices):
-                q[idx] = arm_q[i]
-            return q
-
-        def random_sample():
-            return lower + np.random.random(len(q_indices)) * (upper - lower)
-
-        def distance(a, b):
-            return np.linalg.norm(a - b)
-
-        def steer(from_q, to_q, max_step):
-            diff = to_q - from_q
-            dist = np.linalg.norm(diff)
-
-            if dist < 1e-9:
-                return to_q.copy()
-
-            if dist <= max_step:
-                return to_q.copy()
-
-            return from_q + diff * (max_step / dist)
-
-        def is_collision_free_edge(arm_q1, arm_q2, n_checks=10):
-            for alpha in np.linspace(0.0, 1.0, n_checks):
-                q_interp = arm_q1 + alpha * (arm_q2 - arm_q1)
-                full_q = set_arm_q(start_q, q_interp)
-
-                if self.dual_ik.check_self_collision(full_q):
-                    return False
-
-            return True
-
-        start_arm = get_arm_q(start_q)
-        goal_arm = get_arm_q(goal_q)
-
-        if self.dual_ik.check_self_collision(start_q):
-            self.get_logger().info(f"RRT: start config in collision for {side}")
-            return []
-
-        if self.dual_ik.check_self_collision(goal_q):
-            self.get_logger().info(f"RRT: goal config in collision for {side}")
-            return []
-
-        tree_a = [(start_arm, -1)]
-        tree_b = [(goal_arm, -1)]
-
-        tree_a_is_start = True
-
-        def nearest(tree, q):
-            dists = [distance(node[0], q) for node in tree]
-            return int(np.argmin(dists))
-
-        def extend(tree, q_target):
-            idx_near = nearest(tree, q_target)
-            q_near = tree[idx_near][0]
-
-            q_new = steer(q_near, q_target, step_size)
-
-            if is_collision_free_edge(q_near, q_new):
-                tree.append((q_new, idx_near))
-                return len(tree) - 1, q_new
-
-            return None, None
-
-        def connect(tree, q_target, max_connect_iter=50):
-            last_idx = None
-
-            for _ in range(max_connect_iter):
-                idx, q_new = extend(tree, q_target)
-
-                if idx is None:
-                    return None
-
-                last_idx = idx
-
-                if distance(q_new, q_target) < 1e-3:
-                    return last_idx
-
-            return None
-
-        def extract_path(tree, idx):
-            path = []
-
-            while idx != -1:
-                path.append(tree[idx][0])
-                idx = tree[idx][1]
-
-            path.reverse()
-            return path
-
-        for _ in range(max_iter):
-
-            q_rand = goal_arm if random.random() < 0.1 else random_sample()
-
-            idx_a, q_new_a = extend(tree_a, q_rand)
-
-            if idx_a is not None:
-
-                idx_b = connect(tree_b, q_new_a)
-
-                if idx_b is not None:
-
-                    path_a = extract_path(tree_a, idx_a)
-                    path_b = extract_path(tree_b, idx_b)
-
-                    if tree_a_is_start:
-                        path_b.reverse()
-                        full_path = path_a + path_b[1:]
-                    else:
-                        path_a.reverse()
-                        full_path = path_b + path_a[1:]
-
-                    if distance(full_path[0], start_arm) > distance(full_path[-1], start_arm):
-                        full_path.reverse()
-
-                    result = []
-
-                    for i in range(len(full_path) - 1):
-
-                        q1 = full_path[i]
-                        q2 = full_path[i + 1]
-
-                        seg_dist = distance(q1, q2)
-
-                        n_sub = max(2, int(seg_dist / 0.02))
-
-                        is_last_segment = (i == len(full_path) - 2)
-
-                        for alpha in np.linspace(
-                            0.0,
-                            1.0,
-                            n_sub,
-                            endpoint=is_last_segment,
-                        ):
-                            arm_q = q1 + alpha * (q2 - q1)
-                            full_q = set_arm_q(start_q, arm_q)
-
-                            result.append(full_q)
-
-                    self.get_logger().info(
-                        f"RRT: found path with {len(result)} waypoints for {side}"
-                    )
-
-                    return result
-
-            tree_a, tree_b = tree_b, tree_a
-            tree_a_is_start = not tree_a_is_start
-
-        self.get_logger().info(f"RRT: failed to find path for {side}")
-        return []
-    
-    def reset_arm(self, side, num_steps=50):
-        if side not in self.state:
-            return False
-        if self.dual_ik is None:
-            return False
-        st = self.state[side]
-        q_indices = self.dual_ik.left_q_indices if side == "left" else self.dual_ik.right_q_indices
-        zero_mat = self.dual_ik.left_zero_mat if side == "left" else self.dual_ik.right_zero_mat
-        neutral_q_full = self.init_model_q.copy()
+        Returns a list of full-configuration waypoints (includes both
+        start and goal).  Step count is driven by
+        ``reset_deg_per_step``.
+        """
+        q_indices = (self.dual_ik.left_q_indices if side == "left"
+                     else self.dual_ik.right_q_indices)
         start_q_full = self.current_q.copy()
-
+        max_diff = 0.0
+        for idx in q_indices:
+            diff = abs(target_q_full[idx] - start_q_full[idx])
+            if diff > max_diff:
+                max_diff = diff
+        deg_per_step = np.deg2rad(self.reset_deg_per_step)
+        num_steps = max(min_steps, int(np.ceil(max_diff / deg_per_step)))
+        self.get_logger().info(
+            f"linear_interpolate {side}: max_joint_diff={np.rad2deg(max_diff):.2f}°, "
+            f"num_steps={num_steps}"
+        )
         trajectory = []
         for alpha in np.linspace(0.0, 1.0, num_steps):
             q_step = start_q_full.copy()
             for idx in q_indices:
-                q_step[idx] = start_q_full[idx] + alpha * (neutral_q_full[idx] - start_q_full[idx])
+                q_step[idx] = start_q_full[idx] + alpha * (
+                    target_q_full[idx] - start_q_full[idx])
             trajectory.append(q_step)
+        return trajectory
+
+    def _execute_trajectory(self, side, trajectory, reset_ee=True, dt=0.02):
+        """Step through a pre-computed joint-space trajectory.
+
+        Publishes joint targets, updates the filter and web
+        visualiser at every step.  Optionally resets the end-effector
+        reference frame at the end.
+        """
+        q_indices = (self.dual_ik.left_q_indices if side == "left"
+                     else self.dual_ik.right_q_indices)
+        for q_step in trajectory:
+            if self.__running is False:
+                return False
+            self.current_q = q_step.copy()
+            self._apply_joint_filter()
+            arm_angles = self.current_q[q_indices].tolist()
+            if self.enable_drivers:
+                self._publish_joint_target(side, arm_angles)
+            if self._web_vis is not None and self._vis_display_enabled:
+                self._update_web_vis()
+            time.sleep(dt)
+
+        self.current_q = trajectory[-1].copy()
+        if reset_ee and side in self.state:
+            zero_mat = (self.dual_ik.left_zero_mat if side == "left"
+                        else self.dual_ik.right_zero_mat)
+            self.state[side]['actual_start_ee'] = zero_mat.copy()
+            self.state[side]['pressing'] = False
+        if self._web_vis is not None and self._vis_display_enabled:
+            self._update_web_vis()
+        return True
+
+    # ── reset / move helpers ────────────────────────────────────────
+
+    def _move_arm_to_target(self, side, target_q_full, reset_ee=True):
+        """Move *side* arm to *target_q_full* with collision-aware planning.
+
+        Tries a linear path first; falls back to the RRT planner when
+        the linear path contains collisions.
+        """
+        if side not in self.state or self.dual_ik is None:
+            return False
+        q_indices = (self.dual_ik.left_q_indices if side == "left"
+                     else self.dual_ik.right_q_indices)
+        start_q_full = self.current_q.copy()
+
+        # 1.  linear interpolation
+        linear_traj = self._linear_interpolate(side, target_q_full)
+
+        # 2.  collision check
         safe_trajectory = []
         collision_found = False
-        for q in trajectory:
+        for q in linear_traj:
             if self.dual_ik.check_self_collision(q):
                 collision_found = True
                 break
             safe_trajectory.append(q)
 
         if collision_found:
-            self.get_logger().info(f"reset_to_home: linear path has collision for {side}, using RRT planner")
-
-            safe_trajectory = self._plan_collision_free_path(side, start_q_full, neutral_q_full, q_indices)
+            self.get_logger().info(
+                f"_move_arm_to_target: linear path has collision for {side}, "
+                f"using RRT planner"
+            )
+            safe_trajectory = self._rrt_planner.plan(
+                side, start_q_full, target_q_full, q_indices)
 
         if not safe_trajectory:
-            self.get_logger().info(f"reset_to_home: no collision-free path found for {side}")
+            self.get_logger().info(
+                f"_move_arm_to_target: no collision-free path found for {side}")
             return False
 
-        dt = 0.02
-        for interp_q_full in safe_trajectory:
-            if self.__running == False:
-                return False
-            self.current_q = interp_q_full.copy()
-            self._apply_joint_filter()
-            arm_angles = self.current_q[q_indices].tolist()
-            if self.enable_drivers:
-                self._publish_joint_target(side, arm_angles)
+        return self._execute_trajectory(side, safe_trajectory, reset_ee=reset_ee)
 
-            if self._web_vis is not None and self._vis_display_enabled:
-                self._update_web_vis()
-            time.sleep(dt)
+    def reset_arm(self, side):
+        """Reset *side* arm to the neutral model configuration."""
+        ok = self._move_arm_to_target(side, self.init_model_q.copy(), reset_ee=True)
+        if ok:
+            self.get_logger().info(f"{side.capitalize()} arm reset complete.")
+        return ok
 
-        self.current_q = safe_trajectory[-1].copy()
-        st['actual_start_ee'] = zero_mat.copy()
-        st['pressing'] = False
-
-        if self._web_vis is not None and self._vis_display_enabled:
-            self._update_web_vis()
-
-        self.get_logger().info(f"{side.capitalize()} arm reset complete.")
-        return True
+    def move_arm_linear(self, side, target_q_full):
+        """Linearly move *side* arm to *target_q_full* (no collision check)."""
+        if side not in self.state or self.dual_ik is None:
+            return False
+        trajectory = self._linear_interpolate(side, target_q_full)
+        return self._execute_trajectory(side, trajectory, reset_ee=False)
 
     def _execute_reset(self, side):
         try:
             ok = self.reset_arm(side)
             if ok:
-                self.get_logger().info(f"{side.capitalize()} arm resetted and re-aligned.")
+                self.get_logger().info(
+                    f"{side.capitalize()} arm resetted and re-aligned.")
         finally:
             self.__set_arm_resetting(side, False)
 
+    def _execute_arm_move_pick(self, side):
+        """Move arm to pick configuration after power on.
+
+        Uses left_arm_pick_angles / right_arm_pick_angles parameters;
+        falls back to neutral model q if not configured.
+        """
+        try:
+            pick_angles = self.left_arm_pick_angles if side == 'left' else self.right_arm_pick_angles
+            if pick_angles and len(pick_angles) >= 7:
+                q_indices = self.dual_ik.left_q_indices if side == 'left' else self.dual_ik.right_q_indices
+                target_q = self.current_q.copy()
+                for i, idx in enumerate(q_indices[:7]):
+                    target_q[idx] = pick_angles[i]
+            else:
+                target_q = self.init_model_q.copy()
+
+            ok = self._move_arm_to_target(side, target_q, reset_ee=False)
+            if ok:
+                self.get_logger().info(
+                    f"{side.capitalize()} arm pick move complete.")
+            else:
+                self.get_logger().info(
+                    f"{side.capitalize()} arm pick move failed.")
+        except Exception as e:
+            self.get_logger().info(f"Error in pick move for {side} arm: {e}")
+        
+
     def _apply_pico_gripper(self, side: str, close: bool):
-        """Pico 模式夹爪控制：状态变化时才写入共享内存（按住扳机=关闭，松开=打开）。"""
+        """Pico 模式夹爪控制：状态变化时才写入共享内存（按住扳机=关闭，松开=打开）。
+
+        _current_joint_targets 存储 pitch/roll,下发时需 IK 转换为电机 j5/j6。
+        """
         if side == 'left' and not self.enable_left_arm:
             return
         if side == 'right' and not self.enable_right_arm:
@@ -1049,7 +1084,17 @@ class VRSystem(Node):
         shm = self._joint_target_shm.get(side)
         if shm:
             gripper_val = 1.0 if close else 0.0
-            shm.write(self._current_joint_targets[side] + [gripper_val])
+            tgt = self._current_joint_targets[side]
+            # IK: pitch/roll → motor j5/j6
+            try:
+                j5, j6 = self._wrist_kinematics.inverse_kinematics(tgt[5], tgt[6])
+                self._last_wrist_joints[side] = (j5, j6)
+            except Exception:
+                if side in self._last_wrist_joints:
+                    j5, j6 = self._last_wrist_joints[side]
+                else:
+                    j5, j6 = 0.0, 0.0
+            shm.write(tgt[:5] + [j5, j6, gripper_val])
         self.get_logger().info(f"[Pico] {side} gripper {'closed' if close else 'opened'}")
 
     def _get_arm_ok(self, side: str) -> bool:

@@ -93,6 +93,8 @@ HTML = r'''<!DOCTYPE html>
   <table>
     <tr><th>项目</th><th>值</th></tr>
     <tr><td class="row-label">模式</td><td id="td-mode">—</td></tr>
+    <tr><td class="row-label">版本</td><td id="td-version">—</td></tr>
+    <tr><td class="row-label">构建时间</td><td id="td-build-time">—</td></tr>
     <tr id="row-pico-ip"><td class="row-label">Pico IP</td><td id="td-ip">—</td></tr>
     <tr class="pico-only" id="row-pico-conn"><td class="row-label">连接状态</td><td id="td-conn">—</td></tr>
   </table>
@@ -192,7 +194,10 @@ function fetchStatus() {
       document.getElementById('td-mode').innerHTML = isPico
         ? badge('Pico VR','badge-pico') : badge('鱼眼','badge-fisheye');
 
-      // IP 行始终显示，pico 模式时只读；连接状态和上下电卡片仅 pico 模式可见
+      document.getElementById('td-version').textContent = data.version || '—';
+      document.getElementById('td-build-time').textContent = data.build_time || '—';
+
+      // IP 行始终显示,pico 模式时只读；连接状态和上下电卡片仅 pico 模式可见
       setPicoOnlyVisible(isPico);
       const ipEl = document.getElementById('pico-ip');
       document.getElementById('td-ip').textContent = data.pico_ip || '—';
@@ -450,7 +455,13 @@ class ServoStatusNode(Node):
         return self._call_service(self._notify_client, payload)
 
     def call_arm_control(self, payload: dict):
-        return self._call_service(self._control_client, payload)
+        act = payload.get('act', '')
+        # 上电/下电超时 60 秒，其它操作 10 秒
+        if act.endswith('_start') or act.endswith('_stop'):
+            timeout = 60.0
+        else:
+            timeout = 10.0
+        return self._call_service(self._control_client, payload, timeout=timeout)
 
     def publish_vis_toggle(self, enabled: bool):
         msg = Bool()

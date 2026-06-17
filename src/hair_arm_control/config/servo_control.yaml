@@ -1,21 +1,11 @@
-dual_arm_control_node:
+servo_control_node:
   ros__parameters:
       pico_ip: "192.168.112.79"
       enable_drivers: true
       enable_left_arm: true    # 是否启用左臂
       enable_right_arm: true     # 是否启用右臂
-
-fish_driver_node:
-  ros__parameters:
-      enable_left_arm: true
-      enable_right_arm: true
-      left_arm_ip: '10.251.251.100'   # 左臂IP地址
-      left_gripper_serial_port: "com2"
-      left_gripper_serial_enable: true
-      left_lookahead_time: 0.03
-      left_gain: 500.0
-      right_arm_ip: '192.168.3.100'  # 右臂IP地址
-      right_gripper_serial_port: "com2"
-      right_gripper_serial_enable: true
-      right_lookahead_time: 0.03
-      right_gain: 500.0
+      reset_deg_per_step: 0.5     # 复位插值每步最大角度变化(度)
+      rrt_step_size: 5.7           # RRT搜索步长(度)
+      rrt_sub_step_res: 0.5       # RRT路径输出细分分辨率(度)
+      left_arm_pick_angles: [0.0, 0.0, 0.0, 1.50, 0.0, 0.0, 0.0]   # 左臂pick关节角(rad)
+      right_arm_pick_angles: [0.0, 0.0, 0.0, 1.50, 0.0, 0.0, 0.0]  # 右臂pick关节角(rad)

@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>haier_opt_driver</name>
+  <version>2.0.0</version>
+  <description>C++ 硬件驱动节点：管理 KUKA 机械臂的 PallasSDK 通信、EMI 实时控制、夹爪串口协议及关节复位逻辑。对应 Python hair_arm_control 的 fish_driver_node + opt_emi_fisheye_driver 的 C++ 迁移版本。</description>
+  <maintainer email="darren@example.com">darren</maintainer>
+  <license>Proprietary</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>aid_robot_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>nlohmann_json</depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

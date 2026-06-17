@@ -3,6 +3,8 @@ import platform
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import SetEnvironmentVariable, TimerAction
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.actions import IncludeLaunchDescription
 from launch_ros.actions import Node
 
 def generate_launch_description():
@@ -40,15 +42,12 @@ def generate_launch_description():
         emulate_tty=True,
         additional_env=common_env
     )
-    fish_driver_node = Node(
-        prefix=f"taskset -c 3-7",
-        package='hair_arm_control',
-        executable='fish_driver_node',
-        name='fish_driver_node',
-        output='screen',
-        parameters=[config_file],
-        emulate_tty=True,
-        additional_env={'PALLAS_MOCK': pallas_mock}
+
+    fish_driver_launch = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource([
+            get_package_share_directory('haier_opt_driver'),
+            '/launch/fish_driver_node.launch.py',
+        ]),
     )
     fisheye_bluetooth_node = Node(
         prefix=f"taskset -c 3-7",
@@ -77,7 +76,7 @@ def generate_launch_description():
             value=[conda_lib, ':', os.environ.get('LD_LIBRARY_PATH', '')]
         ),
         
-        fish_driver_node,
+        fish_driver_launch,
         delayed_node,
     ]
     if is_aarch64:

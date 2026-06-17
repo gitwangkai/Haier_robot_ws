@@ -23,7 +23,7 @@ class FishEyeInteractor:
 
     def get_status(self) -> Dict[str, Any]:
         """直接从共享内存读取位姿矩阵（进程安全）"""
-        left, right = self._shm.read_poses()
+        _,left, right = self._shm.read_poses()
         if left is not None:
             self._pos_left = left
         if right is not None:
