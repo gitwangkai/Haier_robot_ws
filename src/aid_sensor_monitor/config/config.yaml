@@ -9,7 +9,7 @@ aid_sensor_monitor_node:
               switch: true
         imu:
           "0": 
-              topic: /imu1/data
+              topic: /imu/data
               desc: "陀螺仪"
               timeout: 0.5
               switch: true

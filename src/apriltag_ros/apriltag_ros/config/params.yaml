@@ -17,7 +17,7 @@
     publish_tag_detections_image: true
     image_topic: "rear_camera/image_raw"
     camera_info_topic: "rear_camera/camera_info"
-    queue_size: 10
+    queue_size: 1
     tag_detections_topic: "tag_detections"
     tag_detections_image_topic: "tag_detections_image"
     remove_duplicates: true

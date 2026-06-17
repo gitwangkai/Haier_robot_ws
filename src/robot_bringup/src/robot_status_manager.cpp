@@ -39,7 +39,9 @@
 #include "aid_robot_msgs/srv/map_operation.hpp"
 #include "aid_robot_msgs/srv/set_string.hpp"
 #include "aid_robot_msgs/srv/status_change.hpp"
+#include "cartographer_ros_msgs/msg/trajectory_states.hpp"
 #include "cartographer_ros_msgs/srv/finish_trajectory.hpp"
+#include "cartographer_ros_msgs/srv/get_trajectory_states.hpp"
 #include "cartographer_ros_msgs/srv/write_state.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
@@ -62,8 +64,10 @@ using namespace std::placeholders;
 class StatusManagerNode : public rclcpp::Node {
  private:
   std::string maping_launch_file;
+    std::string continue_mapping_launch_file;
   std::string localization_launch_file;
   std::string navigation_launch_file;
+    std::string active_mapping_launch_file_;
   std::string map_filepath_;
   std::shared_ptr<rclcpp::Node> nh_;
   std::shared_ptr<rclcpp::Node> node_;
@@ -121,15 +125,15 @@ class StatusManagerNode : public rclcpp::Node {
     return launch_path.string();
   }
 
-  bool FinishTrajectory() {
+  bool FinishTrajectory(const int trajectory_id) {
     auto node = rclcpp::Node::make_shared("finish_trajectory_client");
-    
+
     auto finish_trajectory_client =
         node->create_client<cartographer_ros_msgs::srv::FinishTrajectory>(
             "finish_trajectory");
     auto request = std::make_shared<
         cartographer_ros_msgs::srv::FinishTrajectory::Request>();
-    request->trajectory_id = 0;
+    request->trajectory_id = trajectory_id;
     if (false == finish_trajectory_client->wait_for_service(std::chrono::seconds(5))) {
       RCLCPP_INFO(
           rclcpp::get_logger("finish_trajectory_client"),
@@ -140,12 +144,77 @@ class StatusManagerNode : public rclcpp::Node {
     if (rclcpp::spin_until_future_complete(node, result,
                                            std::chrono::seconds(5)) ==
         rclcpp::FutureReturnCode::SUCCESS) {
+      const auto response = result.get();
+      if (response->status.code != 0) {
+        RCLCPP_ERROR(rclcpp::get_logger("finish_trajectory_client"),
+                     "finish_trajectory(%d) failed: %s", trajectory_id,
+                     response->status.message.c_str());
+        return false;
+      }
       RCLCPP_INFO_STREAM(rclcpp::get_logger("finish_trajectory_client"),
-                         "message:" << result.get()->status.message);
+                         "trajectory_id:" << trajectory_id
+                                            << " message:"
+                                            << response->status.message);
     } else {
       RCLCPP_ERROR(rclcpp::get_logger("finish_trajectory_client"),
                    "Failed to call service finish_trajectory");
       return false;
+    }
+    return true;
+  }
+
+  bool FinishAllActiveTrajectories() {
+    auto node = rclcpp::Node::make_shared("get_trajectory_states_client");
+    auto get_trajectory_states_client =
+        node->create_client<cartographer_ros_msgs::srv::GetTrajectoryStates>(
+            "get_trajectory_states");
+    auto request = std::make_shared<
+        cartographer_ros_msgs::srv::GetTrajectoryStates::Request>();
+
+    if (false == get_trajectory_states_client->wait_for_service(std::chrono::seconds(5))) {
+      RCLCPP_INFO(
+          rclcpp::get_logger("get_trajectory_states_client"),
+          "Wait get_trajectory_states failed, service not available, return ...");
+      return false;
+    }
+
+    auto result = get_trajectory_states_client->async_send_request(request);
+    if (rclcpp::spin_until_future_complete(node, result,
+                                           std::chrono::seconds(5)) !=
+        rclcpp::FutureReturnCode::SUCCESS) {
+      RCLCPP_ERROR(rclcpp::get_logger("get_trajectory_states_client"),
+                   "Failed to call service get_trajectory_states");
+      return false;
+    }
+
+    const auto response = result.get();
+    if (response->status.code != 0) {
+      RCLCPP_ERROR(rclcpp::get_logger("get_trajectory_states_client"),
+                   "get_trajectory_states failed: %s",
+                   response->status.message.c_str());
+      return false;
+    }
+
+    const auto& trajectory_states = response->trajectory_states;
+    const size_t state_count = std::min(trajectory_states.trajectory_id.size(),
+                                        trajectory_states.trajectory_state.size());
+
+    bool found_active_trajectory = false;
+    for (size_t index = 0; index < state_count; ++index) {
+      if (trajectory_states.trajectory_state[index] !=
+          cartographer_ros_msgs::msg::TrajectoryStates::ACTIVE) {
+        continue;
+      }
+
+      found_active_trajectory = true;
+      if (!FinishTrajectory(trajectory_states.trajectory_id[index])) {
+        return false;
+      }
+    }
+
+    if (!found_active_trajectory) {
+      RCLCPP_WARN(rclcpp::get_logger("get_trajectory_states_client"),
+                  "No active trajectories found before saving map.");
     }
     return true;
   }
@@ -452,12 +521,12 @@ class StatusManagerNode : public rclcpp::Node {
       std::shared_ptr<aid_robot_msgs::srv::MapOperation::Response> response) {
     if (slam_status_ == "mapping") {
 
-      if (FinishTrajectory() == false) {
+      if (FinishAllActiveTrajectories() == false) {
         response->message = "Finish trajectory failde";
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            response->message);
         response->success = false;
-        StopLaunch(maping_launch_file);
+        StopLaunch(active_mapping_launch_file_);
         slam_status_ = "idle";
         return;
       }
@@ -466,7 +535,7 @@ class StatusManagerNode : public rclcpp::Node {
         response->message = "cartographer save map file name failed";
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            response->message);
-        StopLaunch(maping_launch_file);
+        StopLaunch(active_mapping_launch_file_);
         response->success = false;
         slam_status_ = "idle";
         return;
@@ -485,7 +554,7 @@ class StatusManagerNode : public rclcpp::Node {
                    "delete pbstream file failed");
         }
 
-        StopLaunch(maping_launch_file);
+        StopLaunch(active_mapping_launch_file_);
         // 建图完成，恢夏电机为速度模式
         SetMotorMode("velocity");
         response->success = false;
@@ -493,7 +562,7 @@ class StatusManagerNode : public rclcpp::Node {
         return;
       }
 
-      StopLaunch(maping_launch_file);
+      StopLaunch(active_mapping_launch_file_);
       // 建图完成，恢复电机为速度模式
       if (SetMotorMode("velocity")) {
         RCLCPP_INFO(node_->get_logger(), "Motor mode restored to velocity after mapping");
@@ -515,7 +584,7 @@ class StatusManagerNode : public rclcpp::Node {
    *
    * 根据传入的模式字符串设置机器人的工作模式，并启动或停止相应的服务。
    *
-   * @param status 模式字符串，可选值为 "mapping", "localization", "patrol", "remote_control", "idle"
+   * @param status 模式字符串，可选值为 "mapping", "continue_mapping", "localization", "patrol", "remote_control", "idle"
    * @return 如果模式设置成功，则返回 true；否则返回 false
    */
   bool ModeSet(std::string status) {
@@ -525,7 +594,7 @@ class StatusManagerNode : public rclcpp::Node {
       if (slam_status_ == "localization") {
         StopLaunch(localization_launch_file);
       } else {
-        StopLaunch(maping_launch_file);
+        StopLaunch(active_mapping_launch_file_);
       }
       if(IsNavigationActive()==true) {
         PauseNavigation();
@@ -540,12 +609,36 @@ class StatusManagerNode : public rclcpp::Node {
 
       run_status = StartLaunch(maping_launch_file);
       if (run_status == true) {
+        active_mapping_launch_file_ = maping_launch_file;
         slam_status_ = set_status_;
+      }
+
+    } else if (set_status_ == "continue_mapping") {
+      if (slam_status_ == "localization") {
+        StopLaunch(localization_launch_file);
+      } else {
+        StopLaunch(active_mapping_launch_file_);
+      }
+      if (IsNavigationActive() == true) {
+        PauseNavigation();
+      }
+
+      if (GetCurrentMap(map_filename_) == false) {
+        RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
+                           "Get current map failed, use default map");
+        map_filename_ = map_filepath_ + "/default";
+      }
+
+      run_status = StartLaunch(continue_mapping_launch_file,
+                               "load_state_filename:=" + map_filename_);
+      if (run_status == true) {
+        active_mapping_launch_file_ = continue_mapping_launch_file;
+        slam_status_ = "mapping";
       }
 
     } else if (set_status_ == "localization") {
       if (slam_status_ == "mapping") {
-        StopLaunch(maping_launch_file);
+        StopLaunch(active_mapping_launch_file_);
       } else {
         StopLaunch(localization_launch_file);
       }
@@ -585,7 +678,7 @@ class StatusManagerNode : public rclcpp::Node {
       if (IsNavigationActive()==true) {
         PauseNavigation();
       }
-      StopLaunch(maping_launch_file);
+      StopLaunch(active_mapping_launch_file_);
       control_model_ = set_status_;
       run_status = true;
     }
@@ -628,6 +721,8 @@ class StatusManagerNode : public rclcpp::Node {
     try {
       maping_launch_file =
           ResolveLaunchFile("aid_cartographer", "cartographer.launch.py");
+      continue_mapping_launch_file =
+        ResolveLaunchFile("aid_cartographer", "continue_mapping.launch.py");
       localization_launch_file =
           ResolveLaunchFile("aid_cartographer", "localization_2d.launch.py");
       navigation_launch_file =
@@ -639,8 +734,11 @@ class StatusManagerNode : public rclcpp::Node {
     }
 
     map_filepath_ = ament_index_cpp::get_package_share_directory("robot_bringup") + "/maps";
+  active_mapping_launch_file_ = maping_launch_file;
     RCLCPP_INFO(this->get_logger(), "Mapping launch file: %s",
                 maping_launch_file.c_str());
+  RCLCPP_INFO(this->get_logger(), "Continue mapping launch file: %s",
+        continue_mapping_launch_file.c_str());
     RCLCPP_INFO(this->get_logger(), "Localization launch file: %s",
                 localization_launch_file.c_str());
     RCLCPP_INFO(this->get_logger(), "Navigation launch file: %s",

@@ -273,22 +273,33 @@ private:
 	void cliff_sensor_pub(const std::array<uint8_t, 8>& data) {
 		auto cliff_msg = aid_robot_msgs::msg::BoolSensor();
 		cliff_msg.header.stamp = this->now();
-
+		cliff_msg.triggered = aid_robot_msgs::msg::BoolSensor::TRIGGERED;
 		cliff_msg.header.frame_id = "cliff_front_left_link";
 		cliff_msg.data = (data[0] << 8) | data[1];
+		cliffDataHandler(cliff_msg.data,cliff_msg.triggered);
 		cliff_front_left_pub_->publish(cliff_msg);
 
 		cliff_msg.header.frame_id = "cliff_rear_left_link";
 		cliff_msg.data = (data[2] << 8) | data[3];
+		cliffDataHandler(cliff_msg.data,cliff_msg.triggered);
 		cliff_rear_left_pub_->publish(cliff_msg);
 
 		cliff_msg.header.frame_id = "cliff_front_right_link";
 		cliff_msg.data = (data[4] << 8) | data[5];
+		cliffDataHandler(cliff_msg.data,cliff_msg.triggered);
 		cliff_front_right_pub_->publish(cliff_msg);
 
 		cliff_msg.header.frame_id = "cliff_rear_right_link";
 		cliff_msg.data = (data[6] << 8) | data[7];
+		cliffDataHandler(cliff_msg.data,cliff_msg.triggered);
 		cliff_rear_right_pub_->publish(cliff_msg);
+	}
+	void cliffDataHandler(float &data, int8_t &triggered) {
+		if (data >= 1200 && data <= 2400) {
+			triggered = aid_robot_msgs::msg::BoolSensor::NOT_TRIGGERED;
+		} else if (data <= 400) {
+			triggered = aid_robot_msgs::msg::BoolSensor::UNKNOWN;
+		}
 	}
 	int volPercent(float voltage) {
 		constexpr float kMaxV = 24.5f;

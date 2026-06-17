@@ -55,8 +55,8 @@ namespace aid_costmap_plugin
     current_ = true;
     for (auto &s : sensors_)
     {
-      if (!s.second)
-        continue; // 没有检测到悬崖
+      if (s.second != aid_robot_msgs::msg::BoolSensor::TRIGGERED)
+        continue; // 未检测到悬崖
 
       try
       {
@@ -113,7 +113,7 @@ namespace aid_costmap_plugin
       return;
     }
 
-    sensors_[msg->header.frame_id] = msg->data;
+    sensors_[msg->header.frame_id] = msg->triggered;
   }
   void CliffLayer::activate() {
 
