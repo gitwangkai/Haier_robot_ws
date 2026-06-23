@@ -53,6 +53,7 @@ using nav2_costmap_2d::NO_INFORMATION;
 using nav2_costmap_2d::LETHAL_OBSTACLE;
 using nav2_costmap_2d::FREE_SPACE;
 using nav2_costmap_2d::Costmap2D;
+using nav2_costmap_2d::transformFootprint;
 using rcl_interfaces::msg::ParameterType;
 
 namespace aid_costmap_plugin
@@ -357,7 +358,7 @@ StaticLayer::updateBounds(
   }
 
   if (!layered_costmap_->isRolling() ) {
-    if (!(has_updated_data_ || has_extra_bounds_)) {
+    if (!(has_updated_data_ || has_extra_bounds_ || footprint_clearing_enabled_)) {
       return;
     }
   }
@@ -388,7 +389,7 @@ StaticLayer::updateFootprint(
 {
   if (!footprint_clearing_enabled_) {return;}
 
-  nav2_costmap_2d::transformFootprint(robot_x, robot_y, robot_yaw, getFootprint(), transformed_footprint_);
+  transformFootprint(robot_x, robot_y, robot_yaw, getFootprint(), transformed_footprint_);
 
   for (unsigned int i = 0; i < transformed_footprint_.size(); i++) {
     touch(transformed_footprint_[i].x, transformed_footprint_[i].y, min_x, min_y, max_x, max_y);
