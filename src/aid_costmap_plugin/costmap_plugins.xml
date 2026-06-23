@@ -17,4 +17,7 @@
   <class name="aid_costmap_plugin/RangeSensorLayer" type="aid_costmap_plugin::RangeSensorLayer" base_class_type="nav2_costmap_2d::Layer">
     <description>A range-sensor (sonar, IR) based obstacle layer for costmap_2d</description>
   </class>
+  <class name="aid_costmap_plugin/StaticLayer" type="aid_costmap_plugin::StaticLayer"   base_class_type="nav2_costmap_2d::Layer">
+    <description>Static map layer with footprint clearing support</description>
+  </class>
 </library>

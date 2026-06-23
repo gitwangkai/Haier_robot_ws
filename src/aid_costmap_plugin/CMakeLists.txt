@@ -64,6 +64,7 @@ add_library(${lib_name} SHARED
             src/cliff_layer.cpp
             src/safty_layer.cpp
             src/range_sensor_layer.cpp
+            src/static_layer.cpp
             )
 include_directories(include)
 

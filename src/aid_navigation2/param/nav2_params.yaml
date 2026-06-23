@@ -527,6 +527,7 @@ global_costmap:
         enabled: true
         observation_sources: scan
         combination_method: 1     # 1=max，不会覆盖static_layer的未知区域
+        footprint_clearing_enabled: true
         scan:
           topic: /scan
           max_obstacle_height: 1.3
@@ -673,8 +674,9 @@ global_costmap:
           filter: "voxel"
       
       static_layer:
-        plugin: "nav2_costmap_2d::StaticLayer"
+        plugin: "aid_costmap_plugin/StaticLayer"
         map_subscribe_transient_local: true
+        footprint_clearing_enabled: true
         track_unknown_space: true
         trinary_costmap: false      # false时unknown_cost_value才生效
         unknown_cost_value: 254     # 254(INSCRIBED_INFLATED_OBSTACLE)表示未知区域不可通行
