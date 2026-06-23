@@ -1,0 +1,16 @@
+battery_control_node:
+  ros__parameters:
+    # 是否为放电测试模式（true 时不触发回充）
+    discharge_mode: false
+    # 是否将电压/电流/功率数据写入文件
+    record_data: true
+    # 触发回充的电量阈值（0.0~1.0，如 0.2 表示 20%）
+    lowest_percentage: 0.2
+    # 充满后退出充电桩的电量阈值（0.0~1.0，如 0.95 表示 95%）
+    highest_percentage: 0.5
+    # 回充总尝试次数（包含首次 dock）
+    dock_retry_count: 3
+    # 每次回充失败后的等待秒数
+    dock_retry_interval_seconds: 5
+    # 巡逻点数据类型，对应 /get_map_point_list 的 data_type
+    patrol_data_type: waypoint
