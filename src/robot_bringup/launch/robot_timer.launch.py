@@ -62,6 +62,18 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
                 "/release_info.launch.py"
             ])
         ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                os.path.join(get_package_share_directory('arm_action_test'), 'launch'),
+                "/arm_test.launch.py"
+            ])
+        ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                os.path.join(get_package_share_directory('aging_control'), 'launch'),
+                "/aging_control.launch.py"
+            ])
+        ),
         Node(prefix=prefix, package='rgbd_calibration',
              executable='rgbd_pose_calibration_node', output='screen',
              parameters=[{'use_sim_time': use_sim_time}]),
