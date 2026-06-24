@@ -59,9 +59,6 @@ RangeSensorLayer::RangeSensorLayer() {}
 
 void RangeSensorLayer::onInitialize()
 {
-  auto custom_qos = rclcpp::QoS(rclcpp::KeepLast(20)) 
-      .reliability(RMW_QOS_POLICY_RELIABILITY_RELIABLE)
-      .durability(RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL);
   // 初始化传感器层的基本状态
   current_ = true;           // 标记当前层状态为有效
   was_reset_ = false;        // 重置标志
@@ -186,7 +183,7 @@ void RangeSensorLayer::onInitialize()
   sub_opts.callback_group = callback_group_;
   range_subs_.push_back(
     node->create_subscription<sensor_msgs::msg::Range>(
-      topic_name, custom_qos, std::bind(
+      topic_name, 10, std::bind(
         &RangeSensorLayer::bufferIncomingRangeMsg, this,
         std::placeholders::_1)));
     RCLCPP_INFO(

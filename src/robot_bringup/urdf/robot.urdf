@@ -110,10 +110,10 @@
 
   <joint name="ultrasonic_front_joint" type="fixed">
     <parent link="base_link"/>
-    <child link="ultrasonic_front_link"/>
+    <child link="ultrasonic_link"/>
     <origin xyz="0.19 0 -0.04714" rpy="0 0 0"/>
   </joint>
-  <link name="ultrasonic_front_link"> 
+  <link name="ultrasonic_link"> 
   </link>
   <!-- 前左防跌落传感器 -->
   <link name="cliff_front_left_link"/>
