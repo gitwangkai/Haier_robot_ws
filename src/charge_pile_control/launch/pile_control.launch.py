@@ -8,6 +8,7 @@ def generate_launch_description():
         executable='pile_control_node',
         name='pile_control_node',
         output='screen',
+        parameters=[{'max_retries': 20}],
         remappings=[
             ('CAN/can0/transmit', 'CAN/can3/transmit'),
             ('CAN/can0/receive', 'CAN/can3/receive'),
