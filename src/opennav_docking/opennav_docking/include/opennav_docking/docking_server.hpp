@@ -115,6 +115,14 @@ public:
   bool resetApproach();
 
   /**
+   * @brief Drive the robot back to the pose recorded at the start of the
+   *        docking action. Used to recover the robot when docking movement
+   *        fails so it does not stay stuck against the dock.
+   * @returns True if the robot reached the recorded initial pose.
+   */
+  bool recoverToInitialPose();
+
+  /**
    * @brief Run a single iteration of the control loop to approach a pose.
    * @param cmd The return command.
    * @param pose The pose to command towards.
@@ -262,6 +270,13 @@ protected:
   double dock_prestaging_tolerance_;
   // Angular tolerance to exit the rotation loop when rotate_to_dock is enabled
   double rotation_angular_tolerance_;
+
+  // Timeout for driving the robot back to its pre-dock pose after a docking failure
+  double recovery_timeout_;
+  // Pose of the robot (in fixed_frame_) captured at the start of the docking
+  // action. Used to recover when docking movement fails.
+  geometry_msgs::msg::PoseStamped initial_robot_pose_;
+  bool initial_robot_pose_valid_{false};
 
   // This is a class member so it can be accessed in publish feedback
   rclcpp::Time action_start_time_;
