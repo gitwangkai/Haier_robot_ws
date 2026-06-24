@@ -38,6 +38,8 @@ protected:
     std::condition_variable cv_;
     bool                    reply_received_{false};
     uint8_t                 reply_data_{0};
+
+    int max_retries_{20};
 };
 
 #endif  // PILE_CONTROL_H_

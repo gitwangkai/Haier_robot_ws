@@ -5,7 +5,6 @@
 
 static constexpr uint32_t kCmdSendId  = 0x312;
 static constexpr uint32_t kCmdReplyId = 0x112;
-static constexpr int      kMaxRetries = 50;
 static constexpr double   kTimeoutSec = 2.0;
 
 PileControl::PileControl() : Node("pile_control_node") {
@@ -36,7 +35,9 @@ PileControl::PileControl() : Node("pile_control_node") {
                   std::placeholders::_1, std::placeholders::_2),
         rmw_qos_profile_services_default, srv_cbg_);
 
-    RCLCPP_INFO(this->get_logger(), "pile_control_node start success");
+    this->declare_parameter("max_retries", 20);
+    this->get_parameter("max_retries", max_retries_);
+    RCLCPP_INFO(this->get_logger(), "pile_control_node start success, max_retries=%d", max_retries_);
 }
 
 void PileControl::canCallback(const can_msgs::msg::Frame::SharedPtr msg) {
@@ -85,10 +86,10 @@ void PileControl::onOpenPile(
     std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
     RCLCPP_INFO(this->get_logger(), "收到 open_pile 请求");
 
-    for (int i = 0; i < kMaxRetries; ++i) {
+    for (int i = 0; i < max_retries_; ++i) {
         if (i > 0) {
             RCLCPP_WARN(this->get_logger(), "open_pile 重试 %d/%d",
-                        i, kMaxRetries - 1);
+                        i, max_retries_ - 1);
         }
         if (sendAndWait(1)) {
             response->success = true;
@@ -108,10 +109,10 @@ void PileControl::onClosePile(
     std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
     RCLCPP_INFO(this->get_logger(), "收到 close_pile 请求");
 
-    for (int i = 0; i < kMaxRetries; ++i) {
+    for (int i = 0; i < max_retries_; ++i) {
         if (i > 0) {
             RCLCPP_WARN(this->get_logger(), "close_pile 重试 %d/%d",
-                        i, kMaxRetries - 1);
+                        i, max_retries_ - 1);
         }
         if (sendAndWait(0)) {
             response->success = true;
