@@ -160,7 +160,7 @@ controller_server:
       closed_loop: true
       cmd_angle_instead_rotvel: false
       angular_disengage_threshold: 0.785
-      control_look_ahead_poses: 1
+      control_look_ahead_poses: 2
       divergence_detection_enable: false
       divergence_detection_max_chi_squared: 10
       feasibility_check_lookahead_distance: -1.0
@@ -197,7 +197,7 @@ controller_server:
       # Obstacles
             
       min_obstacle_dist: 0.01
-      inflation_dist: 0.1
+      inflation_dist: 0.6
       include_costmap_obstacles: True
       costmap_obstacles_behind_robot_dist: 0.2
       obstacle_poses_affected: 15
@@ -240,9 +240,9 @@ controller_server:
       weight_optimaltime: 3.0 # must be > 0
       weight_shortest_path: 0.0
       weight_obstacle: 40.0
-      weight_inflation: 0.1
-      weight_dynamic_obstacle: 10.0 # not in use yet
-      weight_dynamic_obstacle_inflation: 0.2
+      weight_inflation: 1.0
+      weight_dynamic_obstacle: 20.0 
+      weight_dynamic_obstacle_inflation: 1.0
       weight_viapoint: 1.0
       weight_adapt_factor: 2.0
 
