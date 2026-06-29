@@ -191,16 +191,29 @@ bool SimpleChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
   // and contains the frame_id of docking
   if (detected.header.frame_id != pose.header.frame_id) {
     try {
+      double time_now = rclcpp::Time(node_->now()).seconds();
+      double delay = time_now - rclcpp::Time(detected.header.stamp).seconds();
+      double detected_time = rclcpp::Time(detected.header.stamp).seconds();
+      RCLCPP_INFO(node_->get_logger(), "Detected frame: %s, time: %f, target frame: %s, time_now: %f, delay: %f",
+          detected.header.frame_id.c_str(), detected_time, pose.header.frame_id.c_str(), time_now, delay);
+      
+      std::string tf_error;
       if (!tf2_buffer_->canTransform(
-          pose.header.frame_id, detected.header.frame_id,
-          detected.header.stamp, rclcpp::Duration::from_seconds(0.2)))
+          pose.header.frame_id,
+          detected.header.frame_id,
+          detected.header.stamp,
+          rclcpp::Duration::from_seconds(0.5),
+          &tf_error))
       {
-        RCLCPP_WARN(node_->get_logger(), "Failed to transform detected dock pose");
+        RCLCPP_WARN(
+          node_->get_logger(),
+          "Failed to transform detected dock pose: %s",
+          tf_error.c_str());
         return false;
       }
       tf2_buffer_->transform(detected, detected, pose.header.frame_id);
     } catch (const tf2::TransformException & ex) {
-      RCLCPP_WARN(node_->get_logger(), "Failed to transform detected dock pose");
+      RCLCPP_WARN(node_->get_logger(), "Failed to transform detected dock pose: %s", ex.what());
       return false;
     }
   }
