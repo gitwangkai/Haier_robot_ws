@@ -243,7 +243,6 @@ void DockingServer::dockRobot()
   std::lock_guard<std::mutex> lock(*mutex_);
   action_start_time_ = this->now();
   rclcpp::Rate loop_rate(controller_frequency_);
-  initial_robot_pose_valid_ = false;
 
   auto goal = docking_action_server_->get_current_goal();
   auto result = std::make_shared<DockRobot::Result>();
@@ -264,6 +263,18 @@ void DockingServer::dockRobot()
   num_retries_ = 0;
   bool pile_opened = false;
 
+  // Record the robot pose at the start of the docking action so we can
+  // recover to it if the dock movement fails.
+  initial_robot_pose_valid_ = false;
+  try {
+    initial_robot_pose_ = getRobotPoseInFrame(fixed_frame_);
+    initial_robot_pose_valid_ = true;
+  } catch (const tf2::TransformException & e) {
+    RCLCPP_WARN(
+      get_logger(),
+      "Failed to record initial robot pose, recovery on failure disabled: %s",
+      e.what());
+  }
 
   try {
     // Get dock (instance and plugin information) from request
@@ -305,18 +316,6 @@ void DockingServer::dockRobot()
       return;
     }
 
-    // Record the robot pose at the start of the docking action so we can
-    // recover to it if the dock movement fails.
-    
-    try {
-      initial_robot_pose_ = getRobotPoseInFrame(fixed_frame_);
-      initial_robot_pose_valid_ = true;
-    } catch (const tf2::TransformException & e) {
-      RCLCPP_WARN(
-        get_logger(),
-        "Failed to record initial robot pose, recovery on failure disabled: %s",
-        e.what());
-    }
 
     // Construct initial estimate of where the dock is located in fixed_frame
     auto dock_pose = utils::getDockPoseStamped(dock, rclcpp::Time(0));
