@@ -45,7 +45,6 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("odom_topic", "odom");
   declare_parameter("rotation_angular_tolerance", 0.05);
   declare_parameter("rotate_to_dock", false);
-  declare_parameter("recovery_timeout", 30.0);
 }
 
 nav2_util::CallbackReturn
@@ -67,7 +66,6 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("dock_backwards", dock_backwards_);
   get_parameter("dock_prestaging_tolerance", dock_prestaging_tolerance_);
   get_parameter("rotation_angular_tolerance", rotation_angular_tolerance_);
-  get_parameter("recovery_timeout", recovery_timeout_);
 
   RCLCPP_INFO(get_logger(), "Controller frequency set to %.4fHz", controller_frequency_);
 
@@ -243,7 +241,6 @@ void DockingServer::dockRobot()
   std::lock_guard<std::mutex> lock(*mutex_);
   action_start_time_ = this->now();
   rclcpp::Rate loop_rate(controller_frequency_);
-  initial_robot_pose_valid_ = false;
 
   auto goal = docking_action_server_->get_current_goal();
   auto result = std::make_shared<DockRobot::Result>();
@@ -303,19 +300,6 @@ void DockingServer::dockRobot()
     if(SetApriltagDetector(true) == false){
       RCLCPP_ERROR(get_logger(), "Failed enable apriltag detector.");
       return;
-    }
-
-    // Record the robot pose at the start of the docking action so we can
-    // recover to it if the dock movement fails.
-    
-    try {
-      initial_robot_pose_ = getRobotPoseInFrame(fixed_frame_);
-      initial_robot_pose_valid_ = true;
-    } catch (const tf2::TransformException & e) {
-      RCLCPP_WARN(
-        get_logger(),
-        "Failed to record initial robot pose, recovery on failure disabled: %s",
-        e.what());
     }
 
     // Construct initial estimate of where the dock is located in fixed_frame
@@ -427,11 +411,6 @@ void DockingServer::dockRobot()
   stashDockData(goal->use_dock_id, dock, false);
   result->num_retries = num_retries_;
   publishZeroVelocity();
-  // Docking movement failed (control/perception/charge/etc). Drive the robot
-  // back to where it started so it does not stay stuck against the dock.
-  // Cancellations and preemptions return earlier in dockRobot() and do not
-  // reach this path.
-  recoverToInitialPose();
   docking_action_server_->terminate_current(result);
   SetApriltagDetector(false);
 }
@@ -797,65 +776,6 @@ bool DockingServer::resetApproach()
   return false;
 }
 
-bool DockingServer::recoverToInitialPose()
-{
-  if (!initial_robot_pose_valid_) {
-    RCLCPP_WARN(
-      get_logger(),
-      "No initial robot pose recorded, skipping recovery after docking failure");
-    return false;
-  }
-
-  RCLCPP_INFO(
-    get_logger(),
-    "Docking failed, driving robot back to its pre-dock pose");
-
-  rclcpp::Rate loop_rate(controller_frequency_);
-  auto start = this->now();
-  auto timeout = rclcpp::Duration::from_seconds(recovery_timeout_);
-
-  while (rclcpp::ok()) {
-    if (this->now() - start > timeout) {
-      RCLCPP_WARN(get_logger(), "Timed out recovering to initial pose");
-      publishZeroVelocity();
-      return false;
-    }
-
-    // Stop if cancelled/preempted by a new goal
-    if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
-      checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
-    {
-      publishZeroVelocity();
-      return false;
-    }
-
-    geometry_msgs::msg::Twist command;
-    try {
-      // Drive back toward the recorded pose (away from the dock).
-      // For a forward-docking robot the recovery direction is backward;
-      // for a backward-docking robot it is forward.
-      if (getCommandToPose(
-          command, initial_robot_pose_, undock_linear_tolerance_,
-          undock_angular_tolerance_, false, !dock_backwards_))
-      {
-        RCLCPP_INFO(get_logger(), "Robot recovered to its pre-dock pose");
-        publishZeroVelocity();
-        return true;
-      }
-    } catch (const std::exception & e) {
-      RCLCPP_WARN(get_logger(), "Recovery to initial pose failed: %s", e.what());
-      publishZeroVelocity();
-      return false;
-    }
-
-    vel_publisher_->publish(command);
-    loop_rate.sleep();
-  }
-
-  publishZeroVelocity();
-  return false;
-}
-
 bool DockingServer::getCommandToPose(
   geometry_msgs::msg::Twist & cmd, const geometry_msgs::msg::PoseStamped & pose,
   double linear_tolerance, double angular_tolerance, bool is_docking, bool backward)
@@ -1073,8 +993,6 @@ DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramete
         undock_angular_tolerance_ = parameter.as_double();
       } else if (name == "rotation_angular_tolerance") {
         rotation_angular_tolerance_ = parameter.as_double();
-      } else if (name == "recovery_timeout") {
-        recovery_timeout_ = parameter.as_double();
       }
     } else if (type == ParameterType::PARAMETER_STRING) {
       if (name == "base_frame") {
