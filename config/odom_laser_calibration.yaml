@@ -1,0 +1,16 @@
+odom:
+  wheel_radius_left: 0.06359938531191438
+  wheel_radius_right: 0.06356315491526109
+  wheel_separation: 0.36168394063973
+laser_to_odom:
+  x: 0.1375102899729667
+  y: 0.001024395122800008
+  yaw: 0.01013438556102327
+metadata:
+  stamp_sec: 1782902272.173159
+  sample_count: 247
+  laser_topic: /scan
+  odom_topic: /joint_states
+  wheel_velocity_unit: rad/s
+  left_wheel_joint_name: wheel_left_joint
+  right_wheel_joint_name: wheel_right_joint

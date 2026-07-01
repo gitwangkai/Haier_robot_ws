@@ -295,9 +295,10 @@ private:
 		cliff_rear_right_pub_->publish(cliff_msg);
 	}
 	void cliffDataHandler(float &data, int8_t &triggered) {
+		triggered = aid_robot_msgs::msg::BoolSensor::TRIGGERED;
 		if (data >= 1200 && data <= 2400) {
 			triggered = aid_robot_msgs::msg::BoolSensor::NOT_TRIGGERED;
-		} else if (data <= 400) {
+		} else if (data <= 500) {
 			triggered = aid_robot_msgs::msg::BoolSensor::UNKNOWN;
 		}
 	}

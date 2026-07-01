@@ -12,25 +12,27 @@ collision_monitor:
     stop_pub_timeout: 2.0
     bond_heartbeat_period: 0.1
     # Polygons represent zone geometry
+    # 使用 approach 模型：按预计碰撞时间线性降速，越靠近障碍物速度越小；障碍物进入机器人半径内时速度为 0。
     polygons: ["FootprintApproach", "SafetyZone"]
     FootprintApproach:
       type: "polygon"
       footprint_topic: "/local_costmap/published_footprint"
       action_type: "approach"
-      min_points: 4
+      max_points: 3
       visualize: True
       enabled: False  # 建图模式下local_costmap未激活，禁用此polygon避免延时
-      # Slow down when within this zone
-      approach_time_before_collision: 2.0  # time to collision (seconds)
+      time_before_collision: 1.0  # 预测碰撞时间窗口，越大越早开始减速
+      simulation_time_step: 0.05
     SafetyZone:
       type: "circle"
       action_type: "approach"
       radius: 0.23
+      max_points: 1
       visualize: True
       enabled: True
-      # Allow backing away: only intervene when time-to-collision is small
-      approach_time_before_collision: 0.5
-    observation_sources: ["scan", "pointcloud1", "pointcloud2"]
+      time_before_collision: 2.0  # collision_time / time_before_collision 作为速度比例，接近障碍物逐步降到 0
+      simulation_time_step: 0.05
+    observation_sources: ["scan", "pointcloud1", "pointcloud2", "ultrasonic"]
     scan:
       type: "scan"
       topic: "/scan"
@@ -40,18 +42,22 @@ collision_monitor:
     pointcloud1:
       type: "pointcloud"
       topic: "/aurora_1/points2"
-      min_height: 0.05
+      min_height: 0.0
       max_height: 1.5
       enabled: True
-      obstacles_angle: 1.5708  # 90 degrees, range of angles to check
     pointcloud2:
       type: "pointcloud"
       topic: "/aurora_2/points2_filted"
-      min_height: 0.05
+      min_height: 0.0
       max_height: 1.5
       enabled: True
-      obstacles_angle: 1.5708  # 90 degrees, range of angles to check
-
+    ultrasonic:
+      type: "range"
+      topic: "/ultrasonic/range"
+      min_height: 0.01
+      max_height: 0.2
+      obstacles_angle: 0.78
+      enabled: True
 cloud_filter_up_rgbd_node:
   ros__parameters:
     use_sim_time: false
