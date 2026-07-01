@@ -103,28 +103,28 @@ private:
   {
     bool has_left = false;
     bool has_right = false;
-    double left_velocity = 0.0;
-    double right_velocity = 0.0;
+    double left_angular_velocity = 0.0;
+    double right_angular_velocity = 0.0;
 
     for (size_t i = 0; i < msg->name.size() && i < msg->velocity.size(); i++) {
       if (msg->name[i] == left_wheel_joint_name_) {
-        left_velocity = msg->velocity[i];
+        left_angular_velocity = msg->velocity[i];
         has_left = true;
       } else if (msg->name[i] == right_wheel_joint_name_) {
-        right_velocity = msg->velocity[i];
+        right_angular_velocity = msg->velocity[i];
         has_right = true;
       }
     }
 
     std::lock_guard<std::mutex> lock(data_mutex_);
     if (has_left) {
-      last_left_velocity_ = left_velocity;
+      last_left_angular_velocity_ = left_angular_velocity;
       last_left_stamp_ = rclcpp::Time(msg->header.stamp);
       has_last_left_ = true;
       left_updated_since_emit_ = true;
     }
     if (has_right) {
-      last_right_velocity_ = right_velocity;
+      last_right_angular_velocity_ = right_angular_velocity;
       last_right_stamp_ = rclcpp::Time(msg->header.stamp);
       has_last_right_ = true;
       right_updated_since_emit_ = true;
@@ -137,8 +137,8 @@ private:
 
     messageIO::odometerData data;
     data.timestamp = last_left_stamp_ > last_right_stamp_ ? last_left_stamp_ : last_right_stamp_;
-    data.v_l = last_left_velocity_;
-    data.v_r = last_right_velocity_;
+    data.v_l = last_left_angular_velocity_;
+    data.v_r = last_right_angular_velocity_;
 
     odom_data_.push_back(data);
     left_updated_since_emit_ = false;
@@ -280,6 +280,7 @@ private:
     fout << "  sample_count: " << sample_count << "\n";
     fout << "  laser_topic: " << laser_topic_ << "\n";
     fout << "  odom_topic: " << odom_topic_ << "\n";
+    fout << "  wheel_velocity_unit: rad/s\n";
     fout << "  left_wheel_joint_name: " << left_wheel_joint_name_ << "\n";
     fout << "  right_wheel_joint_name: " << right_wheel_joint_name_ << "\n";
     return true;
@@ -306,8 +307,8 @@ private:
   bool has_last_right_ = false;
   bool left_updated_since_emit_ = false;
   bool right_updated_since_emit_ = false;
-  double last_left_velocity_ = 0.0;
-  double last_right_velocity_ = 0.0;
+  double last_left_angular_velocity_ = 0.0;
+  double last_right_angular_velocity_ = 0.0;
   rclcpp::Time last_left_stamp_;
   rclcpp::Time last_right_stamp_;
 

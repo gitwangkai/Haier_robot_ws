@@ -33,10 +33,12 @@ ROS2 Humble 版本的里程计-激光雷达在线标定工具。
 
 `odom_topic` 中轮速按 `name` 字段匹配：
 
-- `wheel_left_joint` 对应左轮速度，读取同下标 `velocity[i]`
-- `wheel_right_joint` 对应右轮速度，读取同下标 `velocity[i]`
+- `wheel_left_joint` 对应左轮角速度，读取同下标 `velocity[i]`，单位为 `rad/s`
+- `wheel_right_joint` 对应右轮角速度，读取同下标 `velocity[i]`，单位为 `rad/s`
 
-支持左右轮分别发布为两条 `JointState` 消息，节点会缓存左右轮最新速度并合成一条标定用轮速数据。
+标定算法使用左右轮角速度估计轮半径和轮距，因此这里必须使用 `rad/s`，不要使用 `m/s`。
+
+支持左右轮分别发布为两条 `JointState` 消息，节点会缓存左右轮最新角速度并合成一条标定用轮速数据。
 
 如果实际机器人关节名称不同，通过 launch 参数修改即可。
 
@@ -131,7 +133,7 @@ ros2 launch odom_laser_calibra_tool example.launch.py \
 - `odom.wheel_radius_right`：右轮半径
 - `odom.wheel_separation`：轮距
 - `laser_to_odom.x`、`laser_to_odom.y`、`laser_to_odom.yaw`：激光到里程计坐标系外参
-- `metadata`：保存时间、样本数量和使用的话题/关节名称
+- `metadata`：保存时间、样本数量、轮速单位和使用的话题/关节名称
 
 终端输出包括：
 

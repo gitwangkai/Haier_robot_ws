@@ -13,7 +13,7 @@ def generate_launch_description():
     odom_topic_arg = DeclareLaunchArgument(
         'odom_topic',
         default_value='/joint_states',
-        description='Wheel joint states topic name.')
+        description='Wheel joint states topic name; velocity must be rad/s.')
     left_wheel_joint_name_arg = DeclareLaunchArgument(
         'left_wheel_joint_name',
         default_value='wheel_left_joint',
