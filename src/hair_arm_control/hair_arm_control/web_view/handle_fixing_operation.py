@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import logging
 import math
 import os
 import queue
@@ -637,6 +638,8 @@ class HandleFixingOperationNode(Node):
     # ====================================================================
     def _start_web_interface(self) -> None:
         """在独立线程中启动 Web 控制接口。"""
+        # 屏蔽 Werkzeug 的 HTTP 请求日志（只显示 WARNING 及以上级别）
+        logging.getLogger('werkzeug').setLevel(logging.WARNING)
         try:
             from hair_arm_control.web_view.web_control_interface import set_control_node, start_web_server
             

@@ -252,7 +252,11 @@ std::pair<bool, std::vector<double>> OptArmDriver::startJointMove() {
 
     try {
         log(2, "OptArmDriver: Entering JointMove (Jog)...");
-        robot->emi_enable(false);
+        // robot->emi_enable(false);
+        std::string emi_state = ctrl_->idn_read("1203.1");
+        if (emi_state == "1") {
+            robot->emi_end();
+        }
         std::this_thread::sleep_for(std::chrono::seconds(1));
         ctrl_->set_power_enable(true);
         robot->set_speed(50);
