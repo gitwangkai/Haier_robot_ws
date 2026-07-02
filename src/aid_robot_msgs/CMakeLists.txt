@@ -53,6 +53,8 @@ set(srv_files
   "srv/GeneralInterface.srv"
   "srv/ArmControl.srv"
   "srv/SensorDiagnostics.srv"
+  "srv/StartCalibration.srv"
+  "srv/EndCalibration.srv"
 )
 
 rosidl_generate_interfaces(${PROJECT_NAME}
