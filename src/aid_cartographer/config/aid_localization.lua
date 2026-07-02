@@ -5,7 +5,7 @@ options = {
   map_builder = MAP_BUILDER,
   trajectory_builder = TRAJECTORY_BUILDER,
   map_frame = "map",  -- Cartographer使用carto_map坐标系
-  tracking_frame = "base_footprint",  -- 改为IMU坐标系以启用IMU数据
+  tracking_frame = "base_footprint",  -- 当前不使用IMU，跟踪基座坐标系
   published_frame = "odom",  -- 发布carto_map->odom变换
   odom_frame = "odom",
   provide_odom_frame = false,
@@ -31,13 +31,13 @@ options = {
 MAP_BUILDER.use_trajectory_builder_2d = true
 MAP_BUILDER.num_background_threads = 1  -- ARM架构CPU，保持低线程数
 
--- 定位模式轨迹构建器配置（优先降CPU）
-TRAJECTORY_BUILDER_2D.submaps.num_range_data = 20  -- 大幅降低减少计算量
+-- 定位模式轨迹构建器配置（优先把CPU压下来，同时保留基本纠偏能力）
+TRAJECTORY_BUILDER_2D.submaps.num_range_data = 25  -- 缩短子图，降低局部匹配与子图维护开销
 TRAJECTORY_BUILDER_2D.min_range = 0.3
 TRAJECTORY_BUILDER_2D.max_range = 12.0  -- 匹配雷达实际最大距离
 TRAJECTORY_BUILDER_2D.missing_data_ray_length = 3.0  -- 增大以平滑1度抖动
-TRAJECTORY_BUILDER_2D.use_imu_data = false  -- 启用高精度IMU提升定位质量
-TRAJECTORY_BUILDER_2D.use_online_correlative_scan_matching = false  -- 关闭节省CPU
+TRAJECTORY_BUILDER_2D.use_imu_data = false  -- 仍以odom为主，避免引入未校准IMU误差
+TRAJECTORY_BUILDER_2D.use_online_correlative_scan_matching = false  -- 关闭最吃CPU的离散搜索，主要依赖odom+ceres微调
 
 -- 实时相关扫描匹配器参数（考虑1度抖动）
 TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.linear_search_window = 0.1  -- 高精度odom，缩小搜索窗口
@@ -47,33 +47,33 @@ TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.rotation_delta_cost_wei
 
 -- Ceres扫描匹配器参数（利用高精度odom/IMU）
 TRAJECTORY_BUILDER_2D.ceres_scan_matcher.occupied_space_weight = 3.0  -- 降低权重应对抖动
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.translation_weight = 15.0  -- 提高，信任高精度odom
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.rotation_weight = 25.0  -- 提高，信任高精度IMU
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.ceres_solver_options.max_num_iterations = 5  -- 定位模式降至5次
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.translation_weight = 12.0  -- 不让里程计先验压制地图纠偏
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.rotation_weight = 18.0  -- 保留航向先验，但给激光匹配留出修正空间
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.ceres_solver_options.max_num_iterations = 6  -- 降低每帧优化迭代次数
 
--- 运动滤波配置（定位模式大幅增大阈值）
-TRAJECTORY_BUILDER_2D.motion_filter.max_time_seconds = 0.5  -- 增大到0.5s，大幅减少处理频率
-TRAJECTORY_BUILDER_2D.motion_filter.max_distance_meters = 0.2  -- 增到0.2m
-TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(5.0)  -- 纯旋转时进一步减少scan matching频率
+-- 运动滤波配置（适当少处理一些激光帧，换CPU余量）
+TRAJECTORY_BUILDER_2D.motion_filter.max_time_seconds = 0.35
+TRAJECTORY_BUILDER_2D.motion_filter.max_distance_meters = 0.12
+TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(2.5)
 
--- 姿态图优化配置（定位模式降CPU优先）
+-- 姿态图优化配置（保留重定位能力，但降低后台约束构建频率）
 POSE_GRAPH.optimization_problem.huber_scale = 5e1  -- 降低以减少异常值影响（抖动）
-POSE_GRAPH.optimize_every_n_nodes = 50  -- 大幅增加，减少优化频率
-POSE_GRAPH.constraint_builder.min_score = 0.65  -- 适当降低以应对抖动
-POSE_GRAPH.constraint_builder.global_localization_min_score = 0.78  -- 提高全局重定位通过阈值，降低相似环境误匹配
-POSE_GRAPH.constraint_builder.sampling_ratio = 0.1  -- 大幅降低到10%，减少约束计算
+POSE_GRAPH.optimize_every_n_nodes = 35  -- 降低姿态图优化频率
+POSE_GRAPH.constraint_builder.min_score = 0.60  -- 适度放宽局部约束门槛，允许误差累计后重新拉回
+POSE_GRAPH.constraint_builder.global_localization_min_score = 0.72  -- 降低全局重定位门槛，提高自动纠偏触发率
+POSE_GRAPH.constraint_builder.sampling_ratio = 0.12  -- 降低候选约束采样，减少后台匹配开销
 POSE_GRAPH.constraint_builder.max_constraint_distance = 12.0  -- 匹配雷达范围
-POSE_GRAPH.global_sampling_ratio = 0.001  -- 降低全局重定位采样概率，减少误触发机会
-POSE_GRAPH.global_constraint_search_after_n_seconds = 20.  -- 拉长全局约束搜索间隔，避免频繁错误重定位
+POSE_GRAPH.global_sampling_ratio = 0.002  -- 降低全局约束搜索采样，减少长期后台CPU
+POSE_GRAPH.global_constraint_search_after_n_seconds = 18.  -- 拉长全局搜索周期
 
--- 优化问题参数（充分信任高精度传感器）
-POSE_GRAPH.optimization_problem.odometry_translation_weight = 1e4  -- 大幅提高，高精度odom
-POSE_GRAPH.optimization_problem.odometry_rotation_weight = 1e4  -- 大幅提高，高精度IMU
-POSE_GRAPH.optimization_problem.local_slam_pose_translation_weight = 5e1  -- 降低，减少雷达抖动影响
-POSE_GRAPH.optimization_problem.local_slam_pose_rotation_weight = 5e1  -- 降低，减少雷达抖动影响
+-- 优化问题参数（保留odom先验，但避免它压制地图约束）
+POSE_GRAPH.optimization_problem.odometry_translation_weight = 5e3
+POSE_GRAPH.optimization_problem.odometry_rotation_weight = 5e3
+POSE_GRAPH.optimization_problem.local_slam_pose_translation_weight = 1e3
+POSE_GRAPH.optimization_problem.local_slam_pose_rotation_weight = 1e3
 
 TRAJECTORY_BUILDER.pure_localization_trimmer = { 
-    max_submaps_to_keep = 10,
+  max_submaps_to_keep = 12,
    }  
 
 

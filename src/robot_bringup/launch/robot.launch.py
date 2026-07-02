@@ -66,7 +66,12 @@ def generate_launch_description():
                 [robot_bringup_pkg_dir, '/sensor_driver.launch.py']),
             launch_arguments={}.items(),
         ),
-
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                os.path.join(get_package_share_directory('odom_laser_calibra_tool'), 'launch'),
+                "/odom_laser_calibra_tool.launch.py"
+            ])
+        ),
         Node(
             prefix=["taskset -c 3-7"],
             package='rgbd_calibration',
