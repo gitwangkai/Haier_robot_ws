@@ -9,6 +9,7 @@
 #include <mutex>
 #include <sys/stat.h>
 #include <rclcpp/rclcpp.hpp>
+#include <aid_robot_msgs/msg/aid_task_status.hpp>
 #include <aid_robot_msgs/srv/end_calibration.hpp>
 #include <aid_robot_msgs/srv/start_calibration.hpp>
 #include <io.h>
@@ -33,10 +34,14 @@ public:
     outliers_iterations_ = declare_parameter<int>("outliers_iterations", 4);
     start_service_name_ = declare_parameter<std::string>("start_service_name", "start_calibration");
     end_service_name_ = declare_parameter<std::string>("end_service_name", "end_calibration");
+    status_topic_ = declare_parameter<std::string>("status_topic", "odom_laser_calibration_status");
     output_file_ = declare_parameter<std::string>("output_file", "");
     if (output_file_.empty()) {
       output_file_ = getDefaultConfigPath("odom_laser_calibration.yaml");
     }
+
+    status_pub_ = create_publisher<aid_robot_msgs::msg::AidTaskStatus>(status_topic_, rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
+    publishStatus(TASK_IDLE);
 
     start_service_ = create_service<aid_robot_msgs::srv::StartCalibration>(
       start_service_name_,
@@ -54,6 +59,12 @@ public:
   }
 
 private:
+  static constexpr int TASK_IDLE = 0;
+  static constexpr int TASK_WORKING = 1;
+  static constexpr int TASK_SUCCESS = 2;
+  static constexpr int TASK_FAILED = 3;
+  static constexpr int TASK_POINT = 0;
+
   static std::string getDefaultConfigPath(const std::string& filename)
   {
     const char *colcon_prefix_path = std::getenv("COLCON_PREFIX_PATH");
@@ -80,6 +91,14 @@ private:
       }
     }
     return std::string("/home/dongfang/code/haier-robot-ws/config/") + filename;
+  }
+
+  void publishStatus(int status)
+  {
+    aid_robot_msgs::msg::AidTaskStatus msg;
+    msg.status = status;
+    msg.task_type = TASK_POINT;
+    status_pub_->publish(msg);
   }
 
   void startSubscriptions()
@@ -206,6 +225,7 @@ private:
       collecting_data_ = false;
     }
     startSubscriptions();
+    publishStatus(TASK_WORKING);
 
     response->success = true;
     response->message = "Calibration started; waiting for robot motion.";
@@ -223,12 +243,14 @@ private:
     {
       std::lock_guard<std::mutex> lock(data_mutex_);
       if (!calibration_active_) {
+        publishStatus(TASK_FAILED);
         response->success = false;
         response->message = "Calibration has not been started.";
         return;
       }
       if (!collecting_data_) {
         calibration_active_ = false;
+        publishStatus(TASK_FAILED);
         response->success = false;
         response->message = "Robot motion has not been detected; no calibration data collected.";
         return;
@@ -241,6 +263,7 @@ private:
 
     if (static_cast<int>(laser_data.size()) < min_scan_count_ ||
         static_cast<int>(odom_data.size()) < min_odom_count_) {
+      publishStatus(TASK_FAILED);
       response->success = false;
       response->message = "Insufficient calibration data.";
       RCLCPP_WARN(get_logger(), "Insufficient calibration data: scans=%zu/%d odom=%zu/%d",
@@ -252,17 +275,20 @@ private:
     size_t sample_count = 0;
     std::string error_message;
     if (!runCalibration(laser_data, odom_data, result, sample_count, error_message)) {
+      publishStatus(TASK_FAILED);
       response->success = false;
       response->message = error_message;
       return;
     }
 
     if (!saveCalibrationResult(result, sample_count)) {
+      publishStatus(TASK_FAILED);
       response->success = false;
       response->message = "Calibration succeeded but failed to save result file.";
       return;
     }
 
+    publishStatus(TASK_SUCCESS);
     response->success = true;
     response->message = "Calibration finished.";
     response->wheel_radius_left = result.radius_l;
@@ -404,6 +430,7 @@ private:
   std::string right_wheel_joint_name_;
   std::string start_service_name_;
   std::string end_service_name_;
+  std::string status_topic_;
   std::string output_file_;
   int min_scan_count_;
   int min_odom_count_;
@@ -428,6 +455,7 @@ private:
 
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr laser_sub_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr odom_sub_;
+  rclcpp::Publisher<aid_robot_msgs::msg::AidTaskStatus>::SharedPtr status_pub_;
   rclcpp::Service<aid_robot_msgs::srv::StartCalibration>::SharedPtr start_service_;
   rclcpp::Service<aid_robot_msgs::srv::EndCalibration>::SharedPtr end_service_;
 };
