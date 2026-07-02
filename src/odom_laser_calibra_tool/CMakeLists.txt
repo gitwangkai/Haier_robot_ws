@@ -71,6 +71,7 @@ find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
+find_package(aid_robot_msgs REQUIRED)
 find_package(Eigen3 REQUIRED)
 
 target_include_directories(csm_eigen PUBLIC
@@ -174,7 +175,8 @@ ament_target_dependencies(odom_laser_calibra_tool
   std_msgs
   geometry_msgs
   nav_msgs
-  rosbag2_cpp)
+  rosbag2_cpp
+  aid_robot_msgs)
 TARGET_LINK_LIBRARIES(odom_laser_calibra_tool csm_eigen)
 
 #############

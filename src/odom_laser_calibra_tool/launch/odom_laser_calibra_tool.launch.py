@@ -37,19 +37,23 @@ def generate_launch_description():
     max_odom_count_arg = DeclareLaunchArgument(
         'max_odom_count',
         default_value='5000',
-        description='Maximum odom samples retained in the online calibration buffer.')
-    calibration_period_sec_arg = DeclareLaunchArgument(
-        'calibration_period_sec',
-        default_value='10.0',
-        description='Timer period in seconds for checking/running calibration.')
+        description='Maximum odom samples retained in the calibration buffer.')
+    motion_velocity_threshold_arg = DeclareLaunchArgument(
+        'motion_velocity_threshold',
+        default_value='0.01',
+        description='Wheel angular velocity threshold used to detect robot motion.')
+    start_service_name_arg = DeclareLaunchArgument(
+        'start_service_name',
+        default_value='start_calibration_odom_laser',
+        description='Service name for starting calibration.')
+    end_service_name_arg = DeclareLaunchArgument(
+        'end_service_name',
+        default_value='end_calibration_odom_laser',
+        description='Service name for ending calibration and returning the result.')
     outliers_iterations_arg = DeclareLaunchArgument(
         'outliers_iterations',
         default_value='4',
         description='Outlier rejection iterations for calibration.')
-    continuous_calibration_arg = DeclareLaunchArgument(
-        'continuous_calibration',
-        default_value='false',
-        description='If true, rerun calibration periodically with the latest buffer.')
     output_file_arg = DeclareLaunchArgument(
         'output_file',
         default_value='',
@@ -69,9 +73,10 @@ def generate_launch_description():
             'min_odom_count': ParameterValue(LaunchConfiguration('min_odom_count'), value_type=int),
             'max_scan_count': ParameterValue(LaunchConfiguration('max_scan_count'), value_type=int),
             'max_odom_count': ParameterValue(LaunchConfiguration('max_odom_count'), value_type=int),
-            'calibration_period_sec': ParameterValue(LaunchConfiguration('calibration_period_sec'), value_type=float),
+            'motion_velocity_threshold': ParameterValue(LaunchConfiguration('motion_velocity_threshold'), value_type=float),
             'outliers_iterations': ParameterValue(LaunchConfiguration('outliers_iterations'), value_type=int),
-            'continuous_calibration': ParameterValue(LaunchConfiguration('continuous_calibration'), value_type=bool),
+            'start_service_name': LaunchConfiguration('start_service_name'),
+            'end_service_name': LaunchConfiguration('end_service_name'),
             'output_file': LaunchConfiguration('output_file'),
         }],
     )
@@ -85,9 +90,10 @@ def generate_launch_description():
         min_odom_count_arg,
         max_scan_count_arg,
         max_odom_count_arg,
-        calibration_period_sec_arg,
+        motion_velocity_threshold_arg,
         outliers_iterations_arg,
-        continuous_calibration_arg,
+        start_service_name_arg,
+        end_service_name_arg,
         output_file_arg,
         calib_node,
     ])

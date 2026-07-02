@@ -1,4 +1,5 @@
-﻿#include <cerrno>
+﻿#include <cmath>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -8,6 +9,8 @@
 #include <mutex>
 #include <sys/stat.h>
 #include <rclcpp/rclcpp.hpp>
+#include <aid_robot_msgs/srv/end_calibration.hpp>
+#include <aid_robot_msgs/srv/start_calibration.hpp>
 #include <io.h>
 #include <scan_match.h>
 #include <solver.h>
@@ -26,27 +29,27 @@ public:
     min_odom_count_ = declare_parameter<int>("min_odom_count", 100);
     max_scan_count_ = declare_parameter<int>("max_scan_count", 1000);
     max_odom_count_ = declare_parameter<int>("max_odom_count", 5000);
-    calibration_period_sec_ = declare_parameter<double>("calibration_period_sec", 10.0);
+    motion_velocity_threshold_ = declare_parameter<double>("motion_velocity_threshold", 0.01);
     outliers_iterations_ = declare_parameter<int>("outliers_iterations", 4);
-    continuous_calibration_ = declare_parameter<bool>("continuous_calibration", false);
+    start_service_name_ = declare_parameter<std::string>("start_service_name", "start_calibration");
+    end_service_name_ = declare_parameter<std::string>("end_service_name", "end_calibration");
     output_file_ = declare_parameter<std::string>("output_file", "");
     if (output_file_.empty()) {
       output_file_ = getDefaultConfigPath("odom_laser_calibration.yaml");
     }
 
-    laser_sub_ = create_subscription<sensor_msgs::msg::LaserScan>(
-      laser_topic_, rclcpp::SensorDataQoS(),
-      std::bind(&OnlineCalibrationNode::laserCallback, this, std::placeholders::_1));
+    start_service_ = create_service<aid_robot_msgs::srv::StartCalibration>(
+      start_service_name_,
+      std::bind(&OnlineCalibrationNode::startCalibrationCallback, this,
+                std::placeholders::_1, std::placeholders::_2));
+    end_service_ = create_service<aid_robot_msgs::srv::EndCalibration>(
+      end_service_name_,
+      std::bind(&OnlineCalibrationNode::endCalibrationCallback, this,
+                std::placeholders::_1, std::placeholders::_2));
 
-    odom_sub_ = create_subscription<sensor_msgs::msg::JointState>(
-      odom_topic_, 100,
-      std::bind(&OnlineCalibrationNode::odomCallback, this, std::placeholders::_1));
-
-    timer_ = create_wall_timer(
-      std::chrono::duration<double>(calibration_period_sec_),
-      std::bind(&OnlineCalibrationNode::calibrate, this));
-
-    RCLCPP_INFO(get_logger(), "Online calibration started. laser_topic=%s odom_topic=%s",
+    RCLCPP_INFO(get_logger(),
+                "Odom laser calibration services ready. start_service=%s end_service=%s laser_topic=%s odom_topic=%s",
+                start_service_name_.c_str(), end_service_name_.c_str(),
                 laser_topic_.c_str(), odom_topic_.c_str());
   }
 
@@ -79,6 +82,26 @@ private:
     return std::string("/home/dongfang/code/haier-robot-ws/config/") + filename;
   }
 
+  void startSubscriptions()
+  {
+    if (!laser_sub_) {
+      laser_sub_ = create_subscription<sensor_msgs::msg::LaserScan>(
+        laser_topic_, rclcpp::SensorDataQoS(),
+        std::bind(&OnlineCalibrationNode::laserCallback, this, std::placeholders::_1));
+    }
+    if (!odom_sub_) {
+      odom_sub_ = create_subscription<sensor_msgs::msg::JointState>(
+        odom_topic_, 100,
+        std::bind(&OnlineCalibrationNode::odomCallback, this, std::placeholders::_1));
+    }
+  }
+
+  void stopSubscriptions()
+  {
+    laser_sub_.reset();
+    odom_sub_.reset();
+  }
+
   void laserCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg)
   {
     messageIO::laserScanData data;
@@ -93,6 +116,10 @@ private:
     data.min_range = msg->range_min;
 
     std::lock_guard<std::mutex> lock(data_mutex_);
+    if (!calibration_active_ || !collecting_data_) {
+      return;
+    }
+
     laser_data_.push_back(data);
     if (static_cast<int>(laser_data_.size()) > max_scan_count_) {
       laser_data_.erase(laser_data_.begin(), laser_data_.begin() + (laser_data_.size() - max_scan_count_));
@@ -139,38 +166,123 @@ private:
     data.timestamp = last_left_stamp_ > last_right_stamp_ ? last_left_stamp_ : last_right_stamp_;
     data.v_l = last_left_angular_velocity_;
     data.v_r = last_right_angular_velocity_;
-
-    odom_data_.push_back(data);
     left_updated_since_emit_ = false;
     right_updated_since_emit_ = false;
+
+    if (!calibration_active_) {
+      return;
+    }
+
+    if (!collecting_data_) {
+      if (std::abs(data.v_l) < motion_velocity_threshold_ &&
+          std::abs(data.v_r) < motion_velocity_threshold_) {
+        return;
+      }
+      collecting_data_ = true;
+      laser_data_.clear();
+      odom_data_.clear();
+      RCLCPP_INFO(get_logger(), "Robot motion detected; collecting calibration data.");
+    }
+
+    odom_data_.push_back(data);
     if (static_cast<int>(odom_data_.size()) > max_odom_count_) {
       odom_data_.erase(odom_data_.begin(), odom_data_.begin() + (odom_data_.size() - max_odom_count_));
     }
   }
 
-  void calibrate()
+  void startCalibrationCallback(
+    const std::shared_ptr<aid_robot_msgs::srv::StartCalibration::Request>,
+    std::shared_ptr<aid_robot_msgs::srv::StartCalibration::Response> response)
   {
+    {
+      std::lock_guard<std::mutex> lock(data_mutex_);
+      laser_data_.clear();
+      odom_data_.clear();
+      has_last_left_ = false;
+      has_last_right_ = false;
+      left_updated_since_emit_ = false;
+      right_updated_since_emit_ = false;
+      calibration_active_ = true;
+      collecting_data_ = false;
+    }
+    startSubscriptions();
+
+    response->success = true;
+    response->message = "Calibration started; waiting for robot motion.";
+    RCLCPP_INFO(get_logger(), "%s", response->message.c_str());
+  }
+
+  void endCalibrationCallback(
+    const std::shared_ptr<aid_robot_msgs::srv::EndCalibration::Request>,
+    std::shared_ptr<aid_robot_msgs::srv::EndCalibration::Response> response)
+  {
+    stopSubscriptions();
+
     std::vector<messageIO::laserScanData> laser_data;
     std::vector<messageIO::odometerData> odom_data;
     {
       std::lock_guard<std::mutex> lock(data_mutex_);
+      if (!calibration_active_) {
+        response->success = false;
+        response->message = "Calibration has not been started.";
+        return;
+      }
+      if (!collecting_data_) {
+        calibration_active_ = false;
+        response->success = false;
+        response->message = "Robot motion has not been detected; no calibration data collected.";
+        return;
+      }
       laser_data = laser_data_;
       odom_data = odom_data_;
+      calibration_active_ = false;
+      collecting_data_ = false;
     }
 
     if (static_cast<int>(laser_data.size()) < min_scan_count_ ||
         static_cast<int>(odom_data.size()) < min_odom_count_) {
-      RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 5000,
-                           "Waiting for data: scans=%zu/%d odom=%zu/%d",
-                           laser_data.size(), min_scan_count_, odom_data.size(), min_odom_count_);
+      response->success = false;
+      response->message = "Insufficient calibration data.";
+      RCLCPP_WARN(get_logger(), "Insufficient calibration data: scans=%zu/%d odom=%zu/%d",
+                  laser_data.size(), min_scan_count_, odom_data.size(), min_odom_count_);
       return;
     }
 
-    if (calibrated_once_ && !continuous_calibration_) {
+    cSolver::calib_result result;
+    size_t sample_count = 0;
+    std::string error_message;
+    if (!runCalibration(laser_data, odom_data, result, sample_count, error_message)) {
+      response->success = false;
+      response->message = error_message;
       return;
     }
 
-    RCLCPP_INFO(get_logger(), "Running online calibration with scans=%zu odom=%zu",
+    if (!saveCalibrationResult(result, sample_count)) {
+      response->success = false;
+      response->message = "Calibration succeeded but failed to save result file.";
+      return;
+    }
+
+    response->success = true;
+    response->message = "Calibration finished.";
+    response->wheel_radius_left = result.radius_l;
+    response->wheel_radius_right = result.radius_r;
+    response->wheel_separation = result.axle;
+    response->laser_x = result.l[0];
+    response->laser_y = result.l[1];
+    response->laser_yaw = result.l[2];
+    response->sample_count = sample_count;
+    response->output_file = output_file_;
+    RCLCPP_INFO(get_logger(), "Calibration result saved to %s", output_file_.c_str());
+  }
+
+  bool runCalibration(const std::vector<messageIO::laserScanData> &laser_data,
+                      const std::vector<messageIO::odometerData> &odom_data,
+                      cSolver::calib_result &result,
+                      size_t &sample_count,
+                      std::string &error_message)
+  {
+    RCLCPP_INFO(get_logger(), "Running calibration with scans=%zu odom=%zu",
                 laser_data.size(), odom_data.size());
 
     std::vector<cScanMatch::csm_odom> scan_odom;
@@ -181,7 +293,6 @@ private:
     cScanMatch scan_match;
     cSynchronizer synchronizer;
     cSolver solver;
-    cSolver::calib_result result;
 
     scan_match.scanToLDP(laser_data, ldp);
     scan_match.match(laser_data, ldp, scan_odom, match_results);
@@ -191,25 +302,26 @@ private:
     }
 
     if (match_results.empty()) {
-      RCLCPP_WARN(get_logger(), "No scan match results generated.");
-      return;
+      error_message = "No scan match results generated.";
+      RCLCPP_WARN(get_logger(), "%s", error_message.c_str());
+      return false;
     }
 
     synchronizer.synchronizeLaserOdom(odom_data, match_results, sync_results);
     if (sync_results.empty()) {
-      RCLCPP_WARN(get_logger(), "No synchronized laser/odom data generated.");
-      return;
+      error_message = "No synchronized laser/odom data generated.";
+      RCLCPP_WARN(get_logger(), "%s", error_message.c_str());
+      return false;
     }
 
     if (!solver.calib(sync_results, outliers_iterations_, &result)) {
-      RCLCPP_WARN(get_logger(), "Calibration failed; result file was not updated.");
-      return;
+      error_message = "Calibration failed.";
+      RCLCPP_WARN(get_logger(), "%s", error_message.c_str());
+      return false;
     }
 
-    if (saveCalibrationResult(result, sync_results.size())) {
-      RCLCPP_INFO(get_logger(), "Calibration result saved to %s", output_file_.c_str());
-    }
-    calibrated_once_ = true;
+    sample_count = sync_results.size();
+    return true;
   }
 
   bool ensureDirectory(const std::string &directory)
@@ -290,19 +402,21 @@ private:
   std::string odom_topic_;
   std::string left_wheel_joint_name_;
   std::string right_wheel_joint_name_;
+  std::string start_service_name_;
+  std::string end_service_name_;
   std::string output_file_;
   int min_scan_count_;
   int min_odom_count_;
   int max_scan_count_;
   int max_odom_count_;
-  double calibration_period_sec_;
+  double motion_velocity_threshold_;
   int outliers_iterations_;
-  bool continuous_calibration_;
-  bool calibrated_once_ = false;
 
   std::mutex data_mutex_;
   std::vector<messageIO::laserScanData> laser_data_;
   std::vector<messageIO::odometerData> odom_data_;
+  bool calibration_active_ = false;
+  bool collecting_data_ = false;
   bool has_last_left_ = false;
   bool has_last_right_ = false;
   bool left_updated_since_emit_ = false;
@@ -314,7 +428,8 @@ private:
 
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr laser_sub_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr odom_sub_;
-  rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::Service<aid_robot_msgs::srv::StartCalibration>::SharedPtr start_service_;
+  rclcpp::Service<aid_robot_msgs::srv::EndCalibration>::SharedPtr end_service_;
 };
 
 int main(int argc, char **argv)
