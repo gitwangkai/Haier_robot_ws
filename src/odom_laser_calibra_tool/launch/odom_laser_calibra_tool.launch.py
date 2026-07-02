@@ -50,6 +50,10 @@ def generate_launch_description():
         'end_service_name',
         default_value='end_calibration_odom_laser',
         description='Service name for ending calibration and returning the result.')
+    status_topic_arg = DeclareLaunchArgument(
+        'status_topic',
+        default_value='odom_laser_calibration_status',
+        description='Topic name for publishing calibration task status.')
     outliers_iterations_arg = DeclareLaunchArgument(
         'outliers_iterations',
         default_value='4',
@@ -77,6 +81,7 @@ def generate_launch_description():
             'outliers_iterations': ParameterValue(LaunchConfiguration('outliers_iterations'), value_type=int),
             'start_service_name': LaunchConfiguration('start_service_name'),
             'end_service_name': LaunchConfiguration('end_service_name'),
+            'status_topic': LaunchConfiguration('status_topic'),
             'output_file': LaunchConfiguration('output_file'),
         }],
     )
@@ -94,6 +99,7 @@ def generate_launch_description():
         outliers_iterations_arg,
         start_service_name_arg,
         end_service_name_arg,
+        status_topic_arg,
         output_file_arg,
         calib_node,
     ])

@@ -74,6 +74,12 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
                 "/aging_control.launch.py"
             ])
         ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                os.path.join(get_package_share_directory('odom_laser_calibra_tool'), 'launch'),
+                "/odom_laser_calibra_tool.launch.py"
+            ])
+        ),
         Node(prefix=prefix, package='rgbd_calibration',
              executable='rgbd_pose_calibration_node', output='screen',
              parameters=[{'use_sim_time': use_sim_time}]),
