@@ -6,6 +6,7 @@
 """
 
 import json
+import logging
 import threading
 
 import rclpy
@@ -491,6 +492,8 @@ def main(args=None):
 
     spin_thread = threading.Thread(target=_spin, daemon=True)
     spin_thread.start()
+
+    logging.getLogger('werkzeug').setLevel(logging.WARNING)
 
     port = 8083
     node.get_logger().info(f'Web status server: http://0.0.0.0:{port}')

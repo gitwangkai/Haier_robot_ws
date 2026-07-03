@@ -145,13 +145,13 @@ controller_server:
       simulate_ahead_time: 1.0
       primary_controller: "teb_local_planner::TebLocalPlannerROS"
       teb_autosize: 1.0
-      dt_ref: 0.22
+      dt_ref: 0.25
       dt_hysteresis: 0.1
       max_samples: 500
       global_plan_overwrite_orientation: False
       allow_init_with_backwards_motion: False
-      max_global_plan_lookahead_dist: 1.3
-      global_plan_viapoint_sep: -1.0
+      max_global_plan_lookahead_dist: 1.0
+      global_plan_viapoint_sep: 0.25
       global_plan_prune_distance: 1.0
       exact_arc_length: False
       feasibility_check_no_poses: 2
@@ -176,7 +176,7 @@ controller_server:
       # Robot
                 
       max_vel_x: 0.35
-      max_vel_x_backwards: 0.11
+      max_vel_x_backwards: 0.05
       max_vel_theta: 0.7 
       acc_lim_x: 2.5
       acc_lim_theta: 2.0
@@ -188,7 +188,7 @@ controller_server:
 
       footprint_model: # types: "point", "circular", "two_circles", "line", "polygon"
         type: "circular"
-        radius: 0.25 # for type "circular"
+        radius: 0.20 # for type "circular"
 
       # GoalTolerance
                 
@@ -196,11 +196,11 @@ controller_server:
             
       # Obstacles
             
-      min_obstacle_dist: 0.01
-      inflation_dist: 0.6
+      min_obstacle_dist: 0.03
+      inflation_dist: 0.45
       include_costmap_obstacles: True
-      costmap_obstacles_behind_robot_dist: 0.2
-      obstacle_poses_affected: 15
+      costmap_obstacles_behind_robot_dist: 0.5
+      obstacle_poses_affected: 20
       costmap_model:
         scale: 1.0
         sum_scores: false
@@ -225,7 +225,7 @@ controller_server:
       no_outer_iterations: 4
       optimization_activate: True
       optimization_verbose: False
-      penalty_epsilon: 0.1
+      penalty_epsilon: 0.08
       obstacle_cost_exponent: 4.0
       weight_max_vel_x: 0.5
       weight_max_vel_theta: 0.5
@@ -235,15 +235,15 @@ controller_server:
       weight_prefer_rotdir: 50.0
       weight_velocity_obstacle_ratio: 0.0
       weight_kinematics_nh: 1000.0
-      weight_kinematics_forward_drive: 200.0
+      weight_kinematics_forward_drive: 100.0
       weight_kinematics_turning_radius: 1.0
-      weight_optimaltime: 3.0 # must be > 0
+      weight_optimaltime: 1.0 # must be > 0
       weight_shortest_path: 0.0
-      weight_obstacle: 40.0
-      weight_inflation: 1.0
-      weight_dynamic_obstacle: 20.0 
-      weight_dynamic_obstacle_inflation: 1.0
-      weight_viapoint: 1.0
+      weight_obstacle: 120.0
+      weight_inflation: 0.3
+      weight_dynamic_obstacle: 30.0 
+      weight_dynamic_obstacle_inflation: 0.3
+      weight_viapoint: 20.0
       weight_adapt_factor: 2.0
 
       # Homotopy Class Planner
@@ -252,7 +252,7 @@ controller_server:
       enable_multithreading: False
       max_number_classes: 4
       selection_cost_hysteresis: 5.0
-      selection_prefer_initial_plan: 1.0
+      selection_prefer_initial_plan: 0.95
       selection_obst_cost_scale: 1.0
       selection_alternative_time_cost: True
       selection_dropping_probability: 0.0
@@ -275,9 +275,9 @@ controller_server:
 
       # Recovery
         
-      shrink_horizon_backup: False
+      shrink_horizon_backup: True
       shrink_horizon_min_duration: 10.0
-      oscillation_recovery: False
+      oscillation_recovery: True
       oscillation_v_eps: 0.1
       oscillation_omega_eps: 0.1
       oscillation_recovery_min_duration: 10.0
@@ -298,22 +298,20 @@ local_costmap:
       resolution: 0.05
       robot_radius: 0.25     # 机器人半径 0.2 m
       footprint_padding: 0.0
-      plugins: ["keepout_layer", "safty_layer", "obstacle_layer", "stvl_voxel_layer","range_sensor_layer", "inflation_layer"]
+      plugins: ["keepout_layer", "safty_layer", "obstacle_layer", "stvl_voxel_layer","range_sensor_layer", "cliff_sensor_layer","inflation_layer"]
 
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
         inflation_radius: 0.6   # 建议略大于半径 + 安全距离
       range_sensor_layer:
-        plugin: "aid_costmap_plugin/RangeSensorLayer"
-        enabled: true
+        plugin: "nav2_costmap_2d::RangeSensorLayer"
+        enabled: false
         topics: ["/ultrasonic/range"]
-        mark_threshold: 0.6
+        phi: 0.35
+        inflate_cone: 0.5
         clear_threshold: 0.2
-        inflate_cone: 0.99
-        no_readings_timeout: 0.0
-        transform_tolerance: 0.2
-        clear_on_max_reading: true
+        mark_threshold: 1.0
       cliff_sensor_layer:
         plugin: "aid_costmap_plugin/CliffLayer"
         enabled: true

@@ -1,4 +1,4 @@
-KERNEL=="ttyCH9344USB3", SUBSYSTEM=="tty", MODE="0666", GROUP="dialout", SYMLINK+="tty_imu"
-KERNEL=="ttyCH9344USB2", SUBSYSTEM=="tty", MODE="0666", GROUP="dialout", SYMLINK+="tty_bms"
-KERNEL=="ttyCH9344USB6", SUBSYSTEM=="tty", MODE="0666", GROUP="dialout", SYMLINK+="tty_ultrasonic"
-KERNEL=="ttyCH9344USB1", SUBSYSTEM=="tty", MODE="0666", GROUP="dialout"
+SUBSYSTEM=="tty", DRIVERS=="usb_ch9344", ENV{DEVPATH}=="*/3-3.4.4:1.0/tty/*", PROGRAM=="/bin/sh -c 'n=$${1#ttyCH9344USB}; echo $$((n %% 8))' -- %k", RESULT=="3", MODE="0666", GROUP="dialout", SYMLINK+="tty_imu"
+SUBSYSTEM=="tty", DRIVERS=="usb_ch9344", ENV{DEVPATH}=="*/3-3.4.4:1.0/tty/*", PROGRAM=="/bin/sh -c 'n=$${1#ttyCH9344USB}; echo $$((n %% 8))' -- %k", RESULT=="2", MODE="0666", GROUP="dialout", SYMLINK+="tty_bms"
+SUBSYSTEM=="tty", DRIVERS=="usb_ch9344", ENV{DEVPATH}=="*/3-3.4.4:1.0/tty/*", PROGRAM=="/bin/sh -c 'n=$${1#ttyCH9344USB}; echo $$((n %% 8))' -- %k", RESULT=="6", MODE="0666", GROUP="dialout", SYMLINK+="tty_ultrasonic"
+SUBSYSTEM=="tty", DRIVERS=="usb_ch9344", ENV{DEVPATH}=="*/3-3.4.4:1.0/tty/*", PROGRAM=="/bin/sh -c 'n=$${1#ttyCH9344USB}; echo $$((n %% 8))' -- %k", RESULT=="1", MODE="0666", GROUP="dialout"

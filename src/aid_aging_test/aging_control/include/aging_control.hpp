@@ -55,7 +55,6 @@ private:
     // ---- 定时器回调 ----
     void headPoseTimerCallback();
     void patrolWatchdog();
-    void onDockVerifyTimer();
     void onChargingRetryTimer();
 
     // ---- 参数回调 ----
@@ -117,7 +116,6 @@ private:
     rclcpp::Subscription<std_msgs::msg::String>::SharedPtr dock_state_sub_;
     rclcpp::TimerBase::SharedPtr patrol_watchdog_timer_;
     rclcpp::TimerBase::SharedPtr head_pose_timer_;
-    rclcpp::TimerBase::SharedPtr dock_verify_timer_;
 
     bool discharge_mode_;
     bool record_data_;
@@ -137,11 +135,9 @@ private:
     bool patrol_request_in_flight_;
     bool patrol_started_once_;
     int dock_retry_attempt_;
-    int dock_verify_count_;
+    bool dock_verification_active_;
     std::string dock_state_;
     std::mutex state_mutex_;
-
-    static constexpr int DOCK_VERIFY_MAX_CHECKS = 15;  // 15 * 2s = 30s timeout
 
     rclcpp::TimerBase::SharedPtr dock_retry_timer_;
     rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr stop_aging_srv_;

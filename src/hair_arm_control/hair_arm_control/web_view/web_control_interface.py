@@ -8,6 +8,7 @@
 - 防重复点击 + 前台提示 + 后台异步执行
 """
 
+import logging
 import threading
 from datetime import datetime
 from typing import Optional
@@ -1040,6 +1041,7 @@ def set_control_node(node):
     log_action('控制节点已连接到 Web 接口', 'info')
 
 def start_web_server(host='0.0.0.0', port=8082):
+    logging.getLogger('werkzeug').setLevel(logging.WARNING)
     log_action(f'🌐 Web 控制服务器启动在 http://{host}:{port}', 'info')
     # 兼容低版本的启动方式
     socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True, use_reloader=False)

@@ -1,0 +1,11 @@
+---
+bool success
+string message
+float64 wheel_radius_left
+float64 wheel_radius_right
+float64 wheel_separation
+float64 laser_x
+float64 laser_y
+float64 laser_yaw
+uint64 sample_count
+string output_file
