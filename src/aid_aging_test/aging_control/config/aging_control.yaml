@@ -1,4 +1,4 @@
-battery_control_node:
+aging_control_node:
   ros__parameters:
     # 是否为放电测试模式（true 时不触发回充）
     discharge_mode: false
