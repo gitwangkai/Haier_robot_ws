@@ -13,6 +13,7 @@ find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(aid_robot_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(can_msgs REQUIRED)
 include_directories(include)
@@ -27,6 +28,7 @@ ament_target_dependencies(sensor_diagnostics_node
   sensor_msgs
   aid_robot_msgs
   std_srvs
+  std_msgs
   geometry_msgs
   can_msgs
 )

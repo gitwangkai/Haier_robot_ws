@@ -1,4 +1,7 @@
 #include "sensor_diagnostics/sensor_diagnostics_node.hpp"
+#include <regex>
+#include <sstream>
+#include <vector>
 
 using std::placeholders::_1;
 using std::placeholders::_2;
@@ -10,6 +13,10 @@ constexpr uint32_t electrical_board_SEND_ID = 0x001302F0u;  // 发送广播 RTR 
 constexpr uint32_t electrical_board_RECV_ID = 0x0013F002u;  // 响应帧 ID
 constexpr uint32_t MCU_APP_TYPE_APP  = 0xAAAAu;
 constexpr uint32_t MCU_APP_TYPE_BOOT = 0x5555u;
+constexpr uint32_t E_STOP_QUERY_ID   = 0x316u;
+constexpr uint32_t E_STOP_STATUS_ID  = 0x104u;
+constexpr uint32_t POWER_BOARD_CURRENT_ID = 0x00200102u;
+constexpr uint32_t POWER_BOARD_VOLTAGE_ID = 0x00210102u;
 
 SensorDiagnosticsNode::SensorDiagnosticsNode()
     : Node("sensor_diagnostics_node")
@@ -119,6 +126,12 @@ SensorDiagnosticsNode::SensorDiagnosticsNode()
     selfcheck_apk_version_srv_ = this->create_service<std_srvs::srv::Trigger>(
         "get_selfcheck_apk_version",
         std::bind(&SensorDiagnosticsNode::getSelfCheckApkVersionCallback, this, _1, _2));
+    ros_ota_version_srv_ = this->create_service<std_srvs::srv::Trigger>(
+        "get_ros_ota_version",
+        std::bind(&SensorDiagnosticsNode::getRosOtaVersionCallback, this, _1, _2));
+    hub_version_srv_ = this->create_service<std_srvs::srv::Trigger>(
+        "get_hub_version",
+        std::bind(&SensorDiagnosticsNode::getHubVersionCallback, this, _1, _2));
 
     get_embedded_version_ = this->create_service<aid_robot_msgs::srv::SetString>(
         "get_embedded_version",
@@ -132,6 +145,7 @@ SensorDiagnosticsNode::SensorDiagnosticsNode()
         [this](const can_msgs::msg::Frame::SharedPtr msg) {
             // can_id 里面有标志位，需要& 取 29 位有效ID，不然拿不到正确的
             uint32_t raw_id = msg->id & 0x1FFFFFFFu;
+            handlePowerBoardFrame(*msg, raw_id);
             std::lock_guard<std::mutex> lock(mcu_resp_mutex_);
             if (!mcu_resp_ready_ && raw_id == mcu_wait_id_) {
                 mcu_resp_frame_ = *msg;
@@ -146,7 +160,15 @@ SensorDiagnosticsNode::SensorDiagnosticsNode()
         "Sensor diagnostics node started "
         "(eval_period=%.1fs, default_threshold=%.1fHz, rgbd_threshold=%.1fHz)",
         eval_period_sec_, default_threshold_hz_, rgbd_threshold_hz_);
+    power_board_current_pub_ =
+        this->create_publisher<aid_robot_msgs::msg::PowerBoardTelemetry>(
+            "power_board_current", 10);
+    power_board_voltage_pub_ =
+        this->create_publisher<aid_robot_msgs::msg::PowerBoardTelemetry>(
+            "power_board_voltage", 10);
+    initEmergencyStopStatus();
 }
+
 
 // ==================== 话题回调 ====================
 
@@ -187,27 +209,23 @@ void SensorDiagnosticsNode::rgbd_aurora2_callback(
 }
 
 void SensorDiagnosticsNode::cliff_fl_callback(
-    const aid_robot_msgs::msg::BoolSensor::SharedPtr /*msg*/)
-{
-    cliff_fl_count_++;
+    const aid_robot_msgs::msg::BoolSensor::SharedPtr msg) {
+    cliff_fl_ok_ = (msg->triggered != aid_robot_msgs::msg::BoolSensor::UNKNOWN);
 }
 
 void SensorDiagnosticsNode::cliff_fr_callback(
-    const aid_robot_msgs::msg::BoolSensor::SharedPtr /*msg*/)
-{
-    cliff_fr_count_++;
+    const aid_robot_msgs::msg::BoolSensor::SharedPtr msg) {
+    cliff_fr_ok_ = (msg->triggered != aid_robot_msgs::msg::BoolSensor::UNKNOWN);
 }
 
 void SensorDiagnosticsNode::cliff_rl_callback(
-    const aid_robot_msgs::msg::BoolSensor::SharedPtr /*msg*/)
-{
-    cliff_rl_count_++;
+    const aid_robot_msgs::msg::BoolSensor::SharedPtr msg) {
+    cliff_rl_ok_ = (msg->triggered != aid_robot_msgs::msg::BoolSensor::UNKNOWN);
 }
 
 void SensorDiagnosticsNode::cliff_rr_callback(
-    const aid_robot_msgs::msg::BoolSensor::SharedPtr /*msg*/)
-{
-    cliff_rr_count_++;
+    const aid_robot_msgs::msg::BoolSensor::SharedPtr msg) {
+    cliff_rr_ok_ = (msg->triggered != aid_robot_msgs::msg::BoolSensor::UNKNOWN);
 }
 
 void SensorDiagnosticsNode::upperLimitCallback(
@@ -243,10 +261,6 @@ void SensorDiagnosticsNode::timer_callback()
     rear_camera_ok_  = (rear_camera_hz_  >= default_threshold_hz_);
     rgbd_aurora1_ok_ = (rgbd_aurora1_hz_ >= rgbd_threshold_hz_);
     rgbd_aurora2_ok_ = (rgbd_aurora2_hz_ >= rgbd_threshold_hz_);
-    cliff_fl_ok_     = (cliff_fl_hz_     >= default_threshold_hz_);
-    cliff_fr_ok_     = (cliff_fr_hz_     >= default_threshold_hz_);
-    cliff_rl_ok_     = (cliff_rl_hz_     >= default_threshold_hz_);
-    cliff_rr_ok_     = (cliff_rr_hz_     >= default_threshold_hz_);
 
     // 清零计数器
     ultrasonic_count_   = 0;
@@ -268,6 +282,90 @@ void SensorDiagnosticsNode::motionTimer() {
         return;
     }
     vel_pub_->publish(vel_msg_);
+}
+
+void SensorDiagnosticsNode::initEmergencyStopStatus() {
+    can_msgs::msg::Frame query;
+    query.id = E_STOP_QUERY_ID;
+    query.dlc = 8;
+    std::fill(query.data.begin(), query.data.end(), 0);
+    usleep(1e5);
+    can3_transmit_pub_->publish(query);
+    RCLCPP_INFO(this->get_logger(), "Sent one-time emergency-stop query (CAN ID 0x316)");
+}
+
+bool SensorDiagnosticsNode::runCommand(const char* cmd, std::string& output) {
+    std::array<char, 256> buffer{};
+    FILE* pipe = popen(cmd, "r");
+    if (!pipe) return false;
+    while (fgets(buffer.data(), buffer.size(), pipe)) {
+        output += buffer.data();
+    }
+    int status = pclose(pipe);
+    while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) {
+        output.pop_back();
+    }
+    return status == 0 && !output.empty();
+}
+
+void SensorDiagnosticsNode::updatePowerBoardIoStatus(uint8_t io_status_mask) {
+    power_board_telemetry_.flag_power_hold = (io_status_mask & 0x01u) != 0u;
+    power_board_telemetry_.flag_mcu_12v_enabled = (io_status_mask & 0x02u) != 0u;
+    power_board_telemetry_.flag_ven_12v = (io_status_mask & 0x04u) != 0u;
+    power_board_telemetry_.flag_chassis_24v_enabled = (io_status_mask & 0x08u) != 0u;
+    power_board_telemetry_.flag_arm_24v_enabled = (io_status_mask & 0x10u) != 0u;
+    power_board_telemetry_.flag_fan_enabled = (io_status_mask & 0x20u) != 0u;
+    power_board_telemetry_.flag_chest_light_enabled = (io_status_mask & 0x40u) != 0u;
+}
+
+void SensorDiagnosticsNode::handlePowerBoardFrame(
+    const can_msgs::msg::Frame & msg, uint32_t raw_id) {
+    if (msg.dlc != 8) {
+        return;
+    }
+    if (raw_id == POWER_BOARD_CURRENT_ID) {
+        handlePowerBoardCurrentFrame(msg);
+    } else if (raw_id == POWER_BOARD_VOLTAGE_ID) {
+        handlePowerBoardVoltageFrame(msg);
+    }
+}
+
+void SensorDiagnosticsNode::handlePowerBoardCurrentFrame(
+    const can_msgs::msg::Frame & msg) {
+    aid_robot_msgs::msg::PowerBoardTelemetry telemetry;
+    {
+        std::lock_guard<std::mutex> lock(power_board_mutex_);
+        power_board_telemetry_.chassis_motor_current = static_cast<float>(
+            static_cast<int16_t>(
+                (static_cast<uint16_t>(msg.data[1]) << 8) | msg.data[0])) * 0.001f;
+        power_board_telemetry_.arm_joint_current = static_cast<float>(
+            static_cast<int16_t>(
+                (static_cast<uint16_t>(msg.data[3]) << 8) | msg.data[2])) * 0.001f;
+        power_board_telemetry_.power_12v_current = static_cast<float>(
+            static_cast<int16_t>(
+                (static_cast<uint16_t>(msg.data[5]) << 8) | msg.data[4])) * 0.001f;
+        updatePowerBoardIoStatus(msg.data[7]);
+        power_board_telemetry_.timestamp = this->now();
+        telemetry = power_board_telemetry_;
+    }
+    power_board_current_pub_->publish(telemetry);
+}
+
+void SensorDiagnosticsNode::handlePowerBoardVoltageFrame(const can_msgs::msg::Frame & msg) {
+    aid_robot_msgs::msg::PowerBoardTelemetry telemetry;
+    {
+        std::lock_guard<std::mutex> lock(power_board_mutex_);
+        power_board_telemetry_.adapter_voltage = static_cast<float>(
+            (static_cast<uint16_t>(msg.data[1]) << 8) | msg.data[0]) * 0.001f;
+        power_board_telemetry_.power_voltage = static_cast<float>(
+            (static_cast<uint16_t>(msg.data[3]) << 8) | msg.data[2]) * 0.001f;
+        power_board_telemetry_.qualcomm_power_12v_voltage = static_cast<float>(
+            (static_cast<uint16_t>(msg.data[5]) << 8) | msg.data[4]) * 0.001f;
+        updatePowerBoardIoStatus(msg.data[7]);
+        power_board_telemetry_.timestamp = this->now();
+        telemetry = power_board_telemetry_;
+    }
+    power_board_voltage_pub_->publish(telemetry);
 }
 
 // ==================== 服务回调 ====================
@@ -475,6 +573,76 @@ void SensorDiagnosticsNode::getSelfCheckApkVersionCallback(
     response->success = true;
     response->message = result;
     RCLCPP_INFO(this->get_logger(), "SelfCheck APK version: %s", result.c_str());
+}
+
+void SensorDiagnosticsNode::getRosOtaVersionCallback(
+    const std::shared_ptr<std_srvs::srv::Trigger::Request> /*request*/,
+    std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
+    static const char cmd[] =
+        "curl -s -H 'X-OTA-Token: test-token' "
+        "'http://127.0.0.1:8086/api/v1/frontend/agent-version'";
+    std::string output;
+    if (!runCommand(cmd, output)) {
+        response->success = false;
+        response->message = output.empty() ? "ROS OTA query failed" : output;
+        RCLCPP_WARN(this->get_logger(), "%s", response->message.c_str());
+        return;
+    }
+    std::smatch m;
+    if (std::regex_search(output, m, std::regex(R"re("version"\s*:\s*"([^"]+)")re"))) {
+        response->success = true;
+        response->message = m[1].str();
+    } else {
+        response->success = false;
+        response->message = output;
+    }
+    RCLCPP_INFO(this->get_logger(), "ROS OTA version: %s", response->message.c_str());
+}
+
+void SensorDiagnosticsNode::getHubVersionCallback(
+    const std::shared_ptr<std_srvs::srv::Trigger::Request> request,
+    std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
+    static const char cmd[] =
+        "python3 -c \""
+        "import usb.core,usb.util;"
+        "dev=usb.core.find(idVendor=0x1d50,idProduct=0x606f);"
+        "dev is not None or (_ for _ in ()).throw(Exception('device not found'));"
+        "intf=0;"
+        "dev.is_kernel_driver_active(intf) and dev.detach_kernel_driver(intf);"
+        "dev.set_configuration();"
+        "res=dev.ctrl_transfer(0xC0,0x05,0,0,12,timeout=1000);"
+        "raw=bytes(res).rstrip(b'\\x00');"
+        "print(raw.decode('ascii') if raw and all(32<=b<127 for b in raw) "
+        "else ' '.join(format(b,'02X') for b in raw));"
+        "usb.util.dispose_resources(dev)"
+        "\" 2>&1";
+
+    std::string output;
+    if (!runCommand(cmd, output)) {
+        response->success = false;
+        response->message = output.empty() ? "HUB version query failed" : output;
+        RCLCPP_WARN(this->get_logger(), "%s", response->message.c_str());
+        return;
+    }
+    std::vector<uint8_t> data;
+    std::istringstream iss(output);
+    std::string h;
+    while (iss >> h) data.push_back(static_cast<uint8_t>(std::stoul(h, nullptr, 16)));
+    if (data.size() < 6) {
+        response->success = false;
+        response->message = "Invalid HUB version data: " + output;
+        RCLCPP_WARN(this->get_logger(), "%s", response->message.c_str());
+        return;
+    }
+    response->message = "hw_ver: v" +
+        std::to_string(static_cast<uint32_t>(data[0])) + "." +
+        std::to_string(static_cast<uint32_t>(data[1])) + "." +
+        std::to_string(static_cast<uint32_t>(data[2])) + ", sw_ver: v" +
+        std::to_string(static_cast<uint32_t>(data[3])) + "." +
+        std::to_string(static_cast<uint32_t>(data[4])) + "." +
+        std::to_string(static_cast<uint32_t>(data[5]));
+    response->success = true;
+    RCLCPP_INFO(this->get_logger(), "HUB version: %s", response->message.c_str());
 }
 
 

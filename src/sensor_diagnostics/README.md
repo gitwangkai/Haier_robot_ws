@@ -315,6 +315,65 @@
   "id": "<optional_string>"
 }
 `````
+### 9.ROS OTA 版本查询 `get_ros_ota_version`
+
+| 项目 | 内容 |
+|------|------|
+| 服务名 | `/get_ros_ota_version` |
+| 类型 | `std_srvs/srv/Trigger` |
+
+**请求：**
+```json
+{
+  "op": "call_service",
+  "service": "/get_ros_ota_version",
+  "args": {}
+}
+```
+
+**响应：**
+```json
+{
+  "op": "service_response",
+  "service": "/get_ros_ota_version",
+  "values": {
+    "success": true,
+    "message": "v1.2.3"
+  },
+  "result": true
+}
+```
+
+---
+
+### 10.HUB 硬件版本查询 `get_hub_version`
+
+| 项目 | 内容 |
+|------|------|
+| 服务名 | `/get_hub_version` |
+| 类型 | `std_srvs/srv/Trigger` |
+
+**请求：**
+```json
+{
+  "op": "call_service",
+  "service": "/get_hub_version",
+  "args": {}
+}
+```
+
+**响应：**
+```json
+{
+  "op": "service_response",
+  "service": "/get_hub_version",
+  "values": {
+    "success": true,
+    "message": "hw_ver: v1.0.0, sw_ver: v1.0.1"
+  },
+  "result": true
+}
+```
 
 ---
 
@@ -367,6 +426,172 @@
   "args": {
     "data": "mcu_board"
   }
+}
+```
+
+
+---
+
+## 四、老化功能
+
+老化功能用于对机器人进行长时间运行测试，需要同时开启机械臂系统和导航。
+
+> **失败判定规则：**
+> - 所有接口自身调用失败（网络/ROS 层错误）视为失败
+> - 前置接口调用五次失败不用继续调用
+> - `/arm_test` 的两个接口返回 `success: false` 也视为失败
+> - `/resume_aging` 和 `/stop_aging` 的 `success` 字段始终返回 `true`
+> - 调用失败重复五次
+
+### 开启老化
+
+#### 1. 开启机械臂系统
+
+| 项目 | 内容 |
+|------|------|
+| 服务名 | `/arm_test/start_system` |
+| 类型 | `aid_robot_msgs/srv/AICmd` |
+
+**请求：**
+```json
+{
+  "op": "call_service",
+  "service": "/arm_test/start_system",
+  "args": {
+    "cmd": ""
+  }
+}
+```
+
+**响应（成功）：**
+```json
+{
+  "op": "service_response",
+  "service": "/arm_test/start_system",
+  "values": {
+    "success": true,
+    "message": ""
+  },
+  "result": true
+}
+```
+
+**响应（失败）：**
+```json
+{
+  "op": "service_response",
+  "service": "/arm_test/start_system",
+  "values": {
+    "success": false,
+    "message": "<error description>"
+  },
+  "result": true
+}
+```
+
+#### 2. 开启导航（老化）
+
+| 项目 | 内容 |
+|------|------|
+| 服务名 | `/resume_aging` |
+| 类型 | `std_srvs/srv/Trigger` |
+
+**请求：**
+```json
+{
+  "op": "call_service",
+  "service": "/resume_aging",
+  "args": {}
+}
+```
+
+**响应：**
+```json
+{
+  "op": "service_response",
+  "service": "/resume_aging",
+  "values": {
+    "success": true,
+    "message": ""
+  },
+  "result": true
+}
+```
+
+---
+
+### 关闭老化
+
+#### 1. 关闭导航（老化）
+
+| 项目 | 内容 |
+|------|------|
+| 服务名 | `/stop_aging` |
+| 类型 | `std_srvs/srv/Trigger` |
+
+**请求：**
+```json
+{
+  "op": "call_service",
+  "service": "/stop_aging",
+  "args": {}
+}
+```
+
+**响应：**
+```json
+{
+  "op": "service_response",
+  "service": "/stop_aging",
+  "values": {
+    "success": true,
+    "message": ""
+  },
+  "result": true
+}
+```
+
+#### 2. 关闭机械臂系统
+
+| 项目 | 内容 |
+|------|------|
+| 服务名 | `/arm_test/stop_system` |
+| 类型 | `aid_robot_msgs/srv/AICmd` |
+
+**请求：**
+```json
+{
+  "op": "call_service",
+  "service": "/arm_test/stop_system",
+  "args": {
+    "cmd": ""
+  }
+}
+```
+
+**响应（成功）：**
+```json
+{
+  "op": "service_response",
+  "service": "/arm_test/stop_system",
+  "values": {
+    "success": true,
+    "message": ""
+  },
+  "result": true
+}
+```
+
+**响应（失败）：**
+```json
+{
+  "op": "service_response",
+  "service": "/arm_test/stop_system",
+  "values": {
+    "success": false,
+    "message": "<error description>"
+  },
+  "result": true
 }
 ```
 

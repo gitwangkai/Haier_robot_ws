@@ -19,6 +19,7 @@ set(msg_files
   "msg/AidTaskStatus.msg"
   "msg/BoolSensor.msg"
   "msg/LocalizationConfidence.msg"
+  "msg/PowerBoardTelemetry.msg"
 )
 
 set(srv_files
