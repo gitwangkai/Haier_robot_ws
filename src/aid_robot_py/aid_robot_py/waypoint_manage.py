@@ -152,21 +152,27 @@ class WaypointFollower(Node):
     # ------------------ 订阅回调 ------------------
     def nav_pose_callback(self, msg: PoseStamped):
         with self.status_lock:
-            if self.task_status.status in [self.TASK_WORKING, self.TASK_SUSPEND]:
+            replace_paused_task = self.task_status.status == self.TASK_SUSPEND
+            if self.task_status.status == self.TASK_WORKING:
                 self.get_logger().info('Nav task already running')
                 return
             # if self._is_valid_quaternion(msg.pose.orientation) == False:
             #     self.get_logger().info('Nav task pose quaternion invaild')
             #     return
             self.task_status.task_type = self.TASK_POINT
-            self.task_status.status = self.TASK_WORKING
+            if not replace_paused_task:
+                self.task_status.status = self.TASK_WORKING
         # return
-        self.get_logger().info('Nav task pose received')
+        if replace_paused_task:
+            self.get_logger().info('Nav task pose updated while paused')
+        else:
+            self.get_logger().info('Nav task pose received')
         self.current_goal_list = [msg]
         self.current_index = 0
         self.new_goal = True
-        self.is_pause = False
-        self.send_next_goal()
+        if not replace_paused_task:
+            self.is_pause = False
+            self.send_next_goal()
 
     def robot_pose_callback(self, msg: PoseStamped):
         self._latest_robot_pose = msg
@@ -202,7 +208,8 @@ class WaypointFollower(Node):
 
     def navi_path_callback(self, msg: Path):
         with self.status_lock:
-            if self.task_status.status in [self.TASK_WORKING, self.TASK_SUSPEND]:
+            replace_paused_task = self.task_status.status == self.TASK_SUSPEND
+            if self.task_status.status == self.TASK_WORKING:
                 self.get_logger().info('Nav task already running')
                 return
             if len(msg.poses) == 0:
@@ -213,9 +220,13 @@ class WaypointFollower(Node):
             #         self.get_logger().info(f'Nav task path Invalid quaternion at index {idx}')
             #         return
             self.task_status.task_type = self.TASK_CIRCLE
-            self.task_status.status = self.TASK_WORKING
+            if not replace_paused_task:
+                self.task_status.status = self.TASK_WORKING
 
-        self.get_logger().info(f'Nav task path received, size: {len(msg.poses)}')
+        if replace_paused_task:
+            self.get_logger().info(f'Nav task path updated while paused, size: {len(msg.poses)}')
+        else:
+            self.get_logger().info(f'Nav task path received, size: {len(msg.poses)}')
         # return
         # 计算每段方向
         for i in range(len(msg.poses)):
@@ -226,8 +237,9 @@ class WaypointFollower(Node):
         self.current_goal_list = msg.poses
         self.current_index = self._select_start_index(msg.poses)
         self.new_goal = True
-        self.is_pause = False
-        self.send_next_goal()
+        if not replace_paused_task:
+            self.is_pause = False
+            self.send_next_goal()
 
     # ------------------ 控制服务 ------------------
     def patrol_control_callback(self, request, response):
