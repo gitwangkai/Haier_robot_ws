@@ -35,7 +35,7 @@ AgingControl::AgingControl(const std::string & nodename)
     patrol_request_in_flight_(false),
     patrol_started_once_(false),
     dock_retry_attempt_(0),
-    dock_verify_count_(0),
+    dock_verification_active_(false),
     dock_state_("undock"),
     aging_paused_(true)
 {
@@ -88,11 +88,6 @@ AgingControl::AgingControl(const std::string & nodename)
     map_waypoint_list_client_ = this->create_client<aid_robot_msgs::srv::MapLinkedDataList>(
         "/get_map_waypoint_list", rmw_qos_profile_services_default, callback_group_);
 
-    dock_verify_timer_ = this->create_wall_timer(
-        std::chrono::seconds(2),
-        std::bind(&AgingControl::onDockVerifyTimer, this));
-    dock_verify_timer_->cancel();
-
     dock_retry_timer_ = this->create_wall_timer(
         std::chrono::seconds(dock_retry_interval_seconds_),
         std::bind(&AgingControl::onChargingRetryTimer, this));
@@ -144,6 +139,7 @@ AgingControl::~AgingControl() {
 }
 
 void AgingControl::batteryCallback(const sensor_msgs::msg::BatteryState::SharedPtr msg) { 
+    if (aging_paused_) return;
     current_percentage_ = msg->percentage;
     if (record_data_) {
         recordPower(msg);
@@ -162,26 +158,6 @@ void AgingControl::batteryCallback(const sensor_msgs::msg::BatteryState::SharedP
         last_battery_percentage_ = current_percentage_;
     }
     if (current_mode_ == RobotMode::RUNNING) {
-        if (!patrol_started_once_ && !aging_paused_) {
-            if (is_charging) {
-                RCLCPP_INFO(this->get_logger(),
-                    "startup: robot is charging (percentage=%.0f%%), switch to CHARGING mode and wait",
-                    msg->percentage * 100.0F);
-                {
-                    std::lock_guard<std::mutex> lock(state_mutex_);
-                    current_mode_ = RobotMode::CHARGING;
-                }
-                return;
-            }
-            {
-                std::lock_guard<std::mutex> lock(state_mutex_);
-                patrol_started_once_ = true;
-            }
-            RCLCPP_INFO(this->get_logger(),
-                "[patrol] >>> STARTUP: first battery callback, RUNNING mode, triggering patrol <<<");
-            sendRobotMode("patrol");
-            requestPatrolPathForCurrentMap();
-        }
         if (msg->percentage <= lowest_percentage_ && !is_charging) {
             switchToCharging();
         }
@@ -286,18 +262,27 @@ void AgingControl::startCharging() {
 void AgingControl::attemptStartCharging() {
     const int current_attempt = dock_retry_attempt_;
     RCLCPP_INFO_STREAM(this->get_logger(), "dock retry attempt " << current_attempt << "/" << dock_retry_count_);
+    startDockVerification(current_attempt);
     bool docked = sendDockCommand("dock");
     if (docked) {
         RCLCPP_INFO(this->get_logger(),
             "[dock] dock service returned success, verifying via /dock_state (current=%s)...",
             dock_state_.c_str());
-        startDockVerification(current_attempt);
         return;
     }
+    stopDockVerification();
     handleDockFailure(current_attempt);
 }
 
 void AgingControl::handleDockFailure(int attempt) {
+    if (aging_paused_) {
+        stopDockVerification();
+        stopChargingRetry();
+        dock_retry_attempt_ = 0;
+        current_mode_ = RobotMode::RUNNING;
+        return;
+    }
+
     if (attempt >= dock_retry_count_) {
         RCLCPP_ERROR(this->get_logger(),
             "[dock] dock retry exhausted after %d attempts, switching back to RUNNING mode",
@@ -319,21 +304,34 @@ void AgingControl::handleDockFailure(int attempt) {
 }
 
 void AgingControl::startDockVerification(int attempt) {
-    dock_verify_count_ = 0;
     dock_verify_attempt_ = attempt;
-    dock_verify_timer_->reset();
+    dock_verification_active_ = true;
 }
 
 void AgingControl::stopDockVerification() {
-    dock_verify_timer_->cancel();
+    dock_verification_active_ = false;
+    dock_verify_attempt_ = 0;
 }
 
 void AgingControl::dockStateCallback(const std_msgs::msg::String::SharedPtr msg) {
     if (dock_state_ != msg->data) {
+        const std::string previous_state = dock_state_;
         RCLCPP_INFO(this->get_logger(),
             "[dock] dock_state changed: '%s' -> '%s'",
             dock_state_.c_str(), msg->data.c_str());
         dock_state_ = msg->data;
+
+        if (dock_verification_active_ && current_mode_ == RobotMode::CHARGING) {
+            if (dock_state_ == "charging") {
+                stopDockVerification();
+                stopChargingRetry();
+                dock_retry_attempt_ = 0;
+            } else if (previous_state == "goto_dock_pose" && dock_state_ == "undock") {
+                const int failed_attempt = dock_verify_attempt_;
+                stopDockVerification();
+                handleDockFailure(failed_attempt);
+            }
+        }
     }
 }
 
@@ -349,9 +347,6 @@ void AgingControl::stopCharging() {
     stopDockVerification();
     stopChargingRetry();
     dock_retry_attempt_ = 0;
-    if (!sendDockCommand("cancel_dock")) {
-        return;
-    }
     if (sendDockCommand("undock")) {
         requestPatrolPathForCurrentMap();
     }
@@ -614,9 +609,9 @@ void AgingControl::logWarningIfChanged(std::string & cache, const std::string & 
 
 void AgingControl::recordPower(const sensor_msgs::msg::BatteryState::SharedPtr & msg) {
     if (!write_file_.is_open()) {
-        write_file_.open("data.txt", std::ios::out | std::ios::app);
+        write_file_.open("/opt/ros/aid/logs/data.txt", std::ios::out | std::ios::app);
         if (!write_file_.is_open()) {
-            RCLCPP_ERROR(this->get_logger(), "open data.txt failed");
+            RCLCPP_ERROR(this->get_logger(), "open /opt/ros/aid/logs/data.txt failed");
             return;
         }
     }
@@ -692,34 +687,10 @@ void AgingControl::onWaypointReached(int task_type, int) {
     }
 }
 
-void AgingControl::onDockVerifyTimer() {
-    ++dock_verify_count_;
-    RCLCPP_INFO(this->get_logger(),
-        "[dock] verify check %d/%d: dock_state='%s'",
-        dock_verify_count_, DOCK_VERIFY_MAX_CHECKS, dock_state_.c_str());
-
-    if (dock_state_ == "charging") {
-        RCLCPP_INFO(this->get_logger(),
-            "[dock] >>> DOCK CONFIRMED: dock_state='charging', charging verified <<<");
-        stopDockVerification();
-        stopChargingRetry();
-        dock_retry_attempt_ = 0;
-        return;
-    }
-
-    if (dock_verify_count_ >= DOCK_VERIFY_MAX_CHECKS) {
-        RCLCPP_WARN(this->get_logger(),
-            "[dock] dock NOT confirmed after %d checks, dock_state='%s'",
-            DOCK_VERIFY_MAX_CHECKS, dock_state_.c_str());
-        stopDockVerification();
-        handleDockFailure(dock_verify_attempt_);
-    }
-}
-
 void AgingControl::onChargingRetryTimer() {
     stopChargingRetry();
 
-    if (current_mode_ != RobotMode::CHARGING) {
+    if (current_mode_ != RobotMode::CHARGING || aging_paused_) {
         dock_retry_attempt_ = 0;
         return;
     }
