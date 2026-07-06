@@ -296,7 +296,7 @@ private:
 	}
 	void cliffDataHandler(float &data, int8_t &triggered) {
 		triggered = aid_robot_msgs::msg::BoolSensor::TRIGGERED;
-		if (data >= 1200 && data <= 2400) {
+		if (data >= 1000 && data <= 2600) {
 			triggered = aid_robot_msgs::msg::BoolSensor::NOT_TRIGGERED;
 		} else if (data <= 500) {
 			triggered = aid_robot_msgs::msg::BoolSensor::UNKNOWN;

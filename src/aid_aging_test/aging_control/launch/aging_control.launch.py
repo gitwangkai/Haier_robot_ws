@@ -15,7 +15,7 @@ def generate_launch_description():
         package='aging_control',
         executable='aging_control_node',
         name='aging_control_node',
-        output='screen',
+        # output='screen',
         parameters=[battery_config],
         arguments=[
             '-alsologtostderr=1',
