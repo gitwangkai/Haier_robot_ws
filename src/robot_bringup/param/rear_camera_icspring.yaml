@@ -22,7 +22,7 @@ rear_camera/usb_cam_node:
       power_line_frequency: 1   # 50Hz
       auto_white_balance: true
       white_balance: 4000
-      autoexposure: true
-      exposure: 313
+      autoexposure: false
+      exposure: 200
       exposure_dynamic_framerate: false
       rotate_180: true
