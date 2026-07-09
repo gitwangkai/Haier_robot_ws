@@ -32,7 +32,7 @@ MAP_BUILDER.use_trajectory_builder_2d = true
 MAP_BUILDER.num_background_threads = 1  -- ARM架构CPU，保持低线程数
 
 -- 定位模式轨迹构建器配置（优先把CPU压下来，同时保留基本纠偏能力）
-TRAJECTORY_BUILDER_2D.submaps.num_range_data = 20  -- 进一步缩短子图，继续降低局部匹配与子图维护开销
+TRAJECTORY_BUILDER_2D.submaps.num_range_data = 60  -- 进一步缩短子图，继续降低局部匹配与子图维护开销
 TRAJECTORY_BUILDER_2D.min_range = 0.3
 TRAJECTORY_BUILDER_2D.max_range = 12.0  -- 匹配雷达实际最大距离
 TRAJECTORY_BUILDER_2D.missing_data_ray_length = 3.0  -- 增大以平滑1度抖动
@@ -47,33 +47,33 @@ TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.rotation_delta_cost_wei
 
 -- Ceres扫描匹配器参数（利用高精度odom/IMU）
 TRAJECTORY_BUILDER_2D.ceres_scan_matcher.occupied_space_weight = 3.0  -- 降低权重应对抖动
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.translation_weight = 12.0  -- 不让里程计先验压制地图纠偏
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.rotation_weight = 18.0  -- 保留航向先验，但给激光匹配留出修正空间
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.ceres_solver_options.max_num_iterations = 4  -- 再降一档每帧优化迭代次数
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.translation_weight = 8.0  -- 不让里程计先验压制地图纠偏
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.rotation_weight = 6.0  -- 保留航向先验，但给激光匹配留出修正空间
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.ceres_solver_options.max_num_iterations = 8  -- 再降一档每帧优化迭代次数
 
 -- 运动滤波配置（适当少处理一些激光帧，换CPU余量）
 TRAJECTORY_BUILDER_2D.motion_filter.max_time_seconds = 0.5
 TRAJECTORY_BUILDER_2D.motion_filter.max_distance_meters = 0.18
-TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(3.5)
+TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(1.5)  -- 允许1.5度抖动，减少走廊中连续帧的重复处理
 
 -- 姿态图优化配置（保留重定位能力，但降低后台约束构建频率）
 POSE_GRAPH.optimization_problem.huber_scale = 5e1  -- 降低以减少异常值影响（抖动）
 POSE_GRAPH.optimize_every_n_nodes = 50  -- 进一步降低姿态图优化频率
 POSE_GRAPH.constraint_builder.min_score = 0.60  -- 适度放宽局部约束门槛，允许误差累计后重新拉回
-POSE_GRAPH.constraint_builder.global_localization_min_score = 0.72  -- 降低全局重定位门槛，提高自动纠偏触发率
-POSE_GRAPH.constraint_builder.sampling_ratio = 0.08  -- 继续降低候选约束采样，减少后台匹配开销
+POSE_GRAPH.constraint_builder.global_localization_min_score = 0.6  -- 降低全局重定位门槛，提高自动纠偏触发率
+POSE_GRAPH.constraint_builder.sampling_ratio = 0.05  -- 继续降低候选约束采样，减少后台匹配开销
 POSE_GRAPH.constraint_builder.max_constraint_distance = 12.0  -- 匹配雷达范围
-POSE_GRAPH.global_sampling_ratio = 0.001  -- 进一步降低全局约束搜索采样
+POSE_GRAPH.global_sampling_ratio = 0.01  -- 进一步降低全局约束搜索采样
 POSE_GRAPH.global_constraint_search_after_n_seconds = 30.  -- 再拉长全局搜索周期
 
 -- 优化问题参数（保留odom先验，但避免它压制地图约束）
-POSE_GRAPH.optimization_problem.odometry_translation_weight = 5e3
-POSE_GRAPH.optimization_problem.odometry_rotation_weight = 5e3
+POSE_GRAPH.optimization_problem.odometry_translation_weight = 2e3
+POSE_GRAPH.optimization_problem.odometry_rotation_weight = 2e3
 POSE_GRAPH.optimization_problem.local_slam_pose_translation_weight = 1e3
 POSE_GRAPH.optimization_problem.local_slam_pose_rotation_weight = 1e3
 
 TRAJECTORY_BUILDER.pure_localization_trimmer = { 
-  max_submaps_to_keep = 8,
+  max_submaps_to_keep = 12,
    }  
 
 
