@@ -34,7 +34,19 @@ fish_driver_node:
     left_lookahead_time: 0.03          # 前瞻时间 (s)，越小响应越快 [0.01, 1.0]
     left_gain: 500.0                   # 增益，越大响应越快但可能超调 [10, 1000]
 
+    # ── 左臂夹爪参数 ──
+    left_hand_open_pose: [0, 0, 0, 0, 0, 49500]
+    left_hand_open_speed: [240, 240, 120, 120, 120, 120]
+    left_hand_close_pose: [24000, 20000, 26000, 26000, 22000, 49500]
+    left_hand_close_speed: [240, 240, 120, 120, 120, 120]
+
     # ── 右臂调参 ──
     right_serial_port: 'com2'          # 右臂夹爪串口
     right_lookahead_time: 0.03
     right_gain: 500.0
+
+    # ── 右臂夹爪参数 ──
+    right_hand_open_pose: [0, 0, 0, 0, 0, 49500]
+    right_hand_open_speed: [240, 240, 120, 120, 120, 120]
+    right_hand_close_pose: [24000, 20000, 26000, 26000, 22000, 49500]
+    right_hand_close_speed: [240, 240, 120, 120, 120, 120]

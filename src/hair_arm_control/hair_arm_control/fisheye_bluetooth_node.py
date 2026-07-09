@@ -145,7 +145,7 @@ class UnifiedProtocolParser:
             self._last_heartbeat[hand_id] = time.time()
 
     def _write_pose_to_shm(self, hand_id: int, pos: tuple, rot: tuple):
-        """解析完立即写入共享内存（seqlock 保证进程安全）"""
+        """解析完立即写入带锁共享内存（多进程安全）"""
         qw, qx, qy, qz = rot
         try:
             r = Rotation.from_quat([qx, qy, qz, qw])

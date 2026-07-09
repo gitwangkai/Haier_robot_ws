@@ -2,6 +2,7 @@
 #include "haier_opt_driver/version.hpp"
 
 #include <nlohmann/json.hpp>
+#include <cmath>
 #include <chrono>
 #include <memory>
 #include <thread>
@@ -46,6 +47,7 @@ FishDriverNode::FishDriverNode()
     declare_parameter("left_arm_ip",      "192.168.3.101");
     declare_parameter("right_arm_ip",     "192.168.3.100");
     declare_parameter("arm_status_hz",    20.0);
+    declare_parameter("joint_state_hz",   60.0);  // /arm_joint_states + /arm_joint_command 高频发布
     declare_parameter("rt_freq",          100.0);
     // 左臂 EMI
     declare_parameter("left_emi_ctrl_word",   2048);
@@ -63,6 +65,16 @@ FishDriverNode::FishDriverNode()
     declare_parameter("right_serial_port",    "com3");
     declare_parameter("right_lookahead_time", 0.03);
     declare_parameter("right_gain",           500.0);
+    // 左臂夹爪
+    declare_parameter("left_hand_open_pose",   std::vector<int64_t>{0, 0, 0, 0, 0, 49500});
+    declare_parameter("left_hand_open_speed",  std::vector<int64_t>{240, 240, 120, 120, 120, 120});
+    declare_parameter("left_hand_close_pose",  std::vector<int64_t>{24000, 20000, 26000, 26000, 22000, 49500});
+    declare_parameter("left_hand_close_speed", std::vector<int64_t>{240, 240, 120, 120, 120, 120});
+    // 右臂夹爪
+    declare_parameter("right_hand_open_pose",   std::vector<int64_t>{0, 0, 0, 0, 0, 49500});
+    declare_parameter("right_hand_open_speed",  std::vector<int64_t>{240, 240, 120, 120, 120, 120});
+    declare_parameter("right_hand_close_pose",  std::vector<int64_t>{24000, 20000, 26000, 26000, 22000, 49500});
+    declare_parameter("right_hand_close_speed", std::vector<int64_t>{240, 240, 120, 120, 120, 120});
 
     simulation_         = get_parameter("simulation").as_bool();
     enable_left_arm_    = get_parameter("enable_left_arm").as_bool();
@@ -70,6 +82,7 @@ FishDriverNode::FishDriverNode()
     left_arm_ip_        = get_parameter("left_arm_ip").as_string();
     right_arm_ip_       = get_parameter("right_arm_ip").as_string();
     arm_status_hz_      = get_parameter("arm_status_hz").as_double();
+    joint_state_hz_     = get_parameter("joint_state_hz").as_double();
     rt_freq_            = get_parameter("rt_freq").as_double();
     left_emi_ctrl_word_  = get_parameter("left_emi_ctrl_word").as_int();
     left_emi_scenes_     = get_parameter("left_emi_scenes").as_int();
@@ -83,13 +96,49 @@ FishDriverNode::FishDriverNode()
     right_serial_port_      = get_parameter("right_serial_port").as_string();
     right_lookahead_time_   = get_parameter("right_lookahead_time").as_double();
     right_gain_             = get_parameter("right_gain").as_double();
+    left_hand_open_pose_    = get_parameter("left_hand_open_pose").as_integer_array();
+    left_hand_open_speed_   = get_parameter("left_hand_open_speed").as_integer_array();
+    left_hand_close_pose_   = get_parameter("left_hand_close_pose").as_integer_array();
+    left_hand_close_speed_  = get_parameter("left_hand_close_speed").as_integer_array();
+    right_hand_open_pose_   = get_parameter("right_hand_open_pose").as_integer_array();
+    right_hand_open_speed_  = get_parameter("right_hand_open_speed").as_integer_array();
+    right_hand_close_pose_  = get_parameter("right_hand_close_pose").as_integer_array();
+    right_hand_close_speed_ = get_parameter("right_hand_close_speed").as_integer_array();
 
     RCLCPP_INFO(get_logger(),
-        "FishDriverNode config: SIM=%d LEFT=%d(%s) RIGHT=%d(%s) hz=%.1f rt_freq=%.1f",
+        "FishDriverNode config: SIM=%d LEFT=%d(%s) RIGHT=%d(%s) status_hz=%.1f joint_hz=%.1f rt_freq=%.1f",
         simulation_,
         enable_left_arm_, left_arm_ip_.c_str(),
         enable_right_arm_, right_arm_ip_.c_str(),
-        arm_status_hz_, rt_freq_);
+        arm_status_hz_, joint_state_hz_, rt_freq_);
+
+    // ── 关节名（与 MoveIt URDF 一致）──
+    left_joint_names_ = {
+        "left_arm_J1_joint",
+        "left_arm_J2_joint",
+        "left_arm_J3_joint",
+        "left_arm_J4_joint",
+        "left_arm_J5_joint",
+        "left_arm_J6_wrist_1_joint",
+        "left_arm_J6_wrist_2_joint",
+    };
+    right_joint_names_ = {
+        "right_arm_J1_joint",
+        "right_arm_J2_joint",
+        "right_arm_J3_joint",
+        "right_arm_J4_joint",
+        "right_arm_J5_joint",
+        "right_arm_J6_wrist_1_joint",
+        "right_arm_J6_wrist_2_joint",
+    };
+    left_hand_finger_names_ = {
+        "left_hand_finger_1", "left_hand_finger_2", "left_hand_finger_3",
+        "left_hand_finger_4", "left_hand_finger_5", "left_hand_finger_6",
+    };
+    right_hand_finger_names_ = {
+        "right_hand_finger_1", "right_hand_finger_2", "right_hand_finger_3",
+        "right_hand_finger_4", "right_hand_finger_5", "right_hand_finger_6",
+    };
 
     // ── 回调组 ──
     service_cb_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -98,15 +147,28 @@ FishDriverNode::FishDriverNode()
     // ── 初始化驱动 ──
     initDrivers();
 
+    // ── 夹爪控制线程 (20Hz) ──
+    gripper_thread_running_ = true;
+    gripper_thread_ = std::thread(&FishDriverNode::gripperLoop, this);
+
     // ── QoS ──
     auto rt_qos = rclcpp::QoS(1).best_effort().keep_last(1);
 
     // ── 发布器 ──
     status_pub_ = create_publisher<std_msgs::msg::String>("/arm_status", rt_qos);
+    joint_state_pub_   = create_publisher<sensor_msgs::msg::JointState>("/arm_joint_states",  rt_qos);
+    joint_command_pub_ = create_publisher<sensor_msgs::msg::JointState>("/arm_joint_command", rt_qos);
+    hand_state_pub_    = create_publisher<sensor_msgs::msg::JointState>("/arm_hand_state",    rt_qos);
 
     // ── 定时器 ──
-    auto period = std::chrono::milliseconds(static_cast<int>(1000.0 / arm_status_hz_));
-    status_timer_ = create_wall_timer(period,std::bind(&FishDriverNode::publishArmStatus, this),general_cb_group_);
+    // /arm_status 仍保持 20Hz
+    auto status_period = std::chrono::milliseconds(static_cast<int>(1000.0 / arm_status_hz_));
+    status_timer_ = create_wall_timer(status_period,
+        std::bind(&FishDriverNode::publishArmStatus, this), general_cb_group_);
+    // /arm_joint_states + /arm_joint_command 按 60Hz 高频发布
+    auto js_period = std::chrono::milliseconds(static_cast<int>(1000.0 / joint_state_hz_));
+    joint_state_timer_ = create_wall_timer(js_period,
+        std::bind(&FishDriverNode::publishJointStates, this), general_cb_group_);
 
     // ── 服务 ──
     arm_control_srv_ = create_service<aid_robot_msgs::srv::ArmControl>(
@@ -153,6 +215,13 @@ void FishDriverNode::stopAllDrivers() {
         }
     }
     drivers_.clear();
+    gripper_thread_running_ = false;
+    if (gripper_thread_.joinable()) {
+        gripper_thread_.join();
+    }
+    if (joint_state_timer_ && !joint_state_timer_->is_canceled()) {
+        joint_state_timer_->cancel();
+    }
     if(status_timer_->is_canceled()) return;
     status_timer_->cancel();
 }
@@ -174,7 +243,11 @@ void FishDriverNode::initDrivers() {
     auto create_driver = [this](const std::string& side,
                                 bool enabled, const std::string& ip,
                                 const std::string& serial_port,
-                                double lookahead_time, double gain) {
+                                double lookahead_time, double gain,
+                                const std::vector<int64_t>& open_pose,
+                                const std::vector<int64_t>& open_speed,
+                                const std::vector<int64_t>& close_pose,
+                                const std::vector<int64_t>& close_speed) {
         if (!enabled) return;
         try {
             auto logger = [this, side](int level, const std::string& msg) {
@@ -197,6 +270,21 @@ void FishDriverNode::initDrivers() {
                 drivers_[side]->setEmiPeriod(static_cast<float>(
                     is_left ? left_emi_period_ : right_emi_period_));
             }
+            // 夹爪参数
+            {
+                auto to_u16 = [](const std::vector<int64_t>& src) {
+                    std::vector<uint16_t> dst; dst.reserve(src.size());
+                    for (auto v : src) dst.push_back(static_cast<uint16_t>(v));
+                    return dst;
+                };
+                auto to_u8 = [](const std::vector<int64_t>& src) {
+                    std::vector<uint8_t> dst; dst.reserve(src.size());
+                    for (auto v : src) dst.push_back(static_cast<uint8_t>(v));
+                    return dst;
+                };
+                drivers_[side]->setHandOpenParams(to_u16(open_pose), to_u8(open_speed));
+                drivers_[side]->setHandCloseParams(to_u16(close_pose), to_u8(close_speed));
+            }
             setArmStatus(side, ArmStatus::IDLE);
             bool is_left = (side == "left");
             RCLCPP_INFO(get_logger(),
@@ -217,9 +305,13 @@ void FishDriverNode::initDrivers() {
     };
 
     create_driver("left",  enable_left_arm_,  left_arm_ip_,
-                  left_serial_port_,  left_lookahead_time_,  left_gain_);
+                  left_serial_port_,  left_lookahead_time_,  left_gain_,
+                  left_hand_open_pose_, left_hand_open_speed_,
+                  left_hand_close_pose_, left_hand_close_speed_);
     create_driver("right", enable_right_arm_, right_arm_ip_,
-                  right_serial_port_, right_lookahead_time_, right_gain_);
+                  right_serial_port_, right_lookahead_time_, right_gain_,
+                  right_hand_open_pose_, right_hand_open_speed_,
+                  right_hand_close_pose_, right_hand_close_speed_);
 }
 
 // ============================================================================
@@ -316,6 +408,146 @@ void FishDriverNode::publishArmStatus() {
     auto msg = std::make_unique<std_msgs::msg::String>();
     msg->data = status.dump();
     status_pub_->publish(std::move(msg));
+}
+
+// ============================================================================
+// 定时器: 高频发布 /arm_joint_states 、/arm_joint_command 和 /arm_hand_state (60Hz)
+//   上电/下电/就绪全阶段均发布，有数据用真实值，无数据用 0.0 占位。
+// ============================================================================
+void FishDriverNode::publishJointStates() {
+    if (simulation_) return;
+
+    auto stamp = now();
+
+    // ── /arm_joint_states — 当前实际关节弧度 ──
+    {
+        auto msg = std::make_unique<sensor_msgs::msg::JointState>();
+        msg->header.stamp = stamp;
+
+        for (const auto& side : {"left", "right"}) {
+            const bool is_left = (side == std::string("left"));
+            if (is_left ? !enable_left_arm_ : !enable_right_arm_) continue;
+
+            const auto& jn = is_left ? left_joint_names_ : right_joint_names_;
+            auto it = drivers_.find(side);
+            std::vector<double> current;
+            if (it != drivers_.end()) {
+                current = it->second->getCurrentJoint();
+            }
+
+            for (size_t i = 0; i < jn.size(); ++i) {
+                msg->name.push_back(jn[i]);
+                msg->position.push_back((i < current.size()) ? current[i] : 0.0);
+            }
+        }
+
+        if (!msg->name.empty()) {
+            joint_state_pub_->publish(std::move(msg));
+        }
+    }
+
+    // ── /arm_joint_command — 最近一次下发的指令关节度 + 夹爪控制指令 ──
+    {
+        auto msg = std::make_unique<sensor_msgs::msg::JointState>();
+        msg->header.stamp = stamp;
+
+        for (const auto& side : {"left", "right"}) {
+            const bool is_left = (side == std::string("left"));
+            if (is_left ? !enable_left_arm_ : !enable_right_arm_) continue;
+
+            const auto& jn = is_left ? left_joint_names_ : right_joint_names_;
+            auto it = drivers_.find(side);
+            std::vector<double> cmd_deg;
+            if (it != drivers_.end()) {
+                cmd_deg = it->second->getLastCommandDeg();
+            }
+
+            for (size_t i = 0; i < jn.size(); ++i) {
+                msg->name.push_back(jn[i]);
+                const double val = (i < cmd_deg.size()) ? cmd_deg[i] : 0.0;
+                msg->position.push_back(val * M_PI / 180.0);
+            }
+
+            // 夹爪控制指令 joint
+            std::string gripper_cmd_name = is_left ? "left_hand_gripper_cmd" : "right_hand_gripper_cmd";
+            msg->name.push_back(gripper_cmd_name);
+            if (it != drivers_.end()) {
+                msg->position.push_back(it->second->getLastGripperCmd() ? 1.0 : 0.0);
+            } else {
+                msg->position.push_back(0.0);
+            }
+        }
+
+        if (!msg->name.empty()) {
+            joint_command_pub_->publish(std::move(msg));
+        }
+    }
+
+    // ── /arm_hand_state — 夹爪状态（开合 + 各手指实时位置）──
+    {
+        auto msg = std::make_unique<sensor_msgs::msg::JointState>();
+        msg->header.stamp = stamp;
+
+        for (const auto& side : {"left", "right"}) {
+            const bool is_left = (side == std::string("left"));
+            if (is_left ? !enable_left_arm_ : !enable_right_arm_) continue;
+
+            const auto& fn = is_left ? left_hand_finger_names_ : right_hand_finger_names_;
+            auto it = drivers_.find(side);
+
+            std::vector<double> finger_pose;
+            double gripper_state = 0.0;
+            if (it != drivers_.end()) {
+                finger_pose = it->second->getHandCurrentPose();
+                gripper_state = it->second->getGripperStatus() ? 1.0 : 0.0;
+            }
+
+            for (size_t i = 0; i < fn.size(); ++i) {
+                msg->name.push_back(fn[i]);
+                msg->position.push_back((i < finger_pose.size()) ? finger_pose[i] : 0.0);
+            }
+
+            std::string gripper_name = is_left ? "left_hand_gripper" : "right_hand_gripper";
+            msg->name.push_back(gripper_name);
+            msg->position.push_back(gripper_state);
+        }
+
+        if (!msg->name.empty()) {
+            hand_state_pub_->publish(std::move(msg));
+        }
+    }
+}
+
+// ============================================================================
+// 夹爪控制线程 (20Hz) — 独立于 sendLoop，统一管理左右臂夹爪
+// ============================================================================
+void FishDriverNode::gripperLoop() {
+    constexpr double kGripperHz = 40.0;
+    constexpr auto kPeriod = std::chrono::nanoseconds(static_cast<long>(1e9 / kGripperHz));
+    int query_counter = 0;
+    constexpr int kQueryInterval = 20;  // 40Hz / 20 = 2Hz 查询手指状态
+
+    RCLCPP_INFO(get_logger(), "gripperLoop started: %.0fHz", kGripperHz);
+
+    while (gripper_thread_running_ && rclcpp::ok()) {
+        auto next = std::chrono::steady_clock::now() + kPeriod;
+
+        const bool do_query = (++query_counter >= kQueryInterval);
+        if (do_query) query_counter = 0;
+
+        auto process_arm = [&](const std::string& side) {
+            auto it = drivers_.find(side);
+            if (it == drivers_.end()) return;
+            it->second->processGripperCommand();
+            if (do_query) it->second->queryFingerStatus();
+        };
+
+        if (enable_left_arm_)  process_arm("left");
+        if (enable_right_arm_) process_arm("right");
+
+        std::this_thread::sleep_until(next);
+    }
+    RCLCPP_INFO(get_logger(), "gripperLoop stopped.");
 }
 
 // ============================================================================

@@ -716,6 +716,9 @@ class VRSystem(Node):
                 else:
                     self._right_arm_needs_init = False
                 self.__show_current_vis()
+                # 上电完成后打开夹爪
+                self._pico_grip_prev[side] = True  # 强制触发状态变化
+                self._apply_pico_gripper(side, False)
                 self.__set_arm_busy(side, True)
                 self._execute_arm_move_pick(side)
                 self.get_logger().info(f'{side} arm go to pick arm status')
