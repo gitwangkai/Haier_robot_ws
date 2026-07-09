@@ -1,154 +1,333 @@
 #include "haier_opt_driver/joint_state_shm.hpp"
 
+#include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
+
+#include <algorithm>
 #include <cstring>
-#include <stdexcept>
+#include <new>
 
 namespace haier_opt_driver {
+namespace {
+
+constexpr uint32_t kMagic = 0x484A534Du;  // "HJSM"
+constexpr uint32_t kVersion = 1;
+constexpr uint32_t kFlagDirty = 1u << 0;
+constexpr long kWriteLockTimeoutMs = 100;
+
+struct SharedBlock {
+  uint32_t magic;
+  uint32_t version;
+  uint32_t data_count;
+  uint32_t flags;
+  pthread_mutex_t mutex;
+  uint64_t generation;
+  double data[JointStateSharedMemory::kDataCount];
+};
+
+constexpr size_t kShmSize = sizeof(SharedBlock);
+
+SharedBlock* blockFrom(void* ptr) {
+  return static_cast<SharedBlock*>(ptr);
+}
+
+timespec timeoutFromNow(long timeout_ms) {
+  timespec ts {};
+  clock_gettime(CLOCK_REALTIME, &ts);
+  ts.tv_sec += timeout_ms / 1000;
+  ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
+  if (ts.tv_nsec >= 1000000000L) {
+    ++ts.tv_sec;
+    ts.tv_nsec -= 1000000000L;
+  }
+  return ts;
+}
+
+bool initializeBlock(void* ptr) {
+  std::memset(ptr, 0, kShmSize);
+
+  auto* block = blockFrom(ptr);
+  pthread_mutexattr_t attr;
+  if (pthread_mutexattr_init(&attr) != 0) {
+    return false;
+  }
+
+  bool ok = pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED) == 0 &&
+            pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST) == 0 &&
+            pthread_mutex_init(&block->mutex, &attr) == 0;
+  pthread_mutexattr_destroy(&attr);
+  if (!ok) {
+    return false;
+  }
+
+  block->version = kVersion;
+  block->data_count = JointStateSharedMemory::kDataCount;
+  block->flags = 0;
+  block->generation = 1;
+  block->magic = kMagic;
+  return true;
+}
+
+std::string makeShmName(const char* side, const char* prefix) {
+  const std::string safe_side = side ? side : "";
+  const std::string safe_prefix =
+      (prefix && prefix[0] != '\0') ? prefix : "arm_joint_target";
+  return "/" + safe_prefix + "_" + safe_side;
+}
+
+}  // namespace
 
 JointStateSharedMemory::JointStateSharedMemory(
-        const std::string& side, bool create, const std::string& prefix)
+    const std::string& side, bool create, const std::string& prefix)
     : shm_name_("/" + prefix + "_" + side), create_(create) {}
 
 JointStateSharedMemory::~JointStateSharedMemory() {
-    close();
+  close();
 }
 
 bool JointStateSharedMemory::open() {
-    if (attached_) return true;
+  if (attached_) return true;
 
-    int flags = O_RDWR;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    bool created = false;
+    int fd = -1;
+
     if (create_) {
-        flags |= O_CREAT;
-    }
-
-    shm_fd_ = ::shm_open(shm_name_.c_str(), flags, 0666);
-    if (shm_fd_ < 0) {
-        return false;
-    }
-
-    // 如果是创建模式，设置大小
-    if (create_) {
-        if (::ftruncate(shm_fd_, kShmSize) < 0) {
-            ::close(shm_fd_);
-            shm_fd_ = -1;
-            return false;
+      fd = ::shm_open(shm_name_.c_str(), O_RDWR | O_CREAT | O_EXCL, 0666);
+      if (fd >= 0) {
+        created = true;
+        if (::ftruncate(fd, static_cast<off_t>(kShmSize)) < 0) {
+          ::close(fd);
+          ::shm_unlink(shm_name_.c_str());
+          return false;
         }
+      } else if (errno == EEXIST) {
+        fd = ::shm_open(shm_name_.c_str(), O_RDWR, 0666);
+      }
+    } else {
+      fd = ::shm_open(shm_name_.c_str(), O_RDWR, 0666);
     }
 
-    // mmap
-    shm_ptr_ = ::mmap(nullptr, kShmSize, PROT_READ | PROT_WRITE,
-                      MAP_SHARED, shm_fd_, 0);
-    if (shm_ptr_ == MAP_FAILED) {
-        ::close(shm_fd_);
-        shm_fd_ = -1;
-        shm_ptr_ = nullptr;
-        return false;
+    if (fd < 0) {
+      return false;
     }
 
-    // 创建时初始化 control word
-    if (create_) {
-        // generation=1 (高32位), active_slot=0 (低32位)
-        uint64_t init_ctrl = (static_cast<uint64_t>(1) << 32) | 0;
-        std::memcpy(static_cast<char*>(shm_ptr_) + kRcuControlOff,
-                    &init_ctrl, sizeof(init_ctrl));
-        // 清零数据区
-        std::memset(static_cast<char*>(shm_ptr_) + kSlotsBaseOff,
-                    0, kSlotsBaseOff + 3 * kSlotStride - kSlotsBaseOff + kSlotStride);
+    struct stat st {};
+    if (::fstat(fd, &st) < 0 || st.st_size < static_cast<off_t>(kShmSize)) {
+      ::close(fd);
+      if (create_ && attempt == 0) {
+        ::shm_unlink(shm_name_.c_str());
+        continue;
+      }
+      return false;
     }
 
-    attached_ = true;
-    return true;
+    void* ptr =
+        ::mmap(nullptr, kShmSize, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (ptr == MAP_FAILED) {
+      ::close(fd);
+      return false;
+    }
+
+    bool valid = false;
+    if (created) {
+      valid = initializeBlock(ptr);
+    } else {
+      shm_ptr_ = ptr;
+      valid = blockIsValid();
+      shm_ptr_ = nullptr;
+    }
+
+    if (valid) {
+      shm_fd_ = fd;
+      shm_ptr_ = ptr;
+      attached_ = true;
+      return true;
+    }
+
+    ::munmap(ptr, kShmSize);
+    ::close(fd);
+    if (create_ && attempt == 0) {
+      ::shm_unlink(shm_name_.c_str());
+      continue;
+    }
+    return false;
+  }
+
+  return false;
 }
 
 void JointStateSharedMemory::close() {
-    if (shm_ptr_) {
-        ::munmap(shm_ptr_, kShmSize);
-        shm_ptr_ = nullptr;
-    }
-    if (shm_fd_ >= 0) {
-        ::close(shm_fd_);
-        shm_fd_ = -1;
-    }
-    attached_ = false;
+  if (shm_ptr_) {
+    ::munmap(shm_ptr_, kShmSize);
+    shm_ptr_ = nullptr;
+  }
+  if (shm_fd_ >= 0) {
+    ::close(shm_fd_);
+    shm_fd_ = -1;
+  }
+  attached_ = false;
 }
 
 void JointStateSharedMemory::unlink() {
-    if (!shm_name_.empty()) {
-        ::shm_unlink(shm_name_.c_str());
-    }
+  if (!shm_name_.empty()) {
+    ::shm_unlink(shm_name_.c_str());
+  }
 }
 
-// ============================================================================
-// RCU 写入
-// ============================================================================
+bool JointStateSharedMemory::blockIsValid() const {
+  if (!shm_ptr_) return false;
+  const auto* block = blockFrom(shm_ptr_);
+  return block->magic == kMagic && block->version == kVersion &&
+         block->data_count == kDataCount;
+}
+
+bool JointStateSharedMemory::lockBlock(bool wait) {
+  if (!shm_ptr_) return false;
+  auto* block = blockFrom(shm_ptr_);
+
+  int rc = 0;
+  if (wait) {
+    timespec ts = timeoutFromNow(kWriteLockTimeoutMs);
+    rc = pthread_mutex_timedlock(&block->mutex, &ts);
+  } else {
+    rc = pthread_mutex_trylock(&block->mutex);
+  }
+
+  if (rc == 0) {
+    return true;
+  }
+  if (rc == EOWNERDEAD) {
+    pthread_mutex_consistent(&block->mutex);
+    return true;
+  }
+  return false;
+}
+
+void JointStateSharedMemory::unlockBlock() {
+  if (shm_ptr_) {
+    pthread_mutex_unlock(&blockFrom(shm_ptr_)->mutex);
+  }
+}
+
 void JointStateSharedMemory::write(const std::vector<double>& joints) {
-    if (!attached_ && !open()) return;
-
-    auto* buf = static_cast<volatile char*>(shm_ptr_);
-
-    // 1. 原子读取 control word
-    uint64_t control_val;
-    std::memcpy(&control_val,
-                const_cast<const char*>(buf) + kRcuControlOff,
-                sizeof(control_val));
-
-    uint32_t current_active = static_cast<uint32_t>(control_val & 0xFFFFFFFF);
-    uint32_t gen = static_cast<uint32_t>((control_val >> 32) & 0xFFFFFFFF);
-
-    // 2. 选择空闲 slot
-    uint32_t next_slot = (current_active + 1) % 3;
-
-    // 3. 规整输入数据
-    double data[kDataCount] = {};
-    size_t n = joints.size() < kDataCount ? joints.size() : kDataCount;
-    for (size_t i = 0; i < n; ++i) data[i] = joints[i];
-
-    // 4. 写入离线 slot
-    size_t target_off = kSlotsBaseOff + next_slot * kSlotStride;
-    std::memcpy(const_cast<char*>(buf) + target_off, data, sizeof(data));
-
-    // 5. 原子切换
-    uint32_t next_gen = (gen + 1) & 0xFFFFFFFF;
-    uint64_t new_ctrl = (static_cast<uint64_t>(next_gen) << 32) | next_slot;
-    std::memcpy(const_cast<char*>(buf) + kRcuControlOff,
-                &new_ctrl, sizeof(new_ctrl));
+  writeRaw(joints.data(), joints.size());
 }
 
-// ============================================================================
-// RCU 读取
-// ============================================================================
+bool JointStateSharedMemory::writeRaw(const double* joints, size_t count) {
+  if (!joints && count > 0) return false;
+  if (!attached_ && !open()) return false;
+  if (!blockIsValid()) return false;
+  if (!lockBlock(true)) return false;
+
+  auto* block = blockFrom(shm_ptr_);
+  block->flags |= kFlagDirty;
+
+  double next_data[kDataCount] = {};
+  const size_t n = std::min(count, kDataCount);
+  for (size_t i = 0; i < n; ++i) {
+    next_data[i] = joints[i];
+  }
+
+  std::memcpy(block->data, next_data, sizeof(next_data));
+  ++block->generation;
+  block->flags &= ~kFlagDirty;
+
+  unlockBlock();
+  return true;
+}
+
 JointStateSharedMemory::ReadResult JointStateSharedMemory::read() {
-    ReadResult result;
-    if (!attached_ && !open()) return result;
+  ReadResult result;
+  result.data = last_data_;
 
-    auto* buf = static_cast<const volatile char*>(shm_ptr_);
+  if (!attached_ && !open()) return result;
+  if (!blockIsValid()) return result;
+  if (!lockBlock(false)) return result;
 
-    // 1. 原子读取 control
-    uint64_t control_val;
-    std::memcpy(&control_val,
-                const_cast<const char*>(buf) + kRcuControlOff,
-                sizeof(control_val));
-
-    uint32_t slot = static_cast<uint32_t>(control_val & 0xFFFFFFFF);
-    uint32_t gen  = static_cast<uint32_t>((control_val >> 32) & 0xFFFFFFFF);
-
-    // 2. 去重判断
-    result.is_new = (gen != last_generation_);
-    last_generation_ = gen;
-
-    // 3. 读取 slot
-    if (slot >= 3) return result;
-
-    size_t target_off = kSlotsBaseOff + slot * kSlotStride;
-    double raw[kDataCount];
-    std::memcpy(raw, const_cast<const char*>(buf) + target_off, sizeof(raw));
-
-    result.data.assign(raw, raw + kDataCount);
+  const auto* block = blockFrom(shm_ptr_);
+  if (block->flags & kFlagDirty) {
+    unlockBlock();
     return result;
+  }
+
+  const uint64_t generation = block->generation;
+  double raw[kDataCount];
+  std::memcpy(raw, block->data, sizeof(raw));
+  unlockBlock();
+
+  result.is_new = (generation != last_generation_);
+  result.data.assign(raw, raw + kDataCount);
+  last_data_ = result.data;
+  last_generation_ = generation;
+  return result;
 }
 
 }  // namespace haier_opt_driver
+
+extern "C" {
+
+void* haier_joint_state_shm_open(const char* side, int create,
+                                 const char* prefix) {
+  auto* shm = new (std::nothrow) haier_opt_driver::JointStateSharedMemory(
+      side ? side : "", create != 0,
+      (prefix && prefix[0] != '\0') ? prefix : "arm_joint_target");
+  if (!shm) {
+    return nullptr;
+  }
+  if (!shm->open()) {
+    delete shm;
+    return nullptr;
+  }
+  return shm;
+}
+
+void haier_joint_state_shm_close(void* handle) {
+  delete static_cast<haier_opt_driver::JointStateSharedMemory*>(handle);
+}
+
+int haier_joint_state_shm_write(void* handle, const double* data,
+                                size_t count) {
+  if (!handle || (!data && count > 0)) {
+    return -EINVAL;
+  }
+  auto* shm = static_cast<haier_opt_driver::JointStateSharedMemory*>(handle);
+  return shm->writeRaw(data, count) ? 0 : -EIO;
+}
+
+int haier_joint_state_shm_read(void* handle, double* out, size_t count,
+                               uint64_t* generation, int* is_new) {
+  if (!handle || !out || count < haier_opt_driver::JointStateSharedMemory::kDataCount) {
+    return -EINVAL;
+  }
+
+  auto* shm = static_cast<haier_opt_driver::JointStateSharedMemory*>(handle);
+  auto result = shm->read();
+  if (result.data.size() < haier_opt_driver::JointStateSharedMemory::kDataCount) {
+    if (is_new) *is_new = 0;
+    if (generation) *generation = shm->lastGeneration();
+    return 0;
+  }
+
+  std::memcpy(out, result.data.data(),
+              haier_opt_driver::JointStateSharedMemory::kDataCount *
+                  sizeof(double));
+  if (is_new) *is_new = result.is_new ? 1 : 0;
+  if (generation) *generation = shm->lastGeneration();
+  return static_cast<int>(haier_opt_driver::JointStateSharedMemory::kDataCount);
+}
+
+int haier_joint_state_shm_unlink(const char* side, const char* prefix) {
+  const std::string name = haier_opt_driver::makeShmName(side, prefix);
+  if (::shm_unlink(name.c_str()) == 0) {
+    return 0;
+  }
+  return -errno;
+}
+
+}  // extern "C"

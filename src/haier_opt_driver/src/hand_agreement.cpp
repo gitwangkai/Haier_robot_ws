@@ -9,6 +9,21 @@ namespace haier_opt_driver {
 HandAgreement::HandAgreement() = default;
 
 // ============================================================================
+// 参数设置
+// ============================================================================
+void HandAgreement::setOpenParams(const std::vector<uint16_t>& pose,
+                                   const std::vector<uint8_t>& speed) {
+    if (pose.size() >= 6) open_pose_ = pose;
+    if (speed.size() >= 6) open_speed_ = speed;
+}
+
+void HandAgreement::setCloseParams(const std::vector<uint16_t>& pose,
+                                    const std::vector<uint8_t>& speed) {
+    if (pose.size() >= 6) close_pose_ = pose;
+    if (speed.size() >= 6) close_speed_ = speed;
+}
+
+// ============================================================================
 // LRC 校验
 // ============================================================================
 uint8_t HandAgreement::calcLrc(const std::vector<uint8_t>& frame_bytes) const {
@@ -44,13 +59,10 @@ std::vector<uint8_t> HandAgreement::buildFrame(
 // 打开夹爪
 // ============================================================================
 std::vector<uint8_t> HandAgreement::openHand() const {
-    std::vector<uint16_t> target_pose = {0, 0, 0, 0, 0, 49500};
-    std::vector<uint8_t> target_speed = {240, 240, 120, 120, 120, 120};
-
     std::vector<uint8_t> data;
-    for (size_t i = 0; i < target_pose.size(); ++i) {
-        uint16_t pos = target_pose[i];
-        uint8_t speed = target_speed[i];
+    for (size_t i = 0; i < open_pose_.size(); ++i) {
+        uint16_t pos = open_pose_[i];
+        uint8_t speed = open_speed_[i];
         data.push_back(pos & 0xFF);
         data.push_back((pos >> 8) & 0xFF);
         data.push_back(speed);
@@ -62,13 +74,10 @@ std::vector<uint8_t> HandAgreement::openHand() const {
 // 关闭夹爪
 // ============================================================================
 std::vector<uint8_t> HandAgreement::closeHand() const {
-    std::vector<uint16_t> target_pose = {24000, 20000, 26000, 26000, 22000, 49500};
-    std::vector<uint8_t> target_speed = {240, 240, 120, 120, 120, 120};
-
     std::vector<uint8_t> data;
-    for (size_t i = 0; i < target_pose.size(); ++i) {
-        uint16_t pos = target_pose[i];
-        uint8_t speed = target_speed[i];
+    for (size_t i = 0; i < close_pose_.size(); ++i) {
+        uint16_t pos = close_pose_[i];
+        uint8_t speed = close_speed_[i];
         data.push_back(pos & 0xFF);
         data.push_back((pos >> 8) & 0xFF);
         data.push_back(speed);
@@ -169,6 +178,19 @@ std::string HandAgreement::toHex(const std::vector<uint8_t>& frame) {
         oss << std::setw(2) << static_cast<int>(frame[i]);
     }
     return oss.str();
+}
+
+std::vector<uint8_t> HandAgreement::fromHex(const std::string& hex) {
+    std::vector<uint8_t> bytes;
+    bytes.reserve(hex.size() / 2);
+    for (size_t i = 0; i + 1 < hex.size(); i += 2) {
+        unsigned int byte;
+        std::stringstream ss;
+        ss << std::hex << hex.substr(i, 2);
+        ss >> byte;
+        bytes.push_back(static_cast<uint8_t>(byte));
+    }
+    return bytes;
 }
 
 }  // namespace haier_opt_driver

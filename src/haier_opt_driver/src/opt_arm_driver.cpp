@@ -151,7 +151,8 @@ void OptArmDriver::emiCallback(const PallasSDK::EMIData& data) {
         std::lock_guard<std::mutex> lock(state_lock_);
         current_angles_.clear();
         for (size_t i = 0; i < 7; ++i) {
-            current_angles_.push_back(data.robot_joint_pos[i] * M_PI / 180.0);
+            const double angle_rad = data.robot_joint_pos[i] * M_PI / 180.0;
+            current_angles_.push_back(angle_rad);
         }
         robot_state_ = data.robot_state;
         error_code_ = data.error_code;
@@ -321,6 +322,20 @@ std::pair<bool, std::vector<double>> OptArmDriver::startJointMove() {
             }
             {
                 std::lock_guard<std::mutex> lock(target_lock_);
+                if (!use_shared_memory_targets_) {
+                    // IK 逆算：current_angle 为物理关节角(rad)
+                    //   forwardKinematics(rad,rad)→(pitch_deg,roll_deg)
+                    //   inverseKinematics(deg,deg)→(th6_rad,th7_rad)
+                    try {
+                        auto [pitch_deg, roll_deg] = wrist_ik_.forwardKinematics(
+                            current_angle[5], current_angle[6]);
+                        auto [th6_rad, th7_rad] = wrist_ik_.inverseKinematics(pitch_deg, roll_deg);
+                        current_angle[5] = th6_rad;
+                        current_angle[6] = th7_rad;
+                    } catch (const std::exception& e) {
+                        log(3, std::string("Wrist IK round-trip failed in startJointMove: ") + e.what());
+                    }
+                }
                 target_angles_ = current_angle;
             }
         }
@@ -357,7 +372,7 @@ void OptArmDriver::stop() {
     init_success_ = false;
     log(2, "OptArmDriver: Shutting down hardware...");
     threads_running_ = false;
-    gripper_cmd_pending_ = false;  // 唤醒可能阻塞的 send loop
+    gripper_cmd_pending_ = false;  // 丢弃待发送的夹爪指令
 
     if (send_thread_.joinable()) {
         send_thread_.join();
@@ -392,8 +407,6 @@ void OptArmDriver::stop() {
 //             消除累积漂移，保证长期频率稳定
 // ============================================================================
 void OptArmDriver::sendLoop() {
-    int gripper_counter = 0;
-    constexpr int kGripperCheckInterval = 5;  // 100Hz / 5 = 20Hz
     std::vector<double> last_target;
 
     // ── 周期统计：每 5 秒打印一次实际频率 ──
@@ -444,25 +457,37 @@ void OptArmDriver::sendLoop() {
         }
         if (!robot) continue;
 
-        // ── 读取共享内存 ──
-        auto [is_new, shm_data] = target_shm_.read();
         std::vector<double> target;
-
-        if (shm_data.size() >= kShmDataCount) {
-            target.assign(shm_data.begin(), shm_data.begin() + 7);
-            last_target = target;
-            // 夹爪命令 (shm_data[7])
-            // -1.0 表示"不变"，仅 >=0 时才是有效指令
-            double gripper_raw = shm_data[7];
-            if (gripper_raw >= 0.0) {
-                bool new_gripper = gripper_raw < 0.5;
-                if (new_gripper != gripper_status_) {
-                    setGripperStatus(new_gripper);
-                }
+        bool use_shared_memory_targets = true;
+        {
+            std::lock_guard<std::mutex> lock(target_lock_);
+            use_shared_memory_targets = use_shared_memory_targets_;
+            if (!use_shared_memory_targets && target_angles_.size() == 7) {
+                target = target_angles_;
             }
-        } else if (!last_target.empty()) {
-            target = last_target;
-        } else {
+        }
+
+        if (use_shared_memory_targets) {
+            
+            auto [is_new, shm_data] = target_shm_.read();
+            if (shm_data.size() >= kShmDataCount) {
+                target.assign(shm_data.begin(), shm_data.begin() + 7);
+                last_target = target;
+                // 夹爪命令 (shm_data[7])
+                // -1.0 表示"不变"，仅 >=0 时才是有效指令
+                double gripper_raw = shm_data[7];
+                if (gripper_raw >= 0.0) {
+                    bool new_gripper = gripper_raw < 0.5;
+                    if (new_gripper != gripper_status_.load()) {
+                        setGripperStatus(new_gripper);
+                    }
+                }
+            } else if (!last_target.empty()) {
+                target = last_target;
+            } else {
+                continue;
+            }
+        } else if (target.size() != 7) {
             continue;
         }
 
@@ -476,34 +501,89 @@ void OptArmDriver::sendLoop() {
                     deg = std::max(kArmMinDeg[i], std::min(kArmMaxDeg[i], deg));
                     cmd[i] = deg;
                 }
+                {
+                    std::lock_guard<std::mutex> lock(cmd_buf_mutex_);
+                    for (size_t i = 0; i < 7; ++i) {
+                        cmd_buf_[i] = cmd[i];
+                    }
+                }
                 robot->servo_j(cmd, 0.0, 0.0, emi_period_, lookahead_time_, gain_);
             } catch (const std::exception& exc) {
                 log(3, std::string("Failed to send angles: ") + exc.what());
             }
         }
 
-        // ── 夹爪控制 (20Hz) ──
-        if (++gripper_counter >= kGripperCheckInterval) {
-            gripper_counter = 0;
-            if (gripper_cmd_pending_.exchange(false)) {
-                std::optional<bool> cmd;
-                {
-                    std::lock_guard<std::mutex> lock(gripper_cmd_lock_);
-                    cmd = gripper_command_;
-                    gripper_command_.reset();
-                }
-                if (cmd.has_value() && !com_port_.empty()) {
-                    try {
-                        log(2, std::string(cmd.value() ? "打开" : "关闭") + "夹爪指令");
-                        auto frame = cmd.value() ? hand_.openHand() : hand_.closeHand();
-                        ctrl_->com_send(com_port_, HandAgreement::toHex(frame));
-                    } catch (const std::exception& e) {
-                        log(3, std::string("通信异常: ") + e.what());
-                    }
-                }
-            }
+        // ── 夹爪控制已移至 processGripperCommand()，由 FishDriverNode::gripperLoop 线程调用 ──
+    }
+}
+
+// ============================================================================
+// 夹爪指令处理（由外部线程调用）
+// ============================================================================
+void OptArmDriver::processGripperCommand() {
+    if (!gripper_cmd_pending_.exchange(false)) return;
+
+    std::optional<bool> cmd;
+    {
+        std::lock_guard<std::mutex> lock(gripper_cmd_lock_);
+        cmd = gripper_command_;
+        gripper_command_.reset();
+    }
+    if (cmd.has_value() && !com_port_.empty()) {
+        try {
+            log(2, std::string(cmd.value() ? "打开" : "关闭") + "夹爪指令");
+            auto frame = cmd.value() ? hand_.openHand() : hand_.closeHand();
+            ctrl_->com_send(com_port_, HandAgreement::toHex(frame));
+        } catch (const std::exception& e) {
+            log(3, std::string("通信异常: ") + e.what());
         }
     }
+}
+
+// ============================================================================
+// 手指实时状态查询（由 gripperLoop 线程周期性调用）
+// ============================================================================
+void OptArmDriver::queryFingerStatus() {
+    if (com_port_.empty() || !ctrl_ || !ctrl_->is_connected()) return;
+
+    auto frame = hand_.getAllFingerPos();
+    try {
+        auto send_hex = HandAgreement::toHex(frame);
+        ctrl_->com_send(com_port_, send_hex);
+        auto recv = ctrl_->com_receive(com_port_, 500);
+        if (recv.empty()) {
+            finger_status_ready_ = false;
+            return;
+        }
+
+        auto resp_bytes = HandAgreement::fromHex(recv);
+        auto data = hand_.parseResponse(resp_bytes);
+        if (data.empty()) {
+            finger_status_ready_ = false;
+            return;
+        }
+
+        auto result = hand_.parseAllFingerPos(data, 6);
+        {
+            std::lock_guard<std::mutex> lock(finger_state_mutex_);
+            for (size_t i = 0; i < result.size() && i < current_finger_positions_.size(); ++i) {
+                current_finger_positions_[i] = result[i].current;
+            }
+        }
+        finger_status_ready_ = true;
+    } catch (const std::exception& e) {
+        log(3, std::string("finger query failed: ") + e.what());
+        finger_status_ready_ = false;
+    }
+}
+
+std::vector<double> OptArmDriver::getHandCurrentPose() const {
+    std::lock_guard<std::mutex> lock(finger_state_mutex_);
+    std::vector<double> result(current_finger_positions_.size());
+    for (size_t i = 0; i < current_finger_positions_.size(); ++i) {
+        result[i] = static_cast<double>(current_finger_positions_[i]);
+    }
+    return result;
 }
 
 // ============================================================================
@@ -516,24 +596,107 @@ void OptArmDriver::setTargetAngles(const std::vector<double>& angles) {
     }
 }
 
+void OptArmDriver::setTargetAnglesWithWristIK(const std::vector<double>& angles) {
+    if (angles.size() != 7) {
+        log(3, "setTargetAnglesWithWristIK: expected 7 elements "
+             "(j0..j4 rad + pitch_rad + roll_rad), got " + std::to_string(angles.size()));
+        return;
+    }
+
+    // angles[0..4] = 前5关节弧度
+    // angles[5]    = pitch_rad（末端期望俯仰角，弧度）
+    // angles[6]    = roll_rad （末端期望滚转角，弧度）
+    double pitch_deg = angles[5] * 180.0 / M_PI;
+    double roll_deg  = angles[6] * 180.0 / M_PI;
+
+    try {
+        auto [th6_rad, th7_rad] = wrist_ik_.inverseKinematics(pitch_deg, roll_deg);
+
+        std::vector<double> physical(7);
+        for (int i = 0; i < 5; ++i) physical[i] = angles[i];
+        physical[5] = th6_rad;
+        physical[6] = th7_rad;
+
+        log(2, "Wrist IK: pitch=" + std::to_string(pitch_deg)
+             + "° roll=" + std::to_string(roll_deg)
+             + "° → j5=" + std::to_string(th6_rad * 180.0 / M_PI)
+             + "° j6=" + std::to_string(th7_rad * 180.0 / M_PI) + "°");
+
+        std::lock_guard<std::mutex> lock(target_lock_);
+        target_angles_ = physical;
+    } catch (const std::exception& e) {
+        log(3, std::string("Wrist IK failed: ") + e.what());
+    }
+}
+
+std::vector<double> OptArmDriver::getFullStateWithWristFK() const {
+    std::vector<double> joints;
+    {
+        std::lock_guard<std::mutex> lock(state_lock_);
+        joints = current_angles_;
+    }
+    if (joints.size() < 7) {
+        return {};
+    }
+    try {
+        auto [pitch_deg, roll_deg] = wrist_ik_.forwardKinematics(joints[5], joints[6]);
+        double pitch_rad = pitch_deg * M_PI / 180.0;
+        double roll_rad  = roll_deg  * M_PI / 180.0;
+
+        std::vector<double> result(kShmDataCount, 0.0);
+        for (int i = 0; i < 5; ++i) result[i] = joints[i];
+        result[5] = pitch_rad;
+        result[6] = roll_rad;
+        result[7] = gripper_status_.load() ? 1.0 : 0.0;
+        return result;
+    } catch (const std::exception& e) {
+        log(3, std::string("Wrist FK failed: ") + e.what());
+        return {};
+    }
+}
+
 void OptArmDriver::setGripperStatus(bool status) {
     {
         std::lock_guard<std::mutex> lock(gripper_cmd_lock_);
         gripper_command_ = status;
         gripper_status_ = status;
     }
+    last_gripper_cmd_ = status;
     gripper_cmd_pending_ = true;
 }
 
 void OptArmDriver::setInitSuccess(bool success, const std::vector<double>& angles) {
     if (success && angles.size() == 7) {
         std::lock_guard<std::mutex> lock(target_lock_);
-        target_angles_ = angles;
-        init_success_ = true;
+        if (!use_shared_memory_targets_) {
+            // IK 逆算：输入 [j0..j4(rad), pitch_rad, roll_rad]
+            //   rad→deg → inverseKinematics(deg,deg)→(th6_rad,th7_rad)
+            double pitch_deg = angles[5] * 180.0 / M_PI;
+            double roll_deg  = angles[6] * 180.0 / M_PI;
+            try {
+                auto [th6_rad, th7_rad] = wrist_ik_.inverseKinematics(pitch_deg, roll_deg);
+                std::vector<double> physical = angles;
+                physical[5] = th6_rad;
+                physical[6] = th7_rad;
+                target_angles_ = physical;
+                init_success_ = true;
+            } catch (const std::exception& e) {
+                log(3, std::string("Wrist IK failed in setInitSuccess: ") + e.what());
+                init_success_ = false;
+            }
+        } else {
+            target_angles_ = angles;
+            init_success_ = true;
+        }
     } else if (!success) {
         std::lock_guard<std::mutex> lock(target_lock_);
         init_success_ = false;
     }
+}
+
+void OptArmDriver::setUseSharedMemoryTargets(bool use_shared_memory) {
+    std::lock_guard<std::mutex> lock(target_lock_);
+    use_shared_memory_targets_ = use_shared_memory;
 }
 
 // ============================================================================
@@ -562,8 +725,28 @@ std::vector<double> OptArmDriver::getFullState() const {
         joints = current_angles_;
     }
     joints.resize(kShmDataCount, 0.0);
-    joints[7] = gripper_status_ ? 1.0 : 0.0;
+    joints[7] = gripper_status_.load() ? 1.0 : 0.0;
     return joints;
+}
+
+
+std::vector<double> OptArmDriver::getLastCommandDeg() const {
+    std::lock_guard<std::mutex> lock(cmd_buf_mutex_);
+    std::vector<double> result(7);
+    for (size_t i = 0; i < 7; ++i) {
+        result[i] = cmd_buf_[i];
+    }
+    return result;
+}
+
+std::vector<double> OptArmDriver::getHandTargetPose() const {
+    bool is_open = last_gripper_cmd_.load();
+    const auto& pose = is_open ? hand_.getOpenPose() : hand_.getClosePose();
+    std::vector<double> result(pose.size());
+    for (size_t i = 0; i < pose.size(); ++i) {
+        result[i] = static_cast<double>(pose[i]);
+    }
+    return result;
 }
 
 }  // namespace haier_opt_driver

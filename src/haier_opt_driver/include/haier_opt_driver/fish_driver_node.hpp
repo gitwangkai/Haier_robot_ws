@@ -2,6 +2,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #include <aid_robot_msgs/srv/arm_control.hpp>
 
 #include <string>
@@ -38,7 +39,15 @@ private:
     std::string left_arm_ip_{"10.251.251.100"};
     std::string right_arm_ip_{"192.168.3.100"};
     double arm_status_hz_ = 20.0;
+    double joint_state_hz_ = 60.0;  // /arm_joint_states + /arm_joint_command 频率
     double rt_freq_ = 100.0;
+
+    // ── 关节名（与 MoveIt URDF 一致）──
+    std::vector<std::string> left_joint_names_;
+    std::vector<std::string> right_joint_names_;
+    // 夹爪手指名
+    std::vector<std::string> left_hand_finger_names_;
+    std::vector<std::string> right_hand_finger_names_;
     // 左臂 EMI
     int left_emi_ctrl_word_ = 2048;
     int left_emi_scenes_ = 1;
@@ -55,6 +64,16 @@ private:
     std::string right_serial_port_{"com3"};
     double right_lookahead_time_ = 0.03;
     double right_gain_ = 500.0;
+
+    // ── 夹爪参数 ──
+    std::vector<int64_t> left_hand_open_pose_;
+    std::vector<int64_t> left_hand_open_speed_;
+    std::vector<int64_t> left_hand_close_pose_;
+    std::vector<int64_t> left_hand_close_speed_;
+    std::vector<int64_t> right_hand_open_pose_;
+    std::vector<int64_t> right_hand_open_speed_;
+    std::vector<int64_t> right_hand_close_pose_;
+    std::vector<int64_t> right_hand_close_speed_;
 
     // ========================================================================
     //  驱动实例
@@ -76,10 +95,18 @@ private:
     //  ROS2 接口
     // ========================================================================
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
+    rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joint_state_pub_;     // /arm_joint_states
+    rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joint_command_pub_;   // /arm_joint_command
+    rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr hand_state_pub_;      // /arm_hand_state
     rclcpp::Service<aid_robot_msgs::srv::ArmControl>::SharedPtr arm_control_srv_;
     rclcpp::Client<aid_robot_msgs::srv::ArmControl>::SharedPtr notify_client_;
     rclcpp::Subscription<std_msgs::msg::String>::SharedPtr fisheye_sub_;
     rclcpp::TimerBase::SharedPtr status_timer_;
+    rclcpp::TimerBase::SharedPtr joint_state_timer_;
+
+    // ── 夹爪控制线程 ──
+    std::atomic<bool> gripper_thread_running_{false};
+    std::thread gripper_thread_;
 
     // ========================================================================
     //  回调组 (服务专用线程)
@@ -97,6 +124,8 @@ private:
     bool isArmReady(const std::string& side) const;
 
     void publishArmStatus();
+    void publishJointStates();  // 60Hz: /arm_joint_states + /arm_joint_command
+    void gripperLoop();         // 20Hz: 左右臂夹爪控制
     void onFisheyeHandStatus(const std_msgs::msg::String::SharedPtr msg);
     void handleArmControl(
         const aid_robot_msgs::srv::ArmControl::Request::SharedPtr request,

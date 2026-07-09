@@ -7,7 +7,7 @@
   <link name="base_footprint"/>
 
   <joint name="base_footprint_joint" type="fixed">
-      <origin xyz="0 0 0.001" rpy="0 0 0" />
+      <origin xyz="0 0 0.065" rpy="0 0 0" />
       <parent link="base_footprint"/>
       <child link="base_link" />
   </joint>
@@ -52,7 +52,7 @@
     </collision>
   </link>
   <link
-    name="leidar_Link">
+    name="base_scan">
     <inertial>
       <origin
         xyz="-0.00230942731423969 2.42849179423119E-05 -0.00996561887699099"
@@ -92,7 +92,7 @@
     </collision>
   </link>
   <joint
-    name="leidar_Link"
+    name="scan_joint"
     type="fixed">
     <origin
       xyz="0.14251211583005 2.61673535013104E-05 0.0842000000000003"
@@ -100,7 +100,7 @@
     <parent
       link="base_link" />
     <child
-      link="leidar_Link" />
+      link="base_scan" />
     <axis
       xyz="0 0 0" />
   </joint>
@@ -264,7 +264,7 @@
       xyz="0 0 0" />
   </joint>
   <link
-    name="IMU_Link">
+    name="imu_link">
     <inertial>
       <origin
         xyz="-0.00220715593655552 -6.0926839904038E-05 -0.00114611745125015"
@@ -312,12 +312,12 @@
     <parent
       link="base_link" />
     <child
-      link="IMU_Link" />
+      link="imu_link" />
     <axis
       xyz="0 0 0" />
   </joint>
-  <link
-    name="camer1_Link">
+  <!-- <link
+    name="depth_camera_link_2">
     <inertial>
       <origin
         xyz="0 0 0"
@@ -357,18 +357,18 @@
     </collision>
   </link>
   <joint
-    name="camer1_joint"
+    name="depth_up_camera_joint"
     type="fixed">
     <origin
-      xyz="0.0558804581366916 0 0.926387853558385"
-      rpy="0 0.820304748437335 0" />
+      xyz="0.057 0.046 0.927"
+      rpy="0.037 0.920 -0.018" />
     <parent
       link="base_link" />
     <child
-      link="camer1_Link" />
+      link="depth_camera_link_2" />
     <axis
       xyz="0 0 0" />
-  </joint>
+  </joint> -->
   <link
     name="left_wheel_Link">
     <inertial>
@@ -421,6 +421,7 @@
       link="left_wheel_Link" />
     <axis
       xyz="0 1 0" />
+    <dynamics damping="0.2"/>
   </joint>
   <link
     name="right_wheel_Link">
@@ -473,7 +474,8 @@
     <child
       link="right_wheel_Link" />
     <axis
-      xyz="0 -1 0" />
+      xyz="0 1 0" />
+    <dynamics damping="0.2"/>
   </joint>
   <link
     name="xuanya1_Link">
@@ -742,8 +744,8 @@
     <limit
       lower="-0.349"
       upper="0.349"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="pingmu_Link">
@@ -959,8 +961,8 @@
     <limit
       lower="-1.0467"
       upper="3.14"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="left_arm_J2_link">
@@ -1017,8 +1019,8 @@
     <limit
       lower="0.052"
       upper="1.744"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="left_arm_J3_link">
@@ -1075,8 +1077,8 @@
     <limit
       lower="-0.785"
       upper="0.785"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="left_arm_J4_Link">
@@ -1133,8 +1135,8 @@
     <limit
       lower="0.035"
       upper="1.57"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="left_arm_J5_Link">
@@ -1191,8 +1193,8 @@
     <limit
       lower="-1.396"
       upper="1.396"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="left_arm_J6_wrist_2_Link">
@@ -1249,8 +1251,8 @@
     <limit
       lower="-0.174532"
       upper="0.174532"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="left_arm_J6_wrist_1_Link">
@@ -1307,8 +1309,8 @@
     <limit
       lower="-0.08726"
       upper="0.08726"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="left_index_finger_1_Link">
@@ -1352,7 +1354,7 @@
   </link>
   <joint
     name="left_index_finger_1_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="0.0247827153529589 -0.0185661718460935 -0.0934961472454708"
       rpy="0 0 0" />
@@ -1362,11 +1364,6 @@
       link="left_index_finger_1_Link" />
     <axis
       xyz="-0.999960522460424 0.00887629118596102 -0.000406171708748774" />
-    <limit
-      lower="0"
-      upper="1.2217"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="left_index_finger_2_Link">
@@ -1410,7 +1407,7 @@
   </link>
   <joint
     name="left_index_finger_2_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="3.00000000000022E-05 0.000936185278083396 -0.0402291007786958"
       rpy="0 0 0" />
@@ -1420,11 +1417,6 @@
       link="left_index_finger_2_Link" />
     <axis
       xyz="0.999960522460424 -0.00887629118596668 0.000406171708755581" />
-    <limit
-      lower="-1.3963"
-      upper="0"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="left_middle_finger_1_Link">
@@ -1468,7 +1460,7 @@
   </link>
   <joint
     name="left_middle_finger_1_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="-0.0257172846470411 -0.0179829995152357 -0.093522832726737"
       rpy="0 0 0" />
@@ -1478,11 +1470,6 @@
       link="left_middle_finger_1_Link" />
     <axis
       xyz="-0.999960522460424 0.00887629118596668 -0.000406171708755581" />
-    <limit
-      lower="0"
-      upper="1.2217"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="left_middle_finger_2_Link">
@@ -1526,7 +1513,7 @@
   </link>
   <joint
     name="left_middle_finger_2_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="0.00253 0.000779074922749784 -0.0402219115393821"
       rpy="0 0 0" />
@@ -1536,11 +1523,6 @@
       link="left_middle_finger_2_Link" />
     <axis
       xyz="0.999960522460424 -0.00887629118596669 0.000406171708755581" />
-    <limit
-      lower="-1.3963"
-      upper="0"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="left_thumb_finger_1_Link">
@@ -1584,7 +1566,7 @@
   </link>
   <joint
     name="left_thumb_finger_1_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="0.000402715352958884 -0.0602710295151528 -0.0544707815757046"
       rpy="0 0 0" />
@@ -1594,11 +1576,6 @@
       link="left_thumb_finger_1_Link" />
     <axis
       xyz="-0.999960522460424 0.00887629118596102 -0.000406171708748774" />
-    <limit
-      lower="0"
-      upper="1.2217"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="left_thumb_finger_2_Link">
@@ -1642,7 +1619,7 @@
   </link>
   <joint
     name="left_thumb_finger_2_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="-9E-05 -0.011071 -0.037646"
       rpy="0 0 0" />
@@ -1652,11 +1629,6 @@
       link="left_thumb_finger_2_Link" />
     <axis
       xyz="0.99996 -0.0088763 0.00040617" />
-    <limit
-      lower="1.3963"
-      upper="0"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="left_arm_camer_Link">
@@ -1819,8 +1791,8 @@
     <limit
       lower="-1.0467"
       upper="3.14"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="right_arm_J2_link">
@@ -1877,8 +1849,8 @@
     <limit
       lower="0.052"
       upper="1.744"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="right_arm_J3_link">
@@ -1935,8 +1907,8 @@
     <limit
       lower="-0.785"
       upper="0.785"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="right_arm_J4_link">
@@ -1993,8 +1965,8 @@
     <limit
       lower="0.035"
       upper="1.57"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="right_arm_J5_link">
@@ -2051,8 +2023,8 @@
     <limit
       lower="-1.396"
       upper="1.396"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="right_arm_J6_wrist_2_Link">
@@ -2109,8 +2081,8 @@
     <limit
       lower="-0.174532"
       upper="0.174532"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="right_arm_J6_wrist_1_Link">
@@ -2167,8 +2139,8 @@
     <limit
       lower="-0.08726"
       upper="0.08726"
-      effort="0"
-      velocity="0" />
+      effort="30"
+      velocity="1.5" />
   </joint>
   <link
     name="right_index_finger_1_Link">
@@ -2212,7 +2184,7 @@
   </link>
   <joint
     name="right_index_finger_1_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="0.0326956218133842 0.016714779971756 -0.0937340282468379"
       rpy="0 0 0" />
@@ -2222,11 +2194,6 @@
       link="right_index_finger_1_Link" />
     <axis
       xyz="0.999676016896811 0.0254501774506698 -0.000386922545357494" />
-    <limit
-      lower="0"
-      upper="1.2217"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="right_index_finger_2_Link">
@@ -2270,7 +2237,7 @@
   </link>
   <joint
     name="right_index_finger_2_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="-0.017687 -0.001334 -0.039223"
       rpy="0 0 0" />
@@ -2280,11 +2247,6 @@
       link="right_index_finger_2_Link" />
     <axis
       xyz="0.99968 0.02545 -0.00038692" />
-    <limit
-      lower="1.3963"
-      upper="0"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="right_middle_finger_1_Link">
@@ -2328,7 +2290,7 @@
   </link>
   <joint
     name="right_middle_finger_1_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="-0.0329830924967547 0.0150427033131867 -0.0937086074356062"
       rpy="0 0 0" />
@@ -2338,11 +2300,6 @@
       link="right_middle_finger_1_Link" />
     <axis
       xyz="-0.999676016896811 -0.0254501774506708 0.000386922545359255" />
-    <limit
-      lower="-1.2217"
-      upper="0"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="right_middle_finger_2_Link">
@@ -2386,7 +2343,7 @@
   </link>
   <joint
     name="right_middle_finger_2_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="0 -0.000883535955749248 -0.0392300511187247"
       rpy="0 0 0" />
@@ -2396,11 +2353,6 @@
       link="right_middle_finger_2_Link" />
     <axis
       xyz="-0.999676016896811 -0.0254501774506669 0.000386922545359131" />
-    <limit
-      lower="-1.3963"
-      upper="0"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="right_thumb_finger_1_Link">
@@ -2444,7 +2396,7 @@
   </link>
   <joint
     name="right_thumb_finger_1_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="-0.0100418690970773 0.0575304778415901 -0.0546510949117938"
       rpy="0 0 0" />
@@ -2454,11 +2406,6 @@
       link="right_thumb_finger_1_Link" />
     <axis
       xyz="0.999676016896811 0.025450177450668 -0.000386922545361569" />
-    <limit
-      lower="0"
-      upper="1.2217"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="right_thumb_finger_2_Link">
@@ -2502,7 +2449,7 @@
   </link>
   <joint
     name="right_thumb_finger_2_joint"
-    type="revolute">
+    type="fixed">
     <origin
       xyz="-0.000297055036621419 0.011096035431392 -0.0376373133474077"
       rpy="0 0 0" />
@@ -2512,11 +2459,6 @@
       link="right_thumb_finger_2_Link" />
     <axis
       xyz="0.999676016896811 0.0254501774506677 -0.000386922545370729" />
-    <limit
-      lower="-1.3963"
-      upper="0"
-      effort="0"
-      velocity="0" />
   </joint>
   <link
     name="right_arm_camer_Link">
@@ -2574,14 +2516,122 @@
 
   <link name="right_joint8_Link"/>
   <joint name="right_joint8" type="fixed">
-    <origin xyz="0.0 0.03 -0.11" rpy="0.0 0.0 0.0"/>
-    <parent link="right_arm_J6_wrist_2_Link"/>
+    <origin xyz="0.0 0.05 -0.11" rpy="0.0 0.0 0.0"/>
+    <parent link="right_arm_J6_wrist_1_Link"/>
     <child link="right_joint8_Link"/>
   </joint>
     <link name="left_joint8_Link"/>
   <joint name="left_joint8" type="fixed">
-    <origin xyz="0.0 -0.03 -0.11" rpy="0.0 0.0 0.0"/>
-    <parent link="left_arm_J6_wrist_2_Link"/>
+    <origin xyz="0.0 -0.05 -0.11" rpy="0.0 0.0 0.0"/>
+    <parent link="left_arm_J6_wrist_1_Link"/>
     <child link="left_joint8_Link"/>
+  </joint>
+
+  <!-- Casters (from haier_robot_one_arm) -->
+  <link name="front_caster_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.15"/>
+      <inertia ixx="2.4E-05" ixy="0" ixz="0" iyy="2.4E-05" iyz="0" izz="2.4E-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.03"/>
+      </geometry>
+      <material name="">
+        <color rgba="0.1 0.1 0.1 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.03"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="front_caster_joint" type="fixed">
+    <origin xyz="0.20 0.0 -0.035" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="front_caster_link"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+
+  <link name="rear_caster_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.15"/>
+      <inertia ixx="2.4E-05" ixy="0" ixz="0" iyy="2.4E-05" iyz="0" izz="2.4E-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.03"/>
+      </geometry>
+      <material name="">
+        <color rgba="0.1 0.1 0.1 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.03"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="rear_caster_joint" type="fixed">
+    <origin xyz="-0.20 0.0 -0.035" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="rear_caster_link"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+
+  <joint name="rear_camera_body_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="rear_camera"/>
+    <origin xyz="-0.19 0 0.115" rpy="-1.570 0 1.570"/>
+  </joint>
+
+  <link name="rear_camera"> 
+  </link>
+
+  <joint name="ultrasonic_front_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="ultrasonic_link"/>
+    <origin xyz="0.19 0 -0.04714" rpy="0 0 0"/>
+  </joint>
+  <link name="ultrasonic_link"> 
+  </link>
+  <!-- 前左防跌落传感器 -->
+  <link name="cliff_front_left_link"/>
+  <joint name="cliff_front_left_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="cliff_front_left_link"/>
+    <origin xyz="0.2 0.15 0.0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 前右防跌落传感器 -->
+  <link name="cliff_front_right_link"/>
+  <joint name="cliff_front_right_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="cliff_front_right_link"/>
+    <origin xyz="0.2 -0.15 0.0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 后右防跌落传感器 -->
+  <link name="cliff_rear_right_link"/>
+  <joint name="cliff_rear_right_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="cliff_rear_right_link"/>
+    <origin xyz="-0.2 -0.15 0.0" rpy="0 0 0"/>
+  </joint>
+
+
+  <!-- 后左防跌落传感器 -->
+  <link name="cliff_rear_left_link"/>
+  <joint name="cliff_rear_left_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="cliff_rear_left_link"/>
+    <origin xyz="-0.2 0.15 0.0" rpy="0 0 0"/>
   </joint>
 </robot>

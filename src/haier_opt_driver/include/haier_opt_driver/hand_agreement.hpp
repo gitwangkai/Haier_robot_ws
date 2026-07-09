@@ -11,6 +11,13 @@ class HandAgreement {
 public:
     HandAgreement();
 
+    /// 设置开爪参数
+    void setOpenParams(const std::vector<uint16_t>& pose,
+                       const std::vector<uint8_t>& speed);
+    /// 设置闭爪参数
+    void setCloseParams(const std::vector<uint16_t>& pose,
+                        const std::vector<uint8_t>& speed);
+
     /// 打开夹爪
     std::vector<uint8_t> openHand() const;
     /// 关闭夹爪
@@ -42,6 +49,13 @@ public:
 
     /// 将帧转为十六进制字符串（用于串口发送）
     static std::string toHex(const std::vector<uint8_t>& frame);
+    /// 将十六进制字符串转回字节数组（用于解析串口返回）
+    static std::vector<uint8_t> fromHex(const std::string& hex);
+
+    /// 获取开爪目标姿态
+    const std::vector<uint16_t>& getOpenPose() const { return open_pose_; }
+    /// 获取闭爪目标姿态
+    const std::vector<uint16_t>& getClosePose() const { return close_pose_; }
 
 private:
     uint8_t calcLrc(const std::vector<uint8_t>& frame_bytes) const;
@@ -55,6 +69,11 @@ private:
 
     static constexpr uint8_t kHandId   = 0x02;
     static constexpr uint8_t kMasterId = 0x01;
+
+    std::vector<uint16_t> open_pose_  = {0, 0, 0, 0, 0, 49500};
+    std::vector<uint8_t>  open_speed_ = {240, 240, 120, 120, 120, 120};
+    std::vector<uint16_t> close_pose_  = {24000, 20000, 26000, 26000, 22000, 49500};
+    std::vector<uint8_t>  close_speed_ = {240, 240, 120, 120, 120, 120};
 };
 
 }  // namespace haier_opt_driver

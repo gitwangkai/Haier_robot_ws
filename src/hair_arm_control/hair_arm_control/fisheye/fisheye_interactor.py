@@ -22,7 +22,7 @@ class FishEyeInteractor:
         self.logger.info("已断开位姿共享内存")
 
     def get_status(self) -> Dict[str, Any]:
-        """直接从共享内存读取位姿矩阵（进程安全）"""
+        """直接从带锁共享内存读取位姿矩阵（多进程安全）"""
         _,left, right = self._shm.read_poses()
         if left is not None:
             self._pos_left = left
