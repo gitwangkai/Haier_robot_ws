@@ -176,7 +176,7 @@ controller_server:
       # Robot
                 
       max_vel_x: 0.35
-      max_vel_x_backwards: 0.05
+      max_vel_x_backwards: 0.0
       max_vel_theta: 0.7 
       acc_lim_x: 2.5
       acc_lim_theta: 2.0
