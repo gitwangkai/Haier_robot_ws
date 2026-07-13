@@ -147,7 +147,7 @@ controller_server:
       teb_autosize: 1.0
       dt_ref: 0.25
       dt_hysteresis: 0.1
-      max_samples: 500
+      max_samples: 150
       global_plan_overwrite_orientation: False
       allow_init_with_backwards_motion: False
       max_global_plan_lookahead_dist: 1.0
@@ -200,7 +200,7 @@ controller_server:
       inflation_dist: 0.45
       include_costmap_obstacles: True
       costmap_obstacles_behind_robot_dist: 0.5
-      obstacle_poses_affected: 20
+      obstacle_poses_affected: 10
       costmap_model:
         scale: 1.0
         sum_scores: false
@@ -221,8 +221,8 @@ controller_server:
 
       # Optimization
             
-      no_inner_iterations: 5
-      no_outer_iterations: 4
+      no_inner_iterations: 3
+      no_outer_iterations: 2
       optimization_activate: True
       optimization_verbose: False
       penalty_epsilon: 0.08
@@ -287,11 +287,11 @@ local_costmap:
   local_costmap:
     ros__parameters:
       update_frequency: 10.0
-      publish_frequency: 5.0
+      publish_frequency: 20.0
       global_frame: odom
       robot_base_frame: base_footprint
       use_sim_time: true
-      transform_tolerance: 0.3
+      transform_tolerance: 0.1
       rolling_window: true
       width: 5
       height: 5
