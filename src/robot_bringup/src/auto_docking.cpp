@@ -117,6 +117,11 @@ class DockServiceServer : public rclcpp::Node {
   bool is_charging_ = false;
   double charging_threshold_ = 0.01;
   bool localization_trusted_ = false;
+  // Tracks whether the robot is physically on the dock since the last
+  // successful dock. Set true on dock success, cleared only when an undock
+  // action actually completes. Not affected by transient battery state flips,
+  // so undock remains callable while the robot is still on the dock.
+  bool is_docked_ = false;
   
   void timer_publish() {
     auto msg = std_msgs::msg::String();
@@ -354,6 +359,7 @@ class DockServiceServer : public rclcpp::Node {
           }
           this->dock_result_ = "dock_succeeded";
           this->current_status_ = "charging";
+          this->is_docked_ = true;
           goal_handle_.reset();
         };
 
@@ -416,6 +422,7 @@ class DockServiceServer : public rclcpp::Node {
             }
             this->dock_result_ = "set_dock_pose_succeeded";
             this->current_status_ = "charging";
+            this->is_docked_ = true;
           } else {
             this->dock_result_ = "set_dock_pose_failed";
             this->current_status_ = "undock";
@@ -431,6 +438,14 @@ class DockServiceServer : public rclcpp::Node {
   void handleUndockService(
       const std::shared_ptr<aid_robot_msgs::srv::SetString::Request>,
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    if (!is_docked_) {
+      RCLCPP_WARN(this->get_logger(),
+                  "Undock rejected: robot is not on the dock (current status: %s)",
+                  current_status_.c_str());
+      response->success = false;
+      response->message = "Robot is not on the dock, undock not allowed";
+      return;
+    }
     if (goal_handle_) {
       auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
       // if (rclcpp::spin_until_future_complete(
@@ -441,6 +456,9 @@ class DockServiceServer : public rclcpp::Node {
       goal_handle_.reset();
     }
     response->success = Undock();
+    if (response->success) {
+      is_docked_ = false;
+    }
 
   }
 
