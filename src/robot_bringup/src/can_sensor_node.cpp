@@ -296,7 +296,7 @@ private:
 	}
 	void cliffDataHandler(float &data, int8_t &triggered) {
 		triggered = aid_robot_msgs::msg::BoolSensor::TRIGGERED;
-		if (data >= 1200 && data <= 2400) {
+		if (data >= 1000 && data <= 2600) {
 			triggered = aid_robot_msgs::msg::BoolSensor::NOT_TRIGGERED;
 		} else if (data <= 500) {
 			triggered = aid_robot_msgs::msg::BoolSensor::UNKNOWN;
@@ -459,6 +459,7 @@ private:
 			auto e_stop_msg = std_msgs::msg::Int32();
 			e_stop_msg.data = data[3];
 			e_stop_pub_->publish(e_stop_msg);
+			RCLCPP_INFO(this->get_logger(), "receive s_stop data is: %d", e_stop_msg.data);
 		}else if (std_id == 0x202 && data.size() == 8 && is_pub_ultrasonic_) {
 			auto range_msg = sensor_msgs::msg::Range();
 			range_msg.range =
