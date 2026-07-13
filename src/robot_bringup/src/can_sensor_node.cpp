@@ -264,7 +264,7 @@ private:
 
 	void SystemPowerOff(void) {
 		auto can_data = can_msgs::msg::Frame();
-		can_data.id = 0x301;
+		can_data.id = 0x306;
 		can_data.dlc = 6;
 		std::fill(can_data.data.begin(),can_data.data.end(),0);
 		can_pub_->publish(can_data);
