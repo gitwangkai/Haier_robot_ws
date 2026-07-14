@@ -127,7 +127,7 @@ publish:
     name: "haier-robot-ros-${CI_COMMIT_TAG}"
     paths:
       # OTA package, payload, upload log and API response emitted by publish_ros_ota.sh
-      - ota/dist/
+      - ota/dist/update_package_${CI_COMMIT_TAG#v}.tar.gz
 
   script:
     - VERSION="${CI_COMMIT_TAG}"
