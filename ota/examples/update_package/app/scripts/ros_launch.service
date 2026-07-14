@@ -1,0 +1,19 @@
+[Unit]
+Description=Aid ROS nodes
+StartLimitIntervalSec=0
+#ConditionPathExists=__OTA_ROS_INSTALL_DIR__/setup.bash
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=
+ExecStart=/bin/bash __OTA_ROS_INSTALL_DIR__/share/robot_bringup/script/ros2_robot_start.bash
+Restart=on-failure
+StartLimitInterval=60
+StartLimitBurst=3
+KillMode=control-group
+KillSignal=SIGINT
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

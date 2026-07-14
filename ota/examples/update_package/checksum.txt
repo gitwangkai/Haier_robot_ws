@@ -1,0 +1,2 @@
+# Generate checksums from within the package root with:
+# sha256sum info.json config/* app/bin/* > checksum.txt
