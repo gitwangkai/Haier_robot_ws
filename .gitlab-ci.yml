@@ -166,12 +166,12 @@ publish:
     - echo "==> Compressing install/ to install.tar.xz..."
     - tar -caf install.tar.xz install/
     - echo "==> install.tar.xz created ($(du -h install.tar.xz | cut -f1))"
-    # # colcon build + OTA package + upload (handled inside publish_ros_ota.sh)
-    # - 'echo "==> Starting OTA publish, version: ${VERSION}..."'
-    # - |
-    #   cd ~/ros-ota
-    #   ./tools/publish_ros_ota.sh "${WORKSPACE}" \
-    #     --version "${VERSION#v}" \
-    #     --min-version 1.0.0 \
-    #     --arch arm64
-    # - echo "==> OTA publish completed"
+    # colcon build + OTA package + upload (handled inside publish_ros_ota.sh)
+    - 'echo "==> Starting OTA publish, version: ${VERSION}..."'
+    - |
+      cd ~/ros-ota
+      ./tools/publish_ros_ota.sh "${WORKSPACE}" \
+        --version "${VERSION#v}" \
+        --min-version 1.0.0 \
+        --arch arm64
+    - echo "==> OTA publish completed"
