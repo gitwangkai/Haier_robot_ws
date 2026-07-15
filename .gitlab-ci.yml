@@ -126,7 +126,8 @@ publish:
   artifacts:
     name: "haier-robot-ros-${CI_COMMIT_TAG}"
     paths:
-      - install.tar.xz
+      # OTA package, payload, upload log and API response emitted by publish_ros_ota.sh
+      - ota/dist/update_package_${CI_COMMIT_TAG#v}.tar.xz
 
   script:
     - VERSION="${CI_COMMIT_TAG}"
@@ -158,20 +159,14 @@ publish:
 
     - *install_dependencies
 
-    - echo "==> Starting colcon build..."
-    - colcon build --merge-install
-    - echo "==> Build completed"
-
-    # 压缩 install 为单个文件，xz 比 gzip 小 30%~50%，避免 artifact 上传 413 错误
-    - echo "==> Compressing install/ to install.tar.xz..."
-    - tar -caf install.tar.xz install/
-    - echo "==> install.tar.xz created ($(du -h install.tar.xz | cut -f1))"
-    # colcon build + OTA package + upload (handled inside publish_ros_ota.sh)
+    # OTA package build + upload (handled by ota/tools/publish_ros_ota.sh)
+    # build_update_package.sh runs `colcon build --merge-install` and packages
+    # install/ into update_package_<version>.tar.xz (xz for best compression ratio).
     - 'echo "==> Starting OTA publish, version: ${VERSION}..."'
     - |
-      cd ~/ros-ota
-      ./tools/publish_ros_ota.sh "${WORKSPACE}" \
+      ./ota/tools/publish_ros_ota.sh "${WORKSPACE}" \
         --version "${VERSION#v}" \
         --min-version 1.0.0 \
-        --arch arm64
+        --arch arm64 \
+        --compressor xz
     - echo "==> OTA publish completed"
