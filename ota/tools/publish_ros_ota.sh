@@ -30,6 +30,7 @@ ROS_WORKSPACE_DIR=""
 VERSION=""
 VER_PREFIX=""
 PACKAGE_NAME=""
+COMPRESSOR="gzip"
 CONFIG_DIR=""
 SERVICE_NAME="ros_launch.service"
 SIGNATURE_MODE="sha256"
@@ -56,7 +57,8 @@ Options:
   --min-version <ver>            Minimum upgradable version, default: ${DEFAULT_MIN_VERSION}
   --arch <arch>                  Package arch, default: ${DEFAULT_ARCH}
   --output-dir <dir>             Output directory, default: ${DEFAULT_OUTPUT_DIR}
-  --package-name <name>          Tarball name, default: update_package_<version>.tar.gz
+  --package-name <name>          Tarball name, default: update_package_<version>.<ext>
+  --compressor <gzip|xz|zstd>    Archive compressor (gzip=fast, xz=best ratio, zstd=balanced), default: gzip
   --config-dir <dir>             Extra config directory copied into package/config
   --model <name>                 API field model, default: ${DEFAULT_MODEL}
   --channel <name>               API field channel, default: ${DEFAULT_CHANNEL}
@@ -156,6 +158,11 @@ while [[ $# -gt 0 ]]; do
         --package-name)
             [[ $# -ge 2 ]] || fail "missing value for --package-name"
             PACKAGE_NAME="$2"
+            shift 2
+            ;;
+        --compressor)
+            [[ $# -ge 2 ]] || fail "missing value for --compressor"
+            COMPRESSOR="$2"
             shift 2
             ;;
         --config-dir)
@@ -282,7 +289,13 @@ fi
 mkdir -p -- "$OUTPUT_DIR"
 
 if [[ -z "$PACKAGE_NAME" ]]; then
-    PACKAGE_NAME="update_package_${VERSION}.tar.gz"
+    case "$COMPRESSOR" in
+        gzip)  PACKAGE_EXT="tar.gz" ;;
+        xz)    PACKAGE_EXT="tar.xz" ;;
+        zstd)  PACKAGE_EXT="tar.zst" ;;
+        *)     fail "unsupported --compressor: $COMPRESSOR (expected gzip|xz|zstd)" ;;
+    esac
+    PACKAGE_NAME="update_package_${VERSION}.${PACKAGE_EXT}"
 fi
 
 PACKAGE_PATH="${OUTPUT_DIR}/${PACKAGE_NAME}"
@@ -298,6 +311,7 @@ BUILD_CMD=(
     --arch "$ARCH"
     --output-dir "$OUTPUT_DIR"
     --package-name "$PACKAGE_NAME"
+    --compressor "$COMPRESSOR"
     --service-name "$SERVICE_NAME"
     --health-check-command "$HEALTH_CHECK_COMMAND"
 )

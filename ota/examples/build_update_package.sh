@@ -17,7 +17,8 @@ Options:
   --min-version <ver>            Minimum upgradable version, default: 0.0.0
   --arch <arch>                  Target arch, default: host arch normalized to arm64/x86_64
   --output-dir <dir>             Output directory, default: ./dist
-  --package-name <name>          Output tar.gz name, default: update_package_<version>.tar.gz
+  --package-name <name>          Output archive name, default: update_package_<version>.<ext>
+  --compressor <gzip|xz|zstd>    Archive compressor, default: gzip (gzip=fast, xz=best ratio, zstd=balanced)
   --config-dir <dir>             Extra config directory copied into package/config
   --service-name <name>          Only printed in summary, default: ros_launch.service
   --health-check-command <cmd>   Only printed in summary for server manifest generation
@@ -108,6 +109,7 @@ CONFIG_DIR=""
 SERVICE_NAME="ros_launch.service"
 HEALTH_CHECK_COMMAND="systemctl is-active --quiet ros_launch.service"
 FORCE="false"
+COMPRESSOR="gzip"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -129,6 +131,10 @@ while [ $# -gt 0 ]; do
             ;;
         --package-name)
             PACKAGE_NAME="$2"
+            shift 2
+            ;;
+        --compressor)
+            COMPRESSOR="$2"
             shift 2
             ;;
         --config-dir)
@@ -195,8 +201,30 @@ fi
 mkdir -p "$OUTPUT_DIR"
 OUTPUT_DIR=$(realpath "$OUTPUT_DIR")
 
+# Map compressor -> (tar_flag, file_extension, required_command)
+case "$COMPRESSOR" in
+    gzip)
+        COMPRESS_TAR_FLAG="-z"
+        COMPRESS_EXT="tar.gz"
+        ;;
+    xz)
+        COMPRESS_TAR_FLAG="-J"
+        COMPRESS_EXT="tar.xz"
+        require_command xz
+        ;;
+    zstd)
+        COMPRESS_TAR_FLAG="--zstd"
+        COMPRESS_EXT="tar.zst"
+        require_command zstd
+        ;;
+    *)
+        echo "unsupported --compressor: $COMPRESSOR (expected gzip|xz|zstd)" >&2
+        exit 1
+        ;;
+esac
+
 if [ -z "$PACKAGE_NAME" ]; then
-    PACKAGE_NAME="update_package_${VERSION}.tar.gz"
+    PACKAGE_NAME="update_package_${VERSION}.${COMPRESS_EXT}"
 fi
 
 echo "Building ROS workspace with colcon --merge-install"
@@ -242,7 +270,7 @@ fi
 PACKAGE_PATH="$OUTPUT_DIR/$PACKAGE_NAME"
 (
     cd "$PACKAGE_ROOT"
-    tar -czf "$PACKAGE_PATH" .
+    tar $COMPRESS_TAR_FLAG -cf "$PACKAGE_PATH" .
 )
 
 PACKAGE_SHA256=$(sha256sum "$PACKAGE_PATH" | awk '{print $1}')
