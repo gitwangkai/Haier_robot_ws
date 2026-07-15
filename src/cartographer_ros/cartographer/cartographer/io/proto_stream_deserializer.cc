@@ -65,9 +65,30 @@ ProtoStreamDeserializer::ProtoStreamDeserializer(
          "PoseGraph, got field tag "
       << all_trajectory_builder_options_.data_case();
 
-  CHECK_EQ(pose_graph_.pose_graph().trajectory_size(),
-           all_trajectory_builder_options_.all_trajectory_builder_options()
-               .options_with_sensor_ids_size());
+  // Continue-mapping with relocalization_bridge can produce a pbstream where
+  // the trajectory count in the pose graph and the builder options count
+  // differ. Trim the excess builder options to match the pose graph instead
+  // of aborting, so the pbstream can still be deserialized for map painting.
+  const int pose_graph_trajectory_size =
+      pose_graph_.pose_graph().trajectory_size();
+  const int builder_options_size = all_trajectory_builder_options_
+                                       .all_trajectory_builder_options()
+                                       .options_with_sensor_ids_size();
+  if (pose_graph_trajectory_size != builder_options_size) {
+    LOG(WARNING) << "Trajectory count mismatch: pose_graph has "
+                 << pose_graph_trajectory_size
+                 << " trajectories, but all_trajectory_builder_options has "
+                 << builder_options_size
+                 << ". Trimming excess builder options.";
+    auto* options = all_trajectory_builder_options_
+                        .mutable_all_trajectory_builder_options()
+                        ->mutable_options_with_sensor_ids();
+    if (builder_options_size > pose_graph_trajectory_size) {
+      options->DeleteSubrange(pose_graph_trajectory_size,
+                              builder_options_size -
+                                  pose_graph_trajectory_size);
+    }
+  }
 }
 
 bool ProtoStreamDeserializer::ReadNextSerializedData(

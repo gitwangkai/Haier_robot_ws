@@ -1,5 +1,7 @@
 #include "robot_bringup/map_utils.hpp"
 #include <fstream>
+#include <sys/wait.h>
+#include <unistd.h>
 #include "cartographer/io/proto_stream.h"
 #include "cartographer/io/proto_stream_deserializer.h"
 #include "cartographer/io/submap_painter.h"
@@ -157,7 +159,14 @@ bool GetMapFilePath(int map_id, std::string &map_file_path) {
 bool PbstreamToRosMap(const std::string& pbstream_filename, const std::string& map_filestem,
          const double resolution) {
 
-  try {
+  // Run the conversion in a child process. Continue-mapping pbstreams can
+  // trigger a glog CHECK failure (abort) inside cartographer's
+  // ProtoStreamDeserializer due to trajectory/builder-options count mismatch.
+  // Forking isolates that so the main robot_status_manager process survives.
+  pid_t pid = fork();
+  if (pid == 0) {
+    // Child process: do the actual conversion.
+    try {
 
     cartographer::io::ProtoStreamReader reader(pbstream_filename);
     cartographer::io::ProtoStreamDeserializer deserializer(&reader);
@@ -170,11 +179,11 @@ bool PbstreamToRosMap(const std::string& pbstream_filename, const std::string& m
     if(reader.eof()==false){
         RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
                   "Failed to read entire pbstream file: %s", pbstream_filename.c_str());
-        return false;
+        _exit(1);
     }
     if(submap_slices.empty()) {
         RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"), "No submaps in pbstream! Please move the robot enought distance to create submaps.");
-        return false;
+        _exit(1);
     }
 
     auto result =
@@ -182,7 +191,7 @@ bool PbstreamToRosMap(const std::string& pbstream_filename, const std::string& m
     if (!result.surface) {
         RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
                     "PaintSubmapSlices returned empty surface!");
-        return false;
+        _exit(1);
     }
 
     ::cartographer::io::StreamFileWriter pgm_writer(map_filestem + ".pgm");
@@ -205,11 +214,39 @@ bool PbstreamToRosMap(const std::string& pbstream_filename, const std::string& m
       RCLCPP_INFO(rclcpp::get_logger("PbstreamToRosMap"),
                   "Added mode: trinary to yaml file");
     }
-  } catch (const std::runtime_error& e) {
-    RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
-                 "Exception caught while converting pbstream to ROS map: %s", e.what());
+    } catch (const std::runtime_error& e) {
+      RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
+                   "Exception caught while converting pbstream to ROS map: %s", e.what());
+      _exit(1);
+    }
+    _exit(0);
+  }
+
+  // Parent process: wait for child to finish.
+  if (pid < 0) {
+    RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"), "fork() failed");
     return false;
   }
+
+  int status = 0;
+  if (waitpid(pid, &status, 0) < 0) {
+    RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"), "waitpid() failed");
+    return false;
+  }
+
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    if (WIFSIGNALED(status)) {
+      RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
+                   "pbstream conversion child crashed with signal %d (likely cartographer CHECK failure)",
+                   WTERMSIG(status));
+    } else {
+      RCLCPP_ERROR(rclcpp::get_logger("PbstreamToRosMap"),
+                   "pbstream conversion child exited with status %d",
+                   WEXITSTATUS(status));
+    }
+    return false;
+  }
+
   return true;
 }
 
