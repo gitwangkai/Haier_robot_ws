@@ -15,6 +15,9 @@ if [ -d "$OTA_ROS_INSTALL_DIR" ]; then
     echo "[OTA] backup created at $backup_dir"
 fi
 
+sudo apt update || true
+sudo apt install -y --no-install-recommends ros-humble-libg2o || true
+
 df -h "$OTA_WORKSPACE_ROOT" || true
 
 echo "[OTA] pre_install done"
