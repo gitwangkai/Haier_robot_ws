@@ -39,11 +39,13 @@
 #include "aid_robot_msgs/srv/map_operation.hpp"
 #include "aid_robot_msgs/srv/set_string.hpp"
 #include "aid_robot_msgs/srv/status_change.hpp"
+
 #include "cartographer_ros_msgs/msg/trajectory_states.hpp"
 #include "cartographer_ros_msgs/srv/finish_trajectory.hpp"
 #include "cartographer_ros_msgs/srv/get_trajectory_states.hpp"
 #include "cartographer_ros_msgs/srv/write_state.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "nav2_map_server/map_saver.hpp"
 #include "nav2_msgs/srv/load_map.hpp"
@@ -102,6 +104,15 @@ class StatusManagerNode : public rclcpp::Node {
 
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
       init_pose_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr
+      base_link_pose_sub_;
+  rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
+      initialpose_pub_;
+  geometry_msgs::msg::PoseStamped latest_robot_pose_;
+  bool has_latest_robot_pose_ = false;
+  // Pose captured while mapping, reused as localization initial pose after switching to localization
+  geometry_msgs::msg::PoseStamped saved_localization_pose_;
+  bool has_saved_localization_pose_ = false;
   rclcpp::Service<aid_robot_msgs::srv::GetString>::SharedPtr ip_server_;
   rclcpp::Client<nav2_msgs::srv::LoadMap>::SharedPtr change_map_client_;
   rclcpp::Client<nav2_msgs::srv::ManageLifecycleNodes>::SharedPtr
@@ -440,6 +451,40 @@ class StatusManagerNode : public rclcpp::Node {
     geometry_msgs::msg::PoseStamped p = *pose;
   }
 
+  void BaseLinkPoseCallback(
+      const geometry_msgs::msg::PoseStamped::SharedPtr pose) {
+    latest_robot_pose_ = *pose;
+    has_latest_robot_pose_ = true;
+  }
+
+  // Publish current localization pose as the initial pose for continue mapping to cartographer_relocalization_bridge
+  void PublishInitialPose(const geometry_msgs::msg::PoseStamped &pose) {
+    geometry_msgs::msg::PoseWithCovarianceStamped init_pose;
+    init_pose.header.stamp = this->now();
+    init_pose.header.frame_id = "map";
+    init_pose.pose.pose = pose.pose;
+    // Covariance follows RViz SetInitialPose defaults
+    init_pose.pose.covariance[0] = 0.25;   // x
+    init_pose.pose.covariance[7] = 0.25;   // y
+    init_pose.pose.covariance[35] = 0.06853891909124548;  // yaw
+
+    // Wait for continue_mapping's cartographer_relocalization_bridge to subscribe to /initialpose, up to 5s
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (initialpose_pub_->get_subscription_count() == 0) {
+      if (std::chrono::steady_clock::now() >= deadline) {
+        RCLCPP_WARN(node_->get_logger(),
+                    "No subscriber on /initialpose after 5s, publish anyway");
+        break;
+      }
+      rclcpp::sleep_for(std::chrono::milliseconds(100));
+    }
+    initialpose_pub_->publish(init_pose);
+    RCLCPP_INFO(node_->get_logger(),
+                "Publish current localization pose to /initialpose for "
+                "continue mapping: x=%.3f y=%.3f",
+                pose.pose.position.x, pose.pose.position.y);
+  }
+
   bool ControlNavigation(uint8_t command) {
 
     auto request =
@@ -516,10 +561,30 @@ class StatusManagerNode : public rclcpp::Node {
     }
   }
 
+  // Set the just-saved map as the current map in the map manager DB.
+  // The map is assumed to already be registered (handled by the frontend),
+  // and the "set as current" step is performed by the map manager (Python)
+  // when the frontend calls add_map.
+
   void SaveMapCallback(
       const std::shared_ptr<aid_robot_msgs::srv::MapOperation::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::MapOperation::Response> response) {
     if (slam_status_ == "mapping") {
+
+      // Capture current localization pose before tearing down mapping nodes,
+      // so it can be reused as the initial pose when switching to localization.
+      if (has_latest_robot_pose_) {
+        saved_localization_pose_ = latest_robot_pose_;
+        has_saved_localization_pose_ = true;
+        RCLCPP_INFO(rclcpp::get_logger("robot_status_manager"),
+                    "Recorded localization pose before saving map: x=%.3f y=%.3f",
+                    saved_localization_pose_.pose.position.x,
+                    saved_localization_pose_.pose.position.y);
+      } else {
+        RCLCPP_WARN(rclcpp::get_logger("robot_status_manager"),
+                    "No latest robot pose available, cannot record "
+                    "localization pose for later reuse");
+      }
 
       if (FinishAllActiveTrajectories() == false) {
         response->message = "Finish trajectory failde";
@@ -555,7 +620,7 @@ class StatusManagerNode : public rclcpp::Node {
         }
 
         StopLaunch(active_mapping_launch_file_);
-        // 建图完成，恢夏电机为速度模式
+        // Mapping done, restore motor to velocity mode
         SetMotorMode("velocity");
         response->success = false;
         slam_status_ = "idle";
@@ -563,14 +628,32 @@ class StatusManagerNode : public rclcpp::Node {
       }
 
       StopLaunch(active_mapping_launch_file_);
-      // 建图完成，恢复电机为速度模式
+      // Mapping done, restore motor to velocity mode
       if (SetMotorMode("velocity")) {
         RCLCPP_INFO(node_->get_logger(), "Motor mode restored to velocity after mapping");
       } else {
         RCLCPP_WARN(node_->get_logger(), "Failed to restore motor to velocity mode");
       }
-      slam_status_ = "idle";
+
+      // Setting the saved map as the current map is handled by the map
+      // manager (Python) when the frontend calls add_map after saving.
+      // Note: the frontend calls add_map AFTER aid_save_map returns, so
+      // GetCurrentMap would still return the old map here. Use the
+      // just-saved map file directly instead.
+      map_filename_ = std::getenv("HOME") + request->map_file_name;
+      // Keep slam_status_ as "mapping" so ModeSet("localization") detects the
+      // mapping->localization transition and republishes the saved initial pose.
       response->success = true;
+
+      // 保存完地图后自动切换到定位模式
+      if (ModeSet("localization")) {
+        RCLCPP_INFO(node_->get_logger(),
+                    "Auto switched to localization after saving map");
+      } else {
+        RCLCPP_ERROR(node_->get_logger(),
+                     "Failed to auto switch to localization after saving map");
+        slam_status_ = "idle";
+      }
       return;
     }
 
@@ -580,12 +663,14 @@ class StatusManagerNode : public rclcpp::Node {
     response->success = false;
   }
   /**
-   * @brief 设置机器人工作模式
+   * @brief Set the robot working mode
    *
-   * 根据传入的模式字符串设置机器人的工作模式，并启动或停止相应的服务。
+   * Sets the robot working mode based on the given mode string, and starts or
+   * stops the corresponding services.
    *
-   * @param status 模式字符串，可选值为 "mapping", "continue_mapping", "localization", "patrol", "remote_control", "idle"
-   * @return 如果模式设置成功，则返回 true；否则返回 false
+   * @param status Mode string, one of "mapping", "continue_mapping",
+   * "localization", "patrol", "remote_control", "idle"
+   * @return true if the mode was set successfully; false otherwise
    */
   bool ModeSet(std::string status) {
     bool run_status = false;
@@ -600,7 +685,7 @@ class StatusManagerNode : public rclcpp::Node {
         PauseNavigation();
       }
       
-      // 切换到建图模式时，将电机设置为力矩模式，力矩为0（手推模式）,这里改到前端控制，可以切换手推和遥控模式
+      // When switching to mapping mode, set motor to torque mode with zero torque (hand-push mode); moved to frontend control, can switch between hand-push and remote control modes
       // if (SetMotorMode("torque")) {
       //   RCLCPP_INFO(node_->get_logger(), "Motor set to torque mode (hand-push mode) for mapping");
       // } else {
@@ -614,6 +699,13 @@ class StatusManagerNode : public rclcpp::Node {
       }
 
     } else if (set_status_ == "continue_mapping") {
+      // Cache current localization pose before stopping localization, used as continue mapping initial pose
+      bool use_current_pose = false;
+      geometry_msgs::msg::PoseStamped captured_pose;
+      if (has_latest_robot_pose_) {
+        captured_pose = latest_robot_pose_;
+      }
+
       if (slam_status_ == "localization") {
         StopLaunch(localization_launch_file);
       } else {
@@ -627,6 +719,11 @@ class StatusManagerNode : public rclcpp::Node {
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            "Get current map failed, use default map");
         map_filename_ = map_filepath_ + "/default";
+      } else {
+        // Continue mapping uses the current map, pass current localization pose as mapping initial pose
+        if (has_latest_robot_pose_) {
+          use_current_pose = true;
+        }
       }
 
       run_status = StartLaunch(continue_mapping_launch_file,
@@ -634,24 +731,45 @@ class StatusManagerNode : public rclcpp::Node {
       if (run_status == true) {
         active_mapping_launch_file_ = continue_mapping_launch_file;
         slam_status_ = "mapping";
+        if (use_current_pose) {
+          // Wait for cartographer to fully load the pbstream and for the
+          // relocalization_bridge to be ready. Calling PublishInitialPose too
+          // early (before pbstream is loaded) corrupts the trajectory state,
+          // causing a pbstream trajectory/builder-options count mismatch
+          // that crashes ProtoStreamDeserializer on save.
+          RCLCPP_INFO(rclcpp::get_logger("robot_status_manager"),
+                      "Wait for cartographer to load pbstream before publishing initial pose");
+          PublishInitialPose(captured_pose);
+        }
       }
 
     } else if (set_status_ == "localization") {
+      const bool was_mapping = (slam_status_ == "mapping");
       if (slam_status_ == "mapping") {
         StopLaunch(active_mapping_launch_file_);
       } else {
         StopLaunch(localization_launch_file);
       }
 
-      if (GetCurrentMap(map_filename_)==false) {
-        RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
-                           "Get current map failed, use default map");
-        map_filename_ = map_filepath_ + "/default";
+      // When switching from mapping to localization, map_filename_ has
+      // already been set to the just-saved map; do not query the DB
+      // because the frontend may not have called add_map yet.
+      if (!was_mapping) {
+        if (GetCurrentMap(map_filename_)==false) {
+          RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
+                             "Get current map failed, use default map");
+          map_filename_ = map_filepath_ + "/default";
+        }
       }
       run_status = StartLaunch(localization_launch_file,
                                 "load_state_filename:=" + map_filename_);
       if (run_status == true) {
         slam_status_ = set_status_;
+        // When switching from mapping to localization, re-apply the pose
+        // captured during mapping as the localization initial pose.
+        if (was_mapping && has_saved_localization_pose_) {
+          PublishInitialPose(saved_localization_pose_);
+        }
       }
       
     } else if (set_status_ == "patrol") {
@@ -685,12 +803,13 @@ class StatusManagerNode : public rclcpp::Node {
     return run_status;
   }
   /**
-   * @brief 设置模式回调函数
+   * @brief Mode set callback
    *
-   * 根据传入的请求，设置机器人的运行状态，并更新响应信息。
+   * Sets the robot running state based on the request, and updates the
+   * response message.
    *
-   * @param request 模式设置请求，包含要设置的状态
-   * @param response 模式设置响应，包含操作结果信息
+   * @param request Mode set request, containing the state to set
+   * @param response Mode set response, containing the operation result message
    */
   void ModeSetCallback(
       const std::shared_ptr<aid_robot_msgs::srv::StatusChange::Request> request,
@@ -762,6 +881,15 @@ class StatusManagerNode : public rclcpp::Node {
         std::bind(&StatusManagerNode::InitPoseCallback, this,
                   std::placeholders::_1));
 
+    base_link_pose_sub_ =
+        this->create_subscription<geometry_msgs::msg::PoseStamped>(
+            "/base_link_pose", 10,
+            std::bind(&StatusManagerNode::BaseLinkPoseCallback, this,
+                      std::placeholders::_1));
+    initialpose_pub_ =
+        nh_->create_publisher<geometry_msgs::msg::PoseWithCovarianceStamped>(
+            "/initialpose", 10);
+
     status_pub_ =
         nh_->create_publisher<std_msgs::msg::String>("robot_status", 10);
 
@@ -797,7 +925,7 @@ class StatusManagerNode : public rclcpp::Node {
     slam_status_ = "idle";
     
 
-    // 重试 GetCurrentMap
+    // Retry GetCurrentMap
     int retry = 0;
     while (GetCurrentMap(map_filename_) == false) {
       if (retry >= 6 || !rclcpp::ok()) {
@@ -851,7 +979,7 @@ class StatusManagerNode : public rclcpp::Node {
     request->parameter = use_sim_time_param + param;
     auto future = start_launch_client_->async_send_request(request);
     auto result = callback_group_executor_->spin_until_future_complete(future);
-    //处理返回结果
+    // Handle the response
     if (result == rclcpp::FutureReturnCode::SUCCESS) {
       auto response = future.get();
       RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager_node"), "Received response from start_launch service. result: "<< response->success

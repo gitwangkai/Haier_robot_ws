@@ -182,24 +182,30 @@ class MapManagerNode(Node):
 
         return response
 
-    def set_current_map_callback(self, request, response):
-        # 设置为当前地图接口
+    def _set_current_map(self, map_id: int) -> bool:
+        # 将指定 map_id 设置为当前地图（清空 current_map 表后重新插入）
         try:
-            #print("set_current_map in") # debug print
             sql_clear_current_map = "delete from current_map"
             self.conn.execSQL(sql_clear_current_map)
-            #print("delete current") # debug print
-
-            map_id = request.id
 
             sql_get_map_file = "select file_path, name from map where id=?"
             result = self.conn.execSQL(sql_get_map_file, (map_id,))
-            #print("get map file path") # debug print
+            if not result:
+                self.get_logger().error(f"set current map failed: map id {map_id} not found")
+                return False
 
             sql_insert_current_map = "insert into current_map(id, file_path, name) values(?, ?, ?)"
             self.conn.execSQL(sql_insert_current_map, (map_id, result[0]["file_path"], result[0]["name"]))
-            response.success = True
-            #print("set_current_map ok") # debug print
+            self.get_logger().info(f"set current map to id={map_id} name={result[0]['name']}")
+            return True
+        except Exception as e:
+            self.get_logger().error(f"set current map failed: {e}")
+            return False
+
+    def set_current_map_callback(self, request, response):
+        # 设置为当前地图接口
+        try:
+            response.success = self._set_current_map(request.id)
         except Exception as e:
             # todo: 记录详细错误信息到日志
             print(e)
@@ -252,6 +258,14 @@ class MapManagerNode(Node):
                     sql_add_map = "insert into map(name, file_path, create_timestamp, edit_timestamp, creator_id) values(?, ?, ?, ?, ?)"
                     now = int(time.time())
                     self.conn.execSQL(sql_add_map, (map_name, file_path, now, now, creator_id))
+                    # 保存地图后自动设置为当前地图
+                    sql_get_new_id = "select id from map where name=? and creator_id=?"
+                    id_result = self.conn.execSQL(sql_get_new_id, (map_name, creator_id))
+                    if id_result:
+                        new_map_id = id_result[0]["id"]
+                        self._set_current_map(new_map_id)
+                    else:
+                        self.get_logger().error(f"add_map succeeded but failed to query id for {map_name}")
                     response.success = True
                     response.message = "ok"
                     #print("add_map ok") # debug print
