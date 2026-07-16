@@ -56,6 +56,11 @@ void Navigator::goToPose(
   bool recursed)
 {
   auto node = node_.lock();
+  auto client = nav_to_pose_client_;
+
+  if (!client) {
+    throw opennav_docking_core::FailedToStage("Navigation action client is not active.");
+  }
 
   Nav2Pose::Goal goal;
   goal.pose = pose;
@@ -63,37 +68,53 @@ void Navigator::goToPose(
   const auto start_time = node->now();
 
   // Wait for server to be active
-  nav_to_pose_client_->wait_for_action_server(1s);
-  auto future_goal_handle = nav_to_pose_client_->async_send_goal(goal);
+  client->wait_for_action_server(1s);
+  auto future_goal_handle = client->async_send_goal(goal);
   if (executor_.spin_until_future_complete(
       future_goal_handle, 2s) == rclcpp::FutureReturnCode::SUCCESS)
   {
-    auto future_result = nav_to_pose_client_->async_get_result(future_goal_handle.get());
+    auto goal_handle = future_goal_handle.get();
+    if (!goal_handle) {
+      throw opennav_docking_core::FailedToStage("Navigation request to staging pose was rejected.");
+    }
+
+    auto future_result = client->async_get_result(goal_handle);
 
     while (rclcpp::ok()) {
-      if (isPreempted()) {
-        auto cancel_future = nav_to_pose_client_->async_cancel_goal(future_goal_handle.get());
-        executor_.spin_until_future_complete(cancel_future, 1s);
-        throw opennav_docking_core::FailedToStage("Navigation request to staging pose preempted.");
-      }
-
-      if (node->now() - start_time > remaining_staging_duration) {
-        auto cancel_future = nav_to_pose_client_->async_cancel_goal(future_goal_handle.get());
-        executor_.spin_until_future_complete(cancel_future, 1s);
-        throw opennav_docking_core::FailedToStage("Navigation request to staging pose timed out.");
-      }
-
       if (executor_.spin_until_future_complete(
           future_result, 10ms) == rclcpp::FutureReturnCode::SUCCESS)
       {
         auto result = future_result.get();
-        if (result.code == rclcpp_action::ResultCode::SUCCEEDED)
-        {
+        if (result.code == rclcpp_action::ResultCode::SUCCEEDED) {
           return;  // Success!
         } else {
           RCLCPP_WARN(node->get_logger(), "Navigation request to staging pose failed.");
           break;
         }
+      }
+
+      if (isPreempted()) {
+        try {
+          auto cancel_future = client->async_cancel_goal(goal_handle);
+          executor_.spin_until_future_complete(cancel_future, 1s);
+        } catch (const rclcpp_action::exceptions::UnknownGoalHandleError &) {
+          RCLCPP_WARN(
+            node->get_logger(),
+            "Navigation goal reached a terminal state before the preemption request was sent.");
+        }
+        throw opennav_docking_core::FailedToStage("Navigation request to staging pose preempted.");
+      }
+
+      if (node->now() - start_time > remaining_staging_duration) {
+        try {
+          auto cancel_future = client->async_cancel_goal(goal_handle);
+          executor_.spin_until_future_complete(cancel_future, 1s);
+        } catch (const rclcpp_action::exceptions::UnknownGoalHandleError &) {
+          RCLCPP_WARN(
+            node->get_logger(),
+            "Navigation goal reached a terminal state before the timeout cancellation was sent.");
+        }
+        throw opennav_docking_core::FailedToStage("Navigation request to staging pose timed out.");
       }
     }
   }
