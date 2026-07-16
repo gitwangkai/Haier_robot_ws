@@ -309,6 +309,12 @@ class DockServiceServer : public rclcpp::Node {
     send_goal_options.result_callback =
         [this, allow_charge_recovery_retry](
             const GoalHandleDock::WrappedResult& result) {
+          if (!goal_handle_ || goal_handle_->get_goal_id() != result.goal_id) {
+            RCLCPP_WARN(this->get_logger(),
+                        "Ignoring result from a stale docking goal");
+            return;
+          }
+
           if (result.code == rclcpp_action::ResultCode::SUCCEEDED &&
               result.result != nullptr && !result.result->success &&
               result.result->error_code == Dock::Result::FAILED_TO_CHARGE &&
@@ -370,6 +376,12 @@ class DockServiceServer : public rclcpp::Node {
   void handleSetDockPoseService(
       const std::shared_ptr<aid_robot_msgs::srv::SetString::Request>,
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    if (goal_handle_ || current_status_ == "goto_dock_pose") {
+      response->success = false;
+      response->message = "Another docking request is already active";
+      return;
+    }
+
     geometry_msgs::msg::PoseStamped current_pose;
     last_dock_result_ = "";
     dock_result_ = "";
@@ -397,6 +409,7 @@ class DockServiceServer : public rclcpp::Node {
           if (!goal_handle) {
             RCLCPP_ERROR(get_logger(), "Goal was rejected by server");
             this->dock_result_ = "set_dock_pose_failed";
+            this->current_status_ = "undock";
           } else {
             RCLCPP_INFO(get_logger(), "Goal accepted by server");
             goal_handle_ = goal_handle;
@@ -405,6 +418,12 @@ class DockServiceServer : public rclcpp::Node {
 
     send_goal_options.result_callback =
         [this](const GoalHandleDock::WrappedResult& result) {
+          if (!goal_handle_ || goal_handle_->get_goal_id() != result.goal_id) {
+            RCLCPP_WARN(this->get_logger(),
+                        "Ignoring result from a stale set-dock-pose goal");
+            return;
+          }
+
           std_msgs::msg::String result_topic_msg;
           if (result.code == rclcpp_action::ResultCode::SUCCEEDED) {
             geometry_msgs::msg::PoseStamped current_pose;
@@ -447,12 +466,13 @@ class DockServiceServer : public rclcpp::Node {
       return;
     }
     if (goal_handle_) {
-      auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
-      // if (rclcpp::spin_until_future_complete(
-      //         get_node_base_interface(), future_cancel,
-      //         std::chrono::seconds(1)) != rclcpp::FutureReturnCode::SUCCESS) {
-      //   RCLCPP_WARN(get_logger(), "Failed to cancel docking action");
-      // }
+      try {
+        auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
+        (void)future_cancel;
+      } catch (const rclcpp_action::exceptions::UnknownGoalHandleError&) {
+        RCLCPP_WARN(get_logger(),
+                    "Docking goal already reached a terminal state before undocking");
+      }
       goal_handle_.reset();
     }
     response->success = Undock();
@@ -470,14 +490,12 @@ class DockServiceServer : public rclcpp::Node {
       return;
     }
 
-    auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
-    // if (rclcpp::spin_until_future_complete(
-    //         get_node_base_interface(), future_cancel,
-    //         std::chrono::seconds(1)) != rclcpp::FutureReturnCode::SUCCESS) {
-    //   response->success = false;
-    //   response->message = "Failed to cancel docking";
-    //   return;
-    // }
+    try {
+      auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
+      (void)future_cancel;
+    } catch (const rclcpp_action::exceptions::UnknownGoalHandleError&) {
+      RCLCPP_WARN(get_logger(), "Docking goal already reached a terminal state");
+    }
 
     goal_handle_.reset();
     response->success = true;
@@ -487,6 +505,12 @@ class DockServiceServer : public rclcpp::Node {
 
   void handleDockService(
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    if (goal_handle_ || current_status_ == "goto_dock_pose") {
+      response->success = false;
+      response->message = "Docking request is already active";
+      return;
+    }
+
     if (!dock_action_client_->wait_for_action_server(std::chrono::seconds(5))) {
       response->success = false;
       response->message = "Dock action server not available";
