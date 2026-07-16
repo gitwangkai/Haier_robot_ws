@@ -1184,7 +1184,7 @@ class VRSystem(Node):
                 if count % 200 == 0 and len(last_times) >= 2:
                     dt = last_times[len(last_times) -1] - last_times[0]
                     avg_freq = (len(last_times) - 1) / dt
-                    if not hasattr(self, '_last_avg_freq') or abs(avg_freq - self._last_avg_freq) > 0.1:
+                    if not hasattr(self, '_last_avg_freq') or abs(avg_freq - self._last_avg_freq) > 0.2:
                         self.get_logger().info(f"IK Average Frequency: {avg_freq:.2f} Hz")
                         self._last_avg_freq = avg_freq
 
