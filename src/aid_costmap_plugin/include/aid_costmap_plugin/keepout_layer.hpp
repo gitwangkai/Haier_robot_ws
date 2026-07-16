@@ -98,7 +98,7 @@ private:
   // Step of increasing cost per one cell in keepout
   int keepout_FACTOR = 10;
 
-  std::unique_ptr<nav2_costmap_2d::Costmap2D> mask_costmap_;
+  std::shared_ptr<nav2_costmap_2d::Costmap2D> mask_costmap_;
   rclcpp::Subscription<nav2_msgs::msg::CostmapFilterInfo>::SharedPtr filter_info_sub_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr mask_sub_;
   std::string mask_frame_;  // Frame where mask located in
