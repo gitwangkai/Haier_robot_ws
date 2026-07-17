@@ -443,15 +443,27 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(initial_perception_timeout_);
+  const auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
+  const double dock_direction = std::atan2(
+    dock_pose.pose.position.y - robot_pose.pose.position.y,
+    dock_pose.pose.position.x - robot_pose.pose.position.x);
+  const double angular_error = angles::shortest_angular_distance(
+    tf2::getYaw(robot_pose.pose.orientation), dock_direction);
+  const double search_direction = angular_error < 0.0 ? -1.0 : 1.0;
+
+  RCLCPP_INFO(
+    get_logger(), "Initial dock search angular error: %.3f rad, rotating %s",
+    angular_error, search_direction < 0.0 ? "clockwise" : "counterclockwise");
+
   geometry_msgs::msg::Twist command;
   while (!dock->plugin->getRefinedPose(dock_pose)) {
     if (this->now() - start > timeout) {
       throw opennav_docking_core::FailedToDetectDock("Failed initial dock detection");
     }
-        
+
     int sec = this->now().seconds();
     command.linear.x = 0;
-    command.angular.z = 0.5 * (sec%2 == 0 ? 0.0 : 1.0);
+    command.angular.z = 0.5 * search_direction * (sec % 2 == 0 ? 0.0 : 1.0);
 
     vel_publisher_->publish(command);
 
@@ -463,6 +475,7 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
 
     loop_rate.sleep();
   }
+  publishZeroVelocity();
 }
 
 void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_pose)
