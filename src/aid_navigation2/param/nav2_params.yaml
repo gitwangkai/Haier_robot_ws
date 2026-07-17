@@ -306,12 +306,13 @@ local_costmap:
         inflation_radius: 0.6   # 建议略大于半径 + 安全距离
       range_sensor_layer:
         plugin: "nav2_costmap_2d::RangeSensorLayer"
-        enabled: false
+        enabled: true
         topics: ["/ultrasonic/range"]
         phi: 0.35
         inflate_cone: 0.5
-        clear_threshold: 0.2
-        mark_threshold: 1.0
+        clear_threshold: 0.5
+        mark_threshold: 0.5
+        clear_on_max_reading: true
       cliff_sensor_layer:
         plugin: "aid_costmap_plugin/CliffLayer"
         enabled: true
