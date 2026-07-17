@@ -235,7 +235,7 @@ controller_server:
       weight_prefer_rotdir: 50.0
       weight_velocity_obstacle_ratio: 0.0
       weight_kinematics_nh: 1000.0
-      weight_kinematics_forward_drive: 100.0
+      weight_kinematics_forward_drive: 1000.0
       weight_kinematics_turning_radius: 1.0
       weight_optimaltime: 1.0 # must be > 0
       weight_shortest_path: 0.0
