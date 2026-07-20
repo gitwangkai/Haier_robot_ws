@@ -782,6 +782,11 @@ bool DockingServer::resetApproach(const geometry_msgs::msg::PoseStamped & stagin
     {
       return true;
     }
+
+    if (this->now() - start < rclcpp::Duration::from_seconds(1.0)) {
+      command.angular.z = 0.0;
+    }
+
     vel_publisher_->publish(command);
 
     if (this->now() - start > timeout) {
