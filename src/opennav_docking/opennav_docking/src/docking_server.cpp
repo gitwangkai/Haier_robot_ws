@@ -312,6 +312,15 @@ void DockingServer::dockRobot()
 
     forwdApproachDock(dock, dock_pose);
 
+    // Keep a fixed retry target. Recomputing it from the current robot pose after
+    // every failure makes consecutive retries move the robot progressively farther
+    // away from the dock.
+    auto retry_staging_pose = getRobotPoseInFrame(fixed_frame_);
+    if (rotate_to_dock_) {
+      retry_staging_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
+        tf2::getYaw(retry_staging_pose.pose.orientation) + M_PI);
+    }
+
     // 至此机器人已到达预对接位置，开启充电桩
     if (!openPile()) {
       throw opennav_docking_core::DockingException("open_pile 失败，放弃对接");
@@ -366,7 +375,7 @@ void DockingServer::dockRobot()
       }
 
       // Reset to staging pose to try again
-      if (!resetApproach()) {
+      if (!resetApproach(retry_staging_pose)) {
         // Cancelled, preempted, or shutting down
         if (pile_opened) closePile();
         stashDockData(goal->use_dock_id, dock, false);
@@ -749,16 +758,11 @@ bool DockingServer::waitForCharge(Dock * dock)
   return false;
 }
 
-bool DockingServer::resetApproach()
+bool DockingServer::resetApproach(const geometry_msgs::msg::PoseStamped & staging_pose)
 {
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(dock_approach_timeout_);
-  geometry_msgs::msg::PoseStamped target_pose = getRobotPoseInFrame(fixed_frame_);
-  const double forwd_projection = 0.5;
-  const double yaw = tf2::getYaw(target_pose.pose.orientation);
-  target_pose.pose.position.x += cos(yaw) * forwd_projection;
-  target_pose.pose.position.y += sin(yaw) * forwd_projection;
 
   while (rclcpp::ok()) {
     publishDockingFeedback(DockRobot::Feedback::INITIAL_PERCEPTION);
@@ -773,11 +777,16 @@ bool DockingServer::resetApproach()
     // Compute and publish command
     geometry_msgs::msg::Twist command;
     if (getCommandToPose(
-        command, target_pose, undock_linear_tolerance_, undock_angular_tolerance_, false,
+        command, staging_pose, undock_linear_tolerance_, undock_angular_tolerance_, false,
         !dock_backwards_))
     {
       return true;
     }
+
+    if (this->now() - start < rclcpp::Duration::from_seconds(1.0)) {
+      command.angular.z = 0.0;
+    }
+
     vel_publisher_->publish(command);
 
     if (this->now() - start > timeout) {

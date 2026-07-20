@@ -48,8 +48,13 @@ class DockServiceServer : public rclcpp::Node {
     battery_state_sub_ = this->create_subscription<sensor_msgs::msg::BatteryState>(
       "battery_state", 1,
       [this](const sensor_msgs::msg::BatteryState::SharedPtr state) {
+        static bool if_first_battery_state = true;
         is_charging_ = state->charge > charging_threshold_;
         
+        if(is_charging_ && if_first_battery_state) {
+          is_docked_ = true;
+          if_first_battery_state = false;
+        }
         // Update current_status_ based on battery state
         if (is_charging_ && current_status_ != "goto_dock_pose") {
           // If charging detected and not actively docking, update status to charging

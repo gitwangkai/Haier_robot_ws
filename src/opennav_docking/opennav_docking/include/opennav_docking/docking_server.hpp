@@ -112,7 +112,7 @@ public:
    * @param staging_pose The target pose that will reset for another approach.
    * @returns True if reset is successful.
    */
-  bool resetApproach();
+  bool resetApproach(const geometry_msgs::msg::PoseStamped & staging_pose);
 
   /**
    * @brief Run a single iteration of the control loop to approach a pose.
