@@ -49,6 +49,13 @@ class WaypointFollower(Node):
         self._latest_robot_pose = None
         self._restart_skip_distance = 0.2
 
+        # 巡逻配置: -1 表示无限制
+        self._patrol_count_limit = -1
+        self._patrol_duration_limit = -1.0
+        self._patrol_completed_loops = 0
+        self._patrol_start_time = None
+        self._patrol_active = False
+
         # 订阅 & 发布
         self.nav_pose_sub = self.create_subscription(
             PoseStamped,
@@ -239,17 +246,53 @@ class WaypointFollower(Node):
         self.new_goal = True
         if not replace_paused_task:
             self.is_pause = False
+            self._reset_patrol_counters()
             self.send_next_goal()
 
     # ------------------ 控制服务 ------------------
+    def _reset_patrol_counters(self):
+        self._patrol_completed_loops = 0
+        self._patrol_start_time = self.get_clock().now()
+        self._patrol_active = True
+
+    def _stop_patrol_by_limit(self):
+        """检查是否到达巡逻次数/时长限制"""
+        if not self._patrol_active:
+            return False
+        # 次数限制
+        if (self._patrol_count_limit >= 0 and
+                self._patrol_completed_loops >= self._patrol_count_limit):
+            self.get_logger().info(
+                f'Patrol finished: reached count limit {self._patrol_count_limit}'
+            )
+            return True
+        # 时长限制
+        if (self._patrol_duration_limit >= 0.0 and
+                self._patrol_start_time is not None):
+            elapsed = (self.get_clock().now() - self._patrol_start_time).nanoseconds / 1e9
+            if elapsed >= self._patrol_duration_limit:
+                self.get_logger().info(
+                    f'Patrol finished: reached duration limit '
+                    f'{self._patrol_duration_limit:.2f}s (elapsed {elapsed:.2f}s)'
+                )
+                return True
+        return False
+
+    def _finish_patrol(self):
+        self._patrol_active = False
+        self._patrol_start_time = None
+        with self.status_lock:
+            self.task_status.status = self.TASK_SUCCESS
+
     def patrol_control_callback(self, request, response):
+        cmd = request.cmd.lower()
+        self.get_logger().info(f'PatrolControlCallback: {cmd}')
+
         with self.status_lock:
             if self.task_status.status not in [self.TASK_WORKING, self.TASK_SUSPEND]:
                 response.success = True
                 return response
 
-        cmd = request.cmd.lower()
-        self.get_logger().info(f'PatrolControlCallback: {cmd}')
         if cmd == 'cancel':
             self.new_goal = False
             self.cancel_all_goals()
@@ -265,7 +308,13 @@ class WaypointFollower(Node):
             self.cancel_all_goals()
         elif cmd == 'resume':
             with self.status_lock:
+                self._patrol_count_limit = request.patrol_count
+                self._patrol_duration_limit = request.patrol_duration
                 self.task_status.status = self.TASK_WORKING
+            self.get_logger().info(
+                f'Patrol resume with config: count={self._patrol_count_limit}, '
+                f'duration={self._patrol_duration_limit:.2f}s'
+            )
             self.is_pause = False
             self.new_goal = True
             self.send_next_goal()
@@ -322,6 +371,14 @@ class WaypointFollower(Node):
     def __CirclePathPoint(self):
         if self.current_index >= len(self.current_goal_list) - 1:
             self.current_index = 0
+            self._patrol_completed_loops += 1
+            self.get_logger().info(
+                f'Patrol loop completed: {self._patrol_completed_loops}/'
+                f'{self._patrol_count_limit if self._patrol_count_limit >= 0 else "inf"}'
+            )
+            if self._stop_patrol_by_limit():
+                self._finish_patrol()
+                return
             self.new_goal = True
             self.send_next_goal()
         else:
