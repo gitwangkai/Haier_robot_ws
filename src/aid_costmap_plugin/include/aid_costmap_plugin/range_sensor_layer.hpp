@@ -37,7 +37,9 @@
 #define AID_COSTMAP_PLUGIN__RANGE_SENSOR_LAYER_HPP_
 
 #include <list>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 #include <mutex>
 
@@ -182,6 +184,9 @@ protected:
     double ox, double oy, double ot,
     double r, double nx, double ny, bool clear);
 
+  void updateObstacleLifetime(unsigned int x, unsigned int y, unsigned char cost);
+  void expireObstacles();
+
   /**
    * @brief Find probability value of a cost
    */
@@ -207,8 +212,11 @@ protected:
   std::string global_frame_;
 
   double clear_threshold_, mark_threshold_;
+  double decay_time_;
   bool clear_on_max_reading_;
   bool was_reset_;
+
+  std::map<std::pair<int64_t, int64_t>, rclcpp::Time> obstacle_expiration_times_;
 
   tf2::Duration transform_tolerance_;
   double no_readings_timeout_;
@@ -216,8 +224,7 @@ protected:
   unsigned int buffered_readings_;
   std::vector<rclcpp::Subscription<sensor_msgs::msg::Range>::SharedPtr> range_subs_;
   double min_x_, min_y_, max_x_, max_y_;
-  rclcpp::executors::SingleThreadedExecutor::SharedPtr callback_group_executor_;
-  rclcpp::CallbackGroup::SharedPtr callback_group_;
+
   /**
    * @brief Find the area of 3 points of a triangle
    */
@@ -235,4 +242,4 @@ protected:
   }
 };
 }  // namespace aid_costmap_plugin
-#endif  // IIDTMAP_PPPPPLUGINGINGINGINGIN__RANGE_SENSOR_LAYER_HPP_
+#endif  // AID_COSTMAP_PLUGIN__RANGE_SENSOR_LAYER_HPP_
