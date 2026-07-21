@@ -1,4 +1,6 @@
 string cmd
+int32 patrol_count -1       # 巡逻圈数，-1 无限制
+float64 patrol_duration -1.0 # 巡逻总时长(秒)，-1 无限制
 ---
 bool success
 string message
