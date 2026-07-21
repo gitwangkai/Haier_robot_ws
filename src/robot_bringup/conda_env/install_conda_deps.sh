@@ -98,29 +98,16 @@ done
 # 退出
 # =========================
 conda deactivate
-echo "==> Installing PallasSDK..."
+echo "==> Installing PallasSDK.so..."
 
-SDK_DIR="${SCRIPT_DIR}/PallasSDK"
+SDK_FILE="${SCRIPT_DIR}/PallasSDK.so"
 
-if [ -d "${SDK_DIR}" ]; then
-    # 删除旧的 .so 文件
-    if [ -f "/usr/local/lib/PallasSDK.so" ]; then
-        echo "aidlux" | sudo -S rm -f /usr/local/lib/PallasSDK.so
-        echo "==> Removed old /usr/local/lib/PallasSDK.so"
-    fi
-
-    # 删除旧的 PallasSDK 文件夹
-    if [ -d "/usr/local/lib/PallasSDK" ]; then
-        echo "aidlux" | sudo -S rm -rf /usr/local/lib/PallasSDK
-        echo "==> Removed old /usr/local/lib/PallasSDK/"
-    fi
-
-    # 拷贝新的 PallasSDK 文件夹
-    echo "aidlux" | sudo -S cp -rf "${SDK_DIR}" /usr/local/lib/
+if [ -f "${SDK_FILE}" ]; then
+    echo "aidlux" | sudo -S cp -f "${SDK_FILE}" /usr/local/lib/PallasSDK.so
     echo "aidlux" | sudo -S ldconfig
-    echo "==> PallasSDK updated"
+    echo "==> PallasSDK.so updated"
 else
-    echo "==> WARNING: PallasSDK folder not found at ${SDK_DIR}"
+    echo "==> WARNING: PallasSDK.so not found"
 fi
 
 echo "==> Done (env created/checked + deps installed)"

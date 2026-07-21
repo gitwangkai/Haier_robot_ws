@@ -22,13 +22,6 @@ public:
 	*/
 	uint8_t get_id();
 
-	// 获取机器人所在 Controller 的 ID 号
-	/**
-	* @brief 获取当前机器人所在 Controller 的 ID 号
-	* @return 控制器 ID 号。从 1 开始。
-	*/
-	int get_controller_id();
-
 	/**
 	* @brief 获取当前机器人轴数
 	* @return 轴数
@@ -395,7 +388,7 @@ public:
 	void set_force_mode(uint8_t mode, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
-	* @brief 进入/退出零力拖动模式(免驱模式)
+	* @brief 进入/退出零力拖动模式
 	* @param [in] on_off 进入模式(true), 退出模式(false)
 	*/
 	void set_free_drive_mode(bool on_off, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
@@ -412,12 +405,6 @@ public:
 	* @return 操作模式（见 set_operate_mode）
 	*/
     OperateMode get_operate_mode(int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
-
-	/**
-	* @brief 获取绑定机器人 ID 号，若绑定，则与机器人 ID 相同，若未绑定，ID 号为0
-	* @return 绑定机器人 ID 号
-	*/
-    int get_attached_id(int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
 	* @brief 绑定机器人，运动及相关指令执行前需要先绑定，否则会触发异常。
@@ -667,22 +654,6 @@ public:
     void emi_stop(int timeout = 0, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
-	* @brief 该指令有 EMIEnable、EMISetParameter、EMIEnableBuffer、EMIRun 指令组合而成。主要用于进入EMI模式、设置EMI参数，执行EMIRun 指令。用于 EMI NoBuffer 形式，只有非实时在线模式。
-	* @param [in] ctrl_word：控制字，用于实现不同控制功能。使用 EMI NoBuffer 模式的时候，需要该参数设置为2048。
-	* @param [in] scenes：表示 EMI 的使用场景。 0 表示非实时离线； 1 表示非实时在线。使用 EMI NoBuffer 模式的时候，需要该参数设置为1。
-	* @param [in] period：对于位置类型的数据来说就是点位之间的时间间隔。对于速度类型的时间来说的话，就是该点位的执行时间。单位 s。
-	* @param [in] repeat：表示在非实时离线场景下，位置轨迹的重复执行次数。但是需要保证轨迹的起点和终点一致才可以循环执行离线轨迹。
-	* @param [in] check_receive_timeout：在非实时在线情况下，表示是否要对数据接收进行超时检测。当该参数设置为 1 时，如果连续三个接收数据的时间间隔大于 period 那么 EMI 数据接收超时的错误。
-	              在EMI NoBuffer 模式下，该参数没有使用。
-	*/
-    void emi_start(uint32_t ctrl_word, uint8_t scenes, float period, int16_t repeat, uint8_t check_receive_timeout = 0, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
-
-	/**
-	* @brief 该指令有 emi_stop、emi_enable_buffer、emi_enable 指令组合而成。主要用以停止执行EMI轨迹、关闭 EMI Buffer，并最终退出 EMI模式。用于 EMI NoBuffer 形式，只有非实时在线模式。
-	*/
-    void emi_end(int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
-
-	/**
 	* @brief 设置机器人关节位置伺服控制指令参数。主要用于 EMI Buffer 形式的数据发送。
 	* @param [in] data_type：用来表示 data 的数据类型。 0 表示笛卡尔位姿；1 表示关节位置；3 表示笛卡尔速度；4 表示关节速度。
 	* @param [in] data： 根据 data_type 中的含义确定。data 中多余的元素用以后续扩展外部轴进行预留设置。
@@ -697,15 +668,25 @@ public:
 	* @param [in] vel_data：当前未使用该参数。
 	* @param [in] force_data：当前未使用该参数。
 	*/
-    void emi_set_data(uint8_t data_type,
-    		const std::array<double, 12>& data,
-			const std::array<double, 4>& acc_data,
-			double time,
-    		const std::array<uint16_t, 16>& do_index,
-			uint16_t do_value,
-			const std::array<float, 16>& do_time_percent,
-			const std::array<double, 12>& vel_data,
-			const std::array<double, 12>& force_data);
+    void emi_set_data(uint8_t data_type, const std::array<double, 12>& data, const std::array<double, 4>& acc_data, double time,
+    		const std::array<uint16_t, 16>& do_index, uint16_t do_value, const std::array<float, 16>& do_time_percent,
+			const std::array<double, 12>& vel_data, const std::array<double, 12>& force_data);
+
+	/**
+	* @brief 该指令有 EMIEnable、EMISetParameter、EMIEnableBuffer、EMIRun 指令组合而成。主要用于进入EMI模式、设置EMI参数，执行EMIRun 指令。用于 EMI NoBuffer 形式，只有非实时在线模式。
+	* @param [in] ctrl_word：控制字，用于实现不同控制功能。使用 EMI NoBuffer 模式的时候，需要该参数设置为2048。
+	* @param [in] scenes：表示 EMI 的使用场景。 0 表示非实时离线； 1 表示非实时在线。使用 EMI NoBuffer 模式的时候，需要该参数设置为1。
+	* @param [in] period：对于位置类型的数据来说就是点位之间的时间间隔。对于速度类型的时间来说的话，就是该点位的执行时间。单位 s。
+	* @param [in] repeat：表示在非实时离线场景下，位置轨迹的重复执行次数。但是需要保证轨迹的起点和终点一致才可以循环执行离线轨迹。
+	* @param [in] check_receive_timeout：在非实时在线情况下，表示是否要对数据接收进行超时检测。当该参数设置为 1 时，如果连续三个接收数据的时间间隔大于 period 那么 EMI 数据接收超时的错误。
+	              在EMI NoBuffer 模式下，该参数没有使用。
+	*/
+    void emi_start(uint32_t ctrl_word, uint8_t scenes, float period, int16_t repeat, uint8_t check_receive_timeout = 0, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
+
+	/**
+	* @brief 该指令有 emi_stop、emi_enable_buffer、emi_enable 指令组合而成。主要用以停止执行EMI轨迹、关闭 EMI Buffer，并最终退出 EMI模式。用于 EMI NoBuffer 形式，只有非实时在线模式。
+	*/
+    void emi_end(int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
 	* @brief 设置机器人关节位置伺服控制指令参数。用于 EMI NoBuffer 形式，只有非实时在线模式。
@@ -761,6 +742,18 @@ public:
 	* @param [in] callback 回调函数
 	*/
     void set_emi_feedback_callback(EMIFeedbackCallback callback);
+
+	/**
+	* @brief 设置单位自动转换，机器人默认单位是 deg，mm
+	* @param [in] isDegressMillimeter 为 true 时，单位是默认的 deg 和 mm，反之 false 时，单位为 rad 和 m
+	*/
+    void set_data_unit(bool isDegressMillimeter);
+
+	/**
+	* @brief 双臂机器人控制指令
+	* @param [in] command 多机器人控制数据
+	*/
+    void move_arms(IPCCommandPacket command);
     
 	/**
 	* @brief 多机器人临时指令
@@ -773,7 +766,9 @@ private:
     explicit Robot(uint8_t robotId, Controller& controller);
     Robot(const Robot&) = delete;
     Robot& operator=(const Robot&) = delete;
+    void sendEMIData(EMIData& data);
 
+    bool m_isDegressMillimeter;
     uint8_t m_robotId;
     Controller& m_controller;
 
