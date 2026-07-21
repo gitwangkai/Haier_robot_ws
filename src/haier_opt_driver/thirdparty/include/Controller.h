@@ -34,12 +34,6 @@ public:
 	~Controller();
 
 	/**
-	* @brief 获取当前 Controller 实例的 ID 编号，从 1 开始。
-	* @return Controller ID 号
-	*/
-    int get_id() const { return m_controllerId; }
-
-	/**
 	* @brief SDK 与控制器之间建立网络连接
 	* @param [in] ip 机器人控制器的 IP 地址
 	* @param [in] port 机器人控制器的端口号，默认是 2094
@@ -93,18 +87,6 @@ public:
     void reset_robots();
 
 	/**
-	* @brief 多机器人运动指令
-	* @param [in] command 多机器人运动数据
-	*/
-    void move_robots(IPCCommandPacket& command);
-
-	/**
-	* @brief 设置单位自动转换，机器人默认单位是 deg，mm
-	* @param [in] isDegressMillimeter 为 true 时，单位是默认的 deg 和 mm，反之 false 时，单位为 rad 和 m
-	*/
-    void set_data_unit(bool isDegressMillimeter);
-
-	/**
 	* @brief 获取机器人控制器的控制权，同一时刻只允许一个上位机（SDK）与控制器建立网络连接，并具备控制权。
 	*        目前成功建立网络时，自动执行该指令。可配合控制权退出指令（logout）使用。
 	*/
@@ -123,65 +105,51 @@ public:
 	void set_power_enable(bool on_off, uint8_t robotId = 1, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
-	* @brief 设置模拟量输出，只支持 AOUT
-	* @param [in] index I/O 索引号，如 70101
-	* @param [in] value 模拟量数值
-	*/
-    void set_ao(int index, double value, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
-
-	/**
-	* @brief 获取模拟量 I/O 数值，支持 AIN、AOUT 和 SAIN
-	* @param [in] index I/O 索引号，如 60101
-	* @return 模拟量数值
-	*/
-    double get_aio(int index, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
-
-	/**
-	* @brief 设置数字量输出，支持 DOUT、HDOUT 和 SIO
-	* @param [in] index I/O 索引号，如 20101
-	* @param [in] value I/O 状态，低电平(0) 和 高电平(1)
+	* @brief 设置数字量 DO 输出
+	* @param [in] index DO 索引号，如 20101
+	* @param [in] value DO 状态，低电平(0) 和 高电平(1)
 	*/
     void set_do(int index, bool value, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
-	* @brief 获取数字量 I/O 状态，支持所有数字量 I/O
+	* @brief 获取数字量 I/O 状态
 	* @param [in] index I/O 索引号，如 10101
 	* @return I/O 状态，低电平(0) 和 高电平(1)
 	*/
     bool get_dio(int index, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
-	 * @brief 设置 I/O 脉冲，只支持 DOUT
-	 * @param [in] index I/O 索引号，如 20101
-	 * @param [in] pulseTime 脉冲时长, 单位毫秒
-	 */
-	void set_io_pulse(int index, int pulseTime, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
-
-	/**
-	 * @brief 重置 I/O，将 I/O 置为低电平(0)，只支持 DOUT
-	 * @param [in] index I/O 索引号，如 20101
-	 */
-	void reset_io(int index, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
-
-	/**
-	* @brief 设置 I/O 强制状态，支持 DIN、DOUT、HDIN、HDOUT 和 SIO
+	* @brief 设置 I/O 强制状态
 	* @param [in] index I/O 索引号，如 10101
 	* @param [in] force 强制状态, 0: 强制Off, 1: 强制On, 2: 取消强制
 	*/
 	void set_io_force(int index, IOForce force, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
-	 * @brief 获取 I/O 强制状态，支持 DIN、DOUT、HDIN、HDOUT 和 SIO
+	 * @brief 获取 I/O 强制状态
 	 * @param [in] index I/O 索引号，如 10101
 	 * @return 强制状态
 	 */
 	IOForce get_io_force(int index, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
-	 * @brief 清除 I/O 强制状态，支持 DIN、DOUT、HDIN、HDOUT 和 SIO
-	 * @param [in] index I/O 索引号，如 10101
+	 * @brief 设置 I/O 脉冲 - 比如气嘴吹气200ms后关闭
+	 * @param [in] index I/O 索引 - 只支持 DOUT、HDOUT 和 SIO
+	 * @param [in] pulseTime 脉冲时长, 单位毫秒
+	 */
+	void set_io_pulse(int index, int pulseTime, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
+
+	/**
+	 * @brief 清除 I/O 强制状态
+	 * @param [in] index 索引号
 	 */
 	void set_io_clear_force(int index, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
+
+	/**
+	 * @brief 重置 I/O - 将 I/O 置为 OFF
+	 * @param [in] index 索引号
+	 */
+	void reset_io(int index, int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
 	* @brief 设置 GInt 的值
@@ -408,12 +376,12 @@ public:
 
     /**
      * @brief 清除报警和系统错误信息
-     * @param [in] robotIndex 机器人索引, 缺省值为 1
+     * @param [in] robotIndex 机器人索引, 缺省值为 0, 表示所有机器人
      * @param [in] axisIndex 轴索引, 缺省值为 0, 表示所有轴
      * @param [in] errorType 错误类型, 缺省值为 1 为清除电池报警
      * @note 成功清除报警，同时也会清除系统错误信息（check_error 获取信息）
      */
-	void clear_alarm(int robotIndex = 1, int axisIndex = 0, int errorType = 1,int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
+	void clear_alarm(int robotIndex = 0, int axisIndex = 0, int errorType = 1,int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
      * @brief 获取系统错误信息
@@ -464,7 +432,6 @@ public:
 
     /**
      * @brief 重启控制器
-     * @note 确保关闭强电
      */
 	void reboot(int timeout = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
@@ -1022,75 +989,85 @@ public:
      * @brief 创建 Pallas 解决方案
      * @param [in] solutionName 解决方案名称
      * @param [in] templatePath 模板路径 - 缺省则使用默认模版
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void create_solution(const std::string& solutionName, const std::string& templatePath = "");
+	int create_solution(const std::string& solutionName, const std::string& templatePath = "");
 
     /**
      * @brief 删除 Pallas 解决方案
      * @param [in] solutionName 解决方案名称
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void delete_solution(const std::string& solutionName);
+	int delete_solution(const std::string& solutionName);
 
     /**
      * @brief 重命名 Pallas 解决方案
      * @param [in] oldName 旧解决方案名称
      * @param [in] newName 新解决方案名称
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void rename_solution(const std::string& oldName, const std::string& newName);
+	int rename_solution(const std::string& oldName, const std::string& newName);
 
     /**
      * @brief 设置 Pallas 解决方案的人口工程
      * @param [in] solutionName 解决方案名称
      * @param [in] projectName 工程名称
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void set_main_project(const std::string& solutionName, const std::string& projectName);
+	int set_main_project(const std::string& solutionName, const std::string& projectName);
 
     /**
      * @brief 创建 Pallas 解决方案的的工程
      * @param [in] solutionName 解决方案名称
      * @param [in] projectName 工程名称
      * @param [in] temp 模板名称 - 缺省则使用默认模版
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void create_project(const std::string& solutionName, const std::string& projectName, const std::string& templatePath = "");
+	int create_project(const std::string& solutionName, const std::string& projectName, const std::string& templatePath = "");
 
     /**
      * @brief 删除 Pallas 解决方案的 工程
      * @param [in] solutionName 解决方案名称
      * @param [in] projectName 工程名称
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void delete_project(const std::string& solutionName, const std::string& projectName);
+	int delete_project(const std::string& solutionName, const std::string& projectName);
 
     /**
      * @brief 重命名 Pallas 解决方案的 工程
      * @param [in] solutionName 解决方案名称
      * @param [in] oldName 旧工程名称
      * @param [in] newName 新工程名称
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void rename_project(const std::string& solutionName, const std::string& oldName, const std::string& newName);
+	int rename_project(const std::string& solutionName, const std::string& oldName, const std::string& newName);
 
     /**
      * @brief 设置 Pallas 解决方案的工程的人口 (Main) 文件
      * @param [in] solutionName 解决方案名称
      * @param [in] projectName 工程名称
      * @param [in] fileName 文件名称
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void set_main_file(const std::string& solutionName, const std::string& projectName, const std::string& fileName);
+	int set_main_file(const std::string& solutionName, const std::string& projectName, const std::string& fileName);
 
     /**
      * @brief 创建 Pallas 解决方案的 工程的文件
      * @param [in] solutionName 解决方案名称
      * @param [in] projectName 工程名称
      * @param [in] fileName 文件名称
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void create_qrl_file(const std::string& solutionName, const std::string& projectName, const std::string& fileName);
+	int create_qrl_file(const std::string& solutionName, const std::string& projectName, const std::string& fileName);
 
     /**
      * @brief 删除 Pallas 解决方案的 工程的文件
      * @param [in] solutionName 解决方案名称
      * @param [in] projectName 工程名称
      * @param [in] fileName 文件名称
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void delete_qrl_file(const std::string& solutionName, const std::string& projectName, const std::string& fileName);
+	int delete_qrl_file(const std::string& solutionName, const std::string& projectName, const std::string& fileName);
 
     /**
      * @brief 重命名 Pallas 解决方案的 工程的文件
@@ -1098,8 +1075,9 @@ public:
      * @param [in] projectName 工程名称
      * @param [in] oldName 旧文件名称
      * @param [in] newName 新文件名称
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void rename_qrl_file(const std::string& solutionName, const std::string& projectName, const std::string& oldName, const std::string& newName);
+	int rename_qrl_file(const std::string& solutionName, const std::string& projectName, const std::string& oldName, const std::string& newName);
 
     /**
      * @brief 获取 Pallas 解决方案的 工程的文件内容
@@ -1119,15 +1097,17 @@ public:
      * @brief 保存 Pallas 解决方案的 工程的文件内容
      * @param [in] filePath 文件路径
      * @param [in] content 文件内容
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void save_file_content(const std::string& filePath, std::string content);
+	int save_file_content(const std::string& filePath, std::string content);
 
     /**
      * @brief 保存 Pallas 解决方案的 工程的文件内容
      * @param [in] filePath 文件路径
      * @param [in] qlvFile 文件内容
+     * @return 执行成功（0），执行失败（异常代码）
      */
-	void save_qlv_file_content(const std::string& filePath, QLVFile qlvFile);
+	int save_qlv_file_content(const std::string& filePath, QLVFile qlvFile);
 
     /**
      * @brief 设置文件进度的回调函数 - 当有任何文件操作时触发此回调
@@ -1141,7 +1121,7 @@ public:
 	* @param [in] serverPort TFTP 服务端的端口号，默认为 69
 	* @return 执行成功（true），执行失败（false）
 	*/
-    void connect_tftp_server(const std::string& serverIP, int serverPort = 69);
+    bool connect_tftp_server(const std::string& serverIP, int serverPort = 69);
 
 	/**
 	* @brief 与机器人控制器的 TFTP 服务端断开连接
@@ -1156,7 +1136,7 @@ public:
 	* @param [in] coreId 双系统的编号，Comm/Comm-E 主节点具备双系统，非实时和实时系统分别为 1 和 2，默认值为1
 	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    void download_file(const std::string& remoteFilename, const std::string& localFilename, uint16_t nodeId = 1, uint8_t coreId = 1);
+    int download_file(const std::string& remoteFilename, const std::string& localFilename, uint16_t nodeId = 1, uint8_t coreId = 1);
 
 	/**
 	* @brief 将本地文件上传到机器人控制器
@@ -1166,7 +1146,7 @@ public:
 	* @param [in] coreId 双系统的编号，Comm/Comm-E 主节点具备双系统，非实时和实时系统分别为 1 和 2，默认值为1
 	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    void upload_file(const std::string& localFilename, const std::string& remoteFilename, uint16_t nodeId = 1, uint8_t coreId = 1);
+    int upload_file(const std::string& localFilename, const std::string& remoteFilename, uint16_t nodeId = 1, uint8_t coreId = 1);
 
     /**
      * @brief 下载 TFTP 文件夹
@@ -1176,7 +1156,7 @@ public:
 	 * @param [in] coreId 双系统的编号，Comm/Comm-E 主节点具备双系统，非实时和实时系统分别为 1 和 2，默认值为1
      * @return 执行成功（0），执行失败（异常代码）
      */
-	void download_folder(const std::string& folderPath, const std::string& localPath, uint16_t nodeId = 1, uint8_t coreId = 1);
+	int download_folder(const std::string& folderPath, const std::string& localPath, uint16_t nodeId = 1, uint8_t coreId = 1);
 
     /**
      * @brief 上传 TFTP 文件夹
@@ -1186,29 +1166,30 @@ public:
 	 * @param [in] coreId 双系统的编号，Comm/Comm-E 主节点具备双系统，非实时和实时系统分别为 1 和 2，默认值为1
      * @return 执行成功（0），执行失败（异常代码）
      */
-	void upload_folder(const std::string& folderPath, const std::string& remotePath, uint16_t nodeId = 1, uint8_t coreId = 1);
+	int upload_folder(const std::string& folderPath, const std::string& remotePath, uint16_t nodeId = 1, uint8_t coreId = 1);
 
 	/**
 	* @brief 选择扫描使用的本地网络接口（网卡）
-	* @param [in] interface_ip 本地网络接口的 IP 地址。若为空，则遍历所有有效网络接口
+	* @param [in] localIP 本地网络接口的 IP 地址
+	* @note 若运行 SDK 的系统中含有多个网络接口，可能需要指定与目标设备在同网段的网络接口的 IP 地址
 	*/
-    void qsip_set_scan_interface(const std::string& interface_ip);
-
-	/**
-	* @brief 获取机器人控制器网络信息
-	* @param target_ip 强制扫描的 IP 地址
-	* @note 若 target_ip 为空，则使用建立宏指令连接的 IP 地址进行扫描
-	*/
-	BrowseRespItem get_scan_item(std::string target_ip = "");
+    void qsip_set_scan_interface(const std::string& localIP);
 
 	/**
 	* @brief 对局域网中机器人控制器进行 UDP 单播或广播扫描
-	* @param [in] target_ip 指定扫描的机器人控制器 IP 地址，默认为空
+	* @param [in] targetIp 指定扫描的机器人控制器 IP 地址，默认为空
 	* 					   若为空，使用广播扫描
 	* 					   不为空，使用单播扫描
 	* @return 机器人控制器网络信息队列
 	*/
-    std::vector<BrowseRespItem> qsip_scan(const std::string& target_ip = "");
+    std::vector<BrowseRespItem> qsip_scan(const std::string& targetIp = "");
+
+	/**
+	* @brief 设置机器人控制器网络信息。
+	* @param [in] forceScan 是否强制扫描，是(true)，否(false)，默认否
+	* @return 执行成功（0），执行失败（异常代码）
+	*/
+	int qsip_set_browse_resp_item(bool forceScan = false);
 
 	/**
 	* @brief 查询机器人控制器的补充信息
@@ -1231,19 +1212,21 @@ public:
 	*           ExtModuleCmd::ReadInputRegister	读输入寄存器	传入设备id 起始地址和读取长度
 	*           ExtModuleCmd::WriteProtect1	    写保护1   	指定设备写保护 1开启，0关闭 写保护1和写保护2权限不同
 	*           ExtModuleCmd::WriteProtect2	    写保护2   	同上
-	* @param [out] scanResult 扫描结果（可选）
-	* @return 执行信息字符串
+	* @param [out] resultString 返回 执行信息
+	* @param [out] resultString 返回 执行信息
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    std::string qsip_set_extModule_interface(const BrowseRespItem& target, ExtModuleCmd cmd, const std::string& param, ExtModuleScanResult* scanResult = nullptr);
+    int qsip_set_extModule_interface(const BrowseRespItem& target, ExtModuleCmd cmd, const std::string& param, std::string& resultString, ExtModuleScanResult* scanResult = nullptr);
 
 	/**
 	* @brief 管理扩展电源/RSC模块的接口
 	* @param [in] target 扫描得到的机器人控制器的网络信息
 	* @param [in] local_dir 扩展模块固件本地地址
 	* @param [in] param 升级扩展模块的设备id
-	* @return 设备升级信息字符串
+	* @param [out] resultString 返回 设备升级信息
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    std::string qsip_set_extModule_upgrade(const BrowseRespItem& target, const std::string& local_dir, const std::string& param);
+    int qsip_set_extModule_upgrade(const BrowseRespItem& target, const std::string& local_dir, const std::string& param, std::string& resultString);
 
 	/**
 	* @brief 机器人控制器的文件系统操作
@@ -1253,7 +1236,7 @@ public:
 	* 		 FileSystemCmd::GetAttributes 获取指定文件或文件夹的属性；
 	* 		 FileSystemCmd::GetFiles 获取指定目录包含的文件名列表，例如: "/media/card"；
 	* 		 FileSystemCmd::GetFolders 获取指定目录包含的文件夹名列表；
-	* 		 FileSystemCmd::GetFolderFiles 获取指定目录包含的文件名和文件夹名列表，文件夹名前缀"[DIR] "；
+	* 		 FileSystemCmd::GetFolderFiles 获取指定目录包含的文件名和文件夹名列表，文件名后缀":FILE"，文件夹名后缀":DIR"；
 	* 		 FileSystemCmd::NewFile 指定新建文件的绝对路径和文件名，例如: "/media/card/fileName.txt"；
 	* 		 FileSystemCmd::NewFolder 指定创建文件夹的绝对路径和文件夹名，例如: "/media/card/testFolder"；
 	* 		 FileSystemCmd::DeleteQRLFile 指定删除文件的绝对路径和文件名；
@@ -1263,10 +1246,11 @@ public:
 	* 		 FileSystemCmd::Rename 指定需要重命名的源文件/文件夹和新文件/文件夹，例如: "/media/card/testFolder,/media/card/testFolder3"；
 	* @param [in] nodeId 操作的节点号，通常主节点 Comm/Comm-E 为1，Cell 节点为2/3...，具体以扫描后 NodeItem 数据结构中的值为准，默认值为1
 	* @param [in] coreId 双系统的编号，Comm/Comm-E 主节点具备双系统，非实时和实时系统分别为 1 和 2，默认值为1
-	* @return 根据操作指令的类别，返回结果列表
+	* @param [out] resultList 根据操作指令的类别，返回结果
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    std::vector<std::string> qsip_file_system_operate(const BrowseRespItem& target, FileSystemCmd cmd, const std::string& param,
-    		uint16_t nodeId = 1, uint8_t coreId = 1);
+    int qsip_file_system_operate(const BrowseRespItem& target, FileSystemCmd cmd, const std::string& param,
+    		uint16_t nodeId = 1, uint8_t coreId = 1, std::vector<std::string>* resultList = nullptr);
 
 	/**
 	* @brief 读 IDN 配置参数。
@@ -1274,9 +1258,10 @@ public:
 	* @param [in] module 模块索引, 例如: "1101.22"
 	* @param [in] index 参数索引, 例如: "1.0.0"
 	* @param [in] value 数组索引, 例如: "1"
-	* @return IDN 值
+	* @param [out] resultString 返回 IDN 值
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    std::string qsip_idn_read(const BrowseRespItem& target, const std::string& module, const std::string& index, const std::string& value);
+    int qsip_idn_read(const BrowseRespItem& target, const std::string& module, const std::string& index, const std::string& value, std::string& resultString);
 
     /**
     * @brief 写 IDN 配置参数
@@ -1284,33 +1269,37 @@ public:
     * @param [in] module 模块索引, 例如: "1101.22"
     * @param [in] index 参数索引, 例如: "1.0.0"
     * @param [in] value 写入的值(含数组索引), 例如: "1,130"
+	* @return 执行成功（0），执行失败（异常代码）
     */
-    void qsip_idn_write(const BrowseRespItem& target, const std::string& module, const std::string& index, const std::string& value);
+    int qsip_idn_write(const BrowseRespItem& target, const std::string& module, const std::string& index, const std::string& value);
 
 	/**
 	* @brief 读 SERCOS IDN 配置参数。
 	* @param [in] target 扫描得到的机器人控制器的网络信息
 	* @param [in] sercosIDN SERCOS IDN 索引号, 例如: "P-0-1572.0.20"
-	* @return SERCOS IDN 值（16进制字符串）
+	* @param [out] resultString 返回 SERCOS IDN 值（16进制字符串）
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    std::string qsip_sercos_idn_read(const BrowseRespItem& target, const std::string& sercosIDN);
+    int qsip_sercos_idn_read(const BrowseRespItem& target, const std::string& sercosIDN, std::string& resultString);
 
 	/**
 	* @brief 写 SERCOS IDN 配置参数。
 	* @param [in] target 扫描得到的机器人控制器的网络信息
 	* @param [in] sercosIDN SERCOS IDN 索引号, 例如: "P-0-1572.0.20"
 	* @param [in] value SERCOS IDN 值
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    void qsip_sercos_idn_write(const BrowseRespItem& target, const std::string& sercosIDN, const std::string& value);
+    int qsip_sercos_idn_write(const BrowseRespItem& target, const std::string& sercosIDN, const std::string& value);
 
 	/**
 	* @brief 读单个固化信息。
 	* @param [in] target 扫描得到的机器人控制器的网络信息
 	* @param [in] addr 固化信息的地址, 例如: "0x1100"
 	* @param [in] length 固化信息长度，单位: 字节，例如: 256
-	* @return 固化信息值（字符串）
+	* @param [out] resultString 返回固化信息值（字符串）
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    std::string qsip_mtd_read(const BrowseRespItem& target, const std::string& addr, uint16_t length);
+    int qsip_mtd_read(const BrowseRespItem& target, const std::string& addr, uint16_t length, std::string& resultString);
 
 	/**
 	* @brief 写单个固化信息到内存。
@@ -1318,14 +1307,16 @@ public:
 	* @param [in] addr 固化信息的地址, 例如: "0x1100"
 	* @param [in] length 固化信息长度，单位: 字节，例如: 256
 	* @param [in] value 固化信息字符串
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    void qsip_mtd_write(const BrowseRespItem& target, const std::string& addr, uint16_t length, const std::string& value);
+    int qsip_mtd_write(const BrowseRespItem& target, const std::string& addr, uint16_t length, const std::string& value);
 
 	/**
 	* @brief 烧录内存中所有固化信息到 flash。
 	* @param [in] target 扫描得到的机器人控制器的网络信息
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-	void qsip_mtd_flush(const BrowseRespItem& target);
+	int qsip_mtd_flush(const BrowseRespItem& target);
 
 	/**
 	* @brief 设定 IP 地址（Comm/Comm-E 主节点非实时网络的 IP 地址）。
@@ -1334,55 +1325,25 @@ public:
 	* @param [in] subnet 子网掩码
 	* @param [in] gateway 网关地址
 	* @param [in] persistent 是否断电保存，是(true)，否(false)，默认断电保存
-	* @exception PallasException 执行失败时抛出
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-	void qsip_set_ip(const BrowseRespItem& target, const std::string& ip, const std::string& subnet, const std::string& gateway, bool persistent = true);
-
-	/**
-	* @brief 开启远程终端，指定终端输出列和行数据，并获取终端会话 ID 号。
-	* @param [in] target 扫描得到的机器人控制器的网络信息
-	* @param [in] cols 终端输出列数，默认 80
-	* @param [in] rows 终端输出行数，默认 24
-	* @return 远程终端会话 ID 号
-	*/
-	int qsip_terminal_open(const BrowseRespItem& target, int cols = 80, int rows = 24);
-
-	/**
-	* @brief 写入远程终端 shell 指令。
-	* @param [in] target 扫描得到的机器人控制器的网络信息
-	* @param [in] sessionId 指定远程终端的会话 ID 号
-	* @param [in] input_cmd 终端输入的 shell 指令
-	*/
-	void qsip_terminal_input(const BrowseRespItem& target, int sessionId, const std::string& input_cmd);
-
-	/**
-	* @brief 读取远程终端输出。使用短间隔轮询方式获取实时输出。
-	* @param [in] target 扫描得到的机器人控制器的网络信息
-	* @param [in] sessionId 指定远程终端的会话 ID 号
-	* @return 终端输出字符串
-	*/
-	std::string qsip_terminal_output(const BrowseRespItem& target, int sessionId);
-
-	/**
-	* @brief 关闭远程终端。
-	* @param [in] target 扫描得到的机器人控制器的网络信息
-	* @param [in] sessionId 指定远程终端的会话 ID 号
-	*/
-	void qsip_terminal_close(const BrowseRespItem& target, int sessionId);
+	int qsip_set_ip(const BrowseRespItem& target, const std::string& ip, const std::string& subnet, const std::string& gateway, bool persistent = true);
 
 	/**
 	* @brief (软)重启机器人控制器。
 	* @param [in] target 扫描得到的机器人控制器的网络信息
 	* @param [in] timeout 延时执行重启的时间，单位 ms，默认值为 100ms
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-	void qsip_reboot(const BrowseRespItem& target, uint32_t timeout = 100);
+	int qsip_reboot(const BrowseRespItem& target, uint32_t timeout = 100);
 
 	/**
 	* @brief (软)重启机器人控制器。
 	* @param [in] targetIp 指定重启机器人控制器的 IP 地址。当建立连接后，可缺省，自动使用与 SDK 建立连接的 IP 地址
-	* @param [in] delay 延时执行重启的时间，单位 ms，默认值为 100ms
+	* @param [in] timeout 延时执行重启的时间，单位 ms，默认值为 100ms
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-	void qsip_reboot(const std::string& targetIp = "", uint32_t delay = 100);
+	int qsip_reboot(const std::string& targetIp = "", uint32_t delay = 100);
 
 	/**
 	* @brief 获取升级标志。
@@ -1401,25 +1362,28 @@ public:
 	/**
 	* @brief 复位升级标志。在一键式升级失败，需要复位的情况下使用。
 	* @param [in] target 扫描得到的机器人控制器的网络信息
+	* @return 执行成功（0），执行失败（异常代码）
 	* @note 正常升级过程中，不建议使用。
 	*/
-	void qsip_clear_update_flags(const BrowseRespItem& target);
+	int qsip_clear_update_flags(const BrowseRespItem& target);
 
 	/**
 	* @brief 复位升级标志。在一键式升级失败，需要复位的情况下使用。
 	* @param [in] targetIp 指定重启机器人控制器的 IP 地址。当建立连接后，可缺省，自动使用与 SDK 建立连接的 IP 地址
+	* @return 执行成功（0），执行失败（异常代码）
 	* @note 正常升级过程中，不建议使用。
 	*/
-	void qsip_clear_update_flags(const std::string& targetIp = "");
+	int qsip_clear_update_flags(const std::string& targetIp = "");
 
 	/**
 	* @brief 自动一键式升级。
 	* @param [in] firmwareFile 一键式升级的固件路径，文件扩展名为 zip
 	* @param [in] targetIp 指定重启机器人控制器的 IP 地址。当建立连接后，可缺省，自动使用与 SDK 建立连接的 IP 地址
 	* @param [in] autoMerge 是否自动整合原配置文件，默认为 true。若为 true，则固件压缩器中需包含 merge_table.qxml 文件
+	* @return 执行成功（0），执行失败（异常代码）
 	* @note 该指令为阻塞，执行完成自动的一键式升级需超过10分钟以上。
 	*/
-    void qsip_firmware_update(const std::string& firmwareFile, const std::string& targetIp = "", bool autoMerge = true);
+    int qsip_firmware_update(const std::string& firmwareFile, const std::string& targetIp = "", bool autoMerge = true);
 
 	/**
 	* @brief 手动一键式升级。
@@ -1427,26 +1391,29 @@ public:
 	* @param [in] targetIp 指定重启机器人控制器的 IP 地址。当建立连接后，可缺省，自动使用与 SDK 建立连接的 IP 地址
 	* @param [in] firmwareFile 一键式升级的固件路径，文件扩展名为 zip
 	* @param [in] autoMerge 是否自动整合原配置文件，默认为 true。若为 true，则固件压缩器中需包含 merge_table.qxml 文件
+	* @return 执行成功（0），执行失败（异常代码）
 	* @note 该指令为阻塞，最后两个参数只有手动一键式升级的第一步（FirmwareUpdateStep::Upload）需要使用。
 	* FirmwareUpdateStep::Upload 和 FirmwareUpdateStep::Upgrade 顺序执行完成后，需要重启机器人控制器。
 	*/
-    void qsip_firmware_update_manual(FirmwareUpdateStep step, const std::string& targetIp = "", const std::string& firmwareFile = "", bool autoMerge = true);
+    int qsip_firmware_update_manual(FirmwareUpdateStep step, const std::string& targetIp = "", const std::string& firmwareFile = "", bool autoMerge = true);
 
 	/**
 	* @brief 获取当前使用的配置文件名。
 	* @param [in] type 配置文件分为系统 IDN 和应用 IDN（详见 ConfigType 枚举）
 	* @param [in] target 扫描得到的机器人控制器的网络信息
-	* @return 当前使用的配置文件名
+	* @param [out] resultString 返回配置文件名（字符串）：
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-	std::string qsip_get_enabled_config(ConfigType type, const BrowseRespItem& target);
+	int qsip_get_enabled_config(ConfigType type, const BrowseRespItem& target, std::string& resultString);
 
 	/**
 	* @brief 获取当前使用的配置文件名。
 	* @param [in] type 配置文件分为系统 IDN 和应用 IDN（详见 ConfigType 枚举）
 	* @param [in] targetIp 指定重启机器人控制器的 IP 地址。当建立连接后，可缺省，自动使用与 SDK 建立连接的 IP 地址
-	* @return 当前使用的配置文件名
+	* @param [out] resultString 返回配置文件名（字符串）：
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-	std::string qsip_get_enabled_config(ConfigType type, const std::string& targetIp = "");
+	int qsip_get_enabled_config(ConfigType type, const std::string& targetIp, std::string& resultString);
 
 	/**
 	* @brief 手动配置文件的升级和操作。
@@ -1461,20 +1428,31 @@ public:
 	* 		 ConfigUpdateStep::Sync 两个数字，英文逗号隔开，前者表示源节点号，后者表示同步到的目标节点号，例如: "1,2"；
 	* @param [in] targetIp 指定重启机器人控制器的 IP 地址。当建立连接后，可缺省，自动使用与 SDK 建立连接的 IP 地址
 	* @param [in] autoMerge 是否自动整合原配置文件，默认为 true。若为 true，则固件压缩器中需包含 merge_table.qxml 文件
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    void qsip_config_update_manual(ConfigType type, ConfigUpdateStep step, const std::string& param = "", const std::string& targetIp = "", bool autoMerge = true);
+    int qsip_config_update_manual(ConfigType type, ConfigUpdateStep step, const std::string& param = "", const std::string& targetIp = "", bool autoMerge = true);
 
 	/**
 	* @brief 手动固化信息的烧录和操作。
 	* @param [in] step 手动固化信息烧录和操作的步骤（详见 MTDUpdateStep 枚举）
 	* @param [in] param 手动配置文件升级和操作的参数，下面是各步骤参数的意义：
-	* 		 MTDUpdateStep::Import 导入固化信息的路径，文本，扩展名无要求；
-	* 		 MTDUpdateStep::Export 导出固化信息的路径，文本，扩展名无要求，可以不存在；
+	* 		 MTDUpdateStep::Upload 上传固化信息的路径，文本，扩展名无要求；
+	* 		 MTDUpdateStep::Download 下载固化信息的路径，文本，扩展名无要求，可以不存在；
 	* 		 MTDUpdateStep::Backup 不使用此参数；
 	* 		 MTDUpdateStep::Recover 节点号字符串，例如: "2"；
 	* @param [in] targetIp 指定重启机器人控制器的 IP 地址。当建立连接后，可缺省，自动使用与 SDK 建立连接的 IP 地址
+	* @return 执行成功（0），执行失败（异常代码）
 	*/
-    void qsip_mtd_update_manual(MTDUpdateStep step, const std::string& param = "", const std::string& targetIp = "");
+    int qsip_mtd_update_manual(MTDUpdateStep step, const std::string& param = "", const std::string& targetIp = "");
+
+	/**
+	* @brief 获取当前 Controller 实例的 ID 编号，从 1 开始。
+	* @return Controller ID 号
+	*/
+    int get_id() const { return m_controllerId; }
+
+	BrowseRespItem get_browse_resp_item() const { return m_BrowseRespItem; }
+
 
 	/**
 	* @brief 向控制器发送宏指令字符串（如 "[Thread.Status ALL]"）
@@ -1496,15 +1474,16 @@ private:
     void hiddenChannelCallback(const char* buffer, int len);
     void qrlChannelCallback(const char* buffer, int len);
     std::string send_command(const std::string& cmd, const std::string& param = "",
-    	int timeout_ms = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE, uint8_t robotId = 0);
+    	int timeout_ms = MACRO_CMD_TIMEOUT, uint32_t handle = MACRO_CMD_HANDLE);
 
 	/**
 	 * @brief 初始化 TFTP 用于工程管理, 包括:
 	 * 			1、通过 QSIP 获取 TFTP 所需的 BrowseRespItem
 	 * 			2、获取 Pallas Solution 对应的路径
 	 * 			3、建立 TFTP 连接
+	 * @return 执行成功（0），执行失败（异常代码）
 	 */
-	void initSolutionInfo();
+	int initSolutionInfo();
 
     std::unique_ptr<NetworkManager> m_network;
     std::unique_ptr<HiddenHandle> m_HiddenHandle;
@@ -1519,7 +1498,6 @@ private:
 	std::string m_SolutionPath = "";
     bool m_autoInit = true; 	// 是否自动 Login 和 Attach
     int m_controllerId = 0; 	// Controller 实例的 ID 编号
-    uint32_t m_api_version = 0; // 用于版本兼容
 
     friend class Robot;
 };

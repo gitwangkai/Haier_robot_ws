@@ -11,7 +11,6 @@
 #include <array>
 #include <vector>
 #include <functional>
-#include <unordered_map>
 #include "ExportMacros.h"
 
 /**
@@ -330,7 +329,7 @@ enum class HiddenDataType {
 	HDOUT,					// 高速输出
 	SDIN,
 	SDOUT,
-	SystemSpeed,			// 已废弃
+	SystemSpeed,			// System 速度
 	RobotMode,				// 机器人控制模式
 	ProgramPointerChanged,		// QRL 逻辑指针 ？
 	MotionPointerChanged,		// QRL 运动指针 ？
@@ -348,25 +347,12 @@ enum class HiddenDataType {
 	AttachedChanged,			// 当前控制的机器人
 };
 
-enum class NodeType {
-	Comm 	  = 0,
-	CommE     = 1,
-	CommE4    = 2,
-	MC511 	  = 3,
-	Cell500W  = 10,
-	Cell1000W = 11,
-	Cell1500W = 12,
-	Cell2000W = 13,
-	LV150 	  = 20
-};
-
 struct NodeItem
 {
 	uint16_t  node_id;   // 节点编号，从1开始
-	uint16_t  node_type; // 节点类型（见 NodeType 枚举）
+	uint16_t  node_type; // 节点类型，Comm(0),Comm-E(1),MC511(2),Cell-500W(10),Cell-1kW(11),Cell-1.5kW(12),Cell-2kW(13),LV150(20)
 	uint16_t  group_id;  // 机器人组（未实现）
 	uint16_t  version[3];// 三段版本号
-	std::string node_desc;// 节点描述
 };
 
 // QSIP_Scan 指令返回数据结构
@@ -440,8 +426,8 @@ enum class ConfigUpdateStep {
 
 // QSIP_MTDUpdateManual 指令参数
 enum class MTDUpdateStep {
-	Import	 = 0, 	// 上传固化信息到主节点，烧录成功后自动同步到其它节点
-	Export 	 = 1, 	// 将主节点中备份的固化信息，从 flash 中读取值，再以文件的形式下载到本地
+	Upload	 = 0, 	// 上传固化信息到主节点，烧录成功后自动同步到其它节点
+	Download = 1, 	// 将主节点中备份的固化信息，从 flash 中读取值，再以文件的形式下载到本地
 	Backup	 = 2, 	// 从 flash 中读取值，以文件形式保存到所有节点
 	Recover	 = 3 	// 将指定节点中备份的固化信息，拷贝到主节点，再烧录到 flash
 };

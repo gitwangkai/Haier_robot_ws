@@ -20,14 +20,14 @@ fish_driver_node:
     rt_freq: 100.0                     # 实时 ServoJ 下发频率 (Hz)
 
     # ── 左臂 EMI 参数 ──
-    left_emi_ctrl_word: 43008           # EMI 控制字
+    left_emi_ctrl_word: 2048           # EMI 控制字
     left_emi_scenes: 1                 # 场景模式 (1=非实时在线)
-    left_emi_period: 0.01              # EMI 通信周期 (s)，25Hz
+    left_emi_period: 0.04              # EMI 通信周期 (s)，25Hz
 
     # ── 右臂 EMI 参数 ──
-    right_emi_ctrl_word: 43008
+    right_emi_ctrl_word: 2048
     right_emi_scenes: 1
-    right_emi_period: 0.01
+    right_emi_period: 0.04
 
     # ── 左臂调参 ──
     left_serial_port: 'com2'           # 左臂夹爪串口

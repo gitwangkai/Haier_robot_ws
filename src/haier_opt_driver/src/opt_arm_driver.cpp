@@ -26,7 +26,7 @@ OptArmDriver::OptArmDriver(const std::string& network_ip, double rt_freq,
     , target_shm_(side, false, "arm_joint_target")
 {
     current_mode_.store(DriveMode::kIdle);
-    log(2, "DriveMode: None -> " + std::string(drive_mode_name(DriveMode::kIdle))+" sdk version: "+ctrl_->get_sdk_version());
+    log(2, "DriveMode: None -> " + std::string(drive_mode_name(DriveMode::kIdle)));
     target_shm_.open();
 }
 
