@@ -26,7 +26,7 @@ class WaypointFollower(Node):
     TASK_CIRCLE = 1
 
     def __init__(self):
-        super().__init__('waypoint_mange')
+        super().__init__('waypoint_manage_node')
 
         # 状态
         self.task_status = AidTaskStatus()
@@ -42,6 +42,7 @@ class WaypointFollower(Node):
         self.current_goal_list = []
         self.current_index = 0
         self._goal_handle = None  # 保存当前 goal handle
+        self._goal_generation = 0
         self._retry_timer = None
         self._retry_count = 0
         self._max_retry_count = 10
@@ -283,10 +284,44 @@ class WaypointFollower(Node):
         self._patrol_start_time = None
         with self.status_lock:
             self.task_status.status = self.TASK_SUCCESS
+            self.task_status.task_type = self.TASK_POINT
 
     def patrol_control_callback(self, request, response):
         cmd = request.cmd.lower()
         self.get_logger().info(f'PatrolControlCallback: {cmd}')
+
+        if cmd not in ['cancel', 'pause', 'resume']:
+            response.success = False
+            response.message = f'Unsupported command: {request.cmd}'
+            return response
+
+        with self.status_lock:
+            current_status = self.task_status.status
+
+        # 允许 resume 命令在巡逻完成/取消后重新启动 (IDLE 状态下无路径则忽略)
+        if cmd == 'resume' and current_status in [self.TASK_SUCCESS, self.TASK_CANCEL]:
+            if not self.current_goal_list:
+                self.get_logger().warn('No patrol path available, cannot restart')
+                response.success = False
+                response.message = 'No patrol path available'
+                return response
+            with self.status_lock:
+                self._patrol_count_limit = request.patrol_count
+                self._patrol_duration_limit = request.patrol_duration
+                self.task_status.status = self.TASK_WORKING
+                self.task_status.task_type = self.TASK_CIRCLE  # 恢复为巡逻模式
+            self.get_logger().info(
+                f'Patrol restarted with config: count={self._patrol_count_limit}, '
+                f'duration={self._patrol_duration_limit:.2f}s'
+            )
+            self.is_pause = False
+            # 重新选择起始点，避免从当前位置立即成功
+            self.current_index = self._select_start_index(self.current_goal_list)
+            self.new_goal = True
+            self._reset_patrol_counters()
+            self.send_next_goal()
+            response.success = True
+            return response
 
         with self.status_lock:
             if self.task_status.status not in [self.TASK_WORKING, self.TASK_SUSPEND]:
@@ -296,9 +331,10 @@ class WaypointFollower(Node):
         if cmd == 'cancel':
             self.new_goal = False
             self.cancel_all_goals()
-            if self.is_pause == True:
-                with self.status_lock:
-                    self.task_status.status = self.TASK_CANCEL
+            with self.status_lock:
+                self.task_status.status = self.TASK_CANCEL
+            self._patrol_active = False
+            self._patrol_start_time = None
             self.is_pause = False
         elif cmd == 'pause':
             with self.status_lock:
@@ -346,10 +382,19 @@ class WaypointFollower(Node):
             goal_msg,
             feedback_callback=self.feedback_callback
         )
-        self._send_goal_future.add_done_callback(self.goal_response_callback)
+        goal_generation = self._goal_generation
+        self._send_goal_future.add_done_callback(
+            lambda future: self.goal_response_callback(future, goal_generation)
+        )
 
-    def goal_response_callback(self, future):
-        self._goal_handle = future.result()  # 保存 goal handle
+    def goal_response_callback(self, future, goal_generation):
+        goal_handle = future.result()
+        if goal_generation != self._goal_generation:
+            if goal_handle.accepted:
+                goal_handle.cancel_goal_async()
+            return
+
+        self._goal_handle = goal_handle
         if not self._goal_handle.accepted:
             self.get_logger().error('Goal rejected')
             self._goal_handle = None
@@ -363,7 +408,9 @@ class WaypointFollower(Node):
 
         self._clear_goal_retry()
         self._get_result_future = self._goal_handle.get_result_async()
-        self._get_result_future.add_done_callback(self.result_callback)
+        self._get_result_future.add_done_callback(
+            lambda future: self.result_callback(future, goal_generation)
+        )
 
     def feedback_callback(self, feedback_msg):
         pass  # 可处理 feedback
@@ -386,7 +433,10 @@ class WaypointFollower(Node):
             self.new_goal = True
             self.send_next_goal()
 
-    def result_callback(self, future):
+    def result_callback(self, future, goal_generation):
+        if goal_generation != self._goal_generation:
+            return
+
         result = future.result()
         goal_status = result.status
         self.get_logger().info(f'Goal {self.current_index} status: {goal_status}')
@@ -397,32 +447,36 @@ class WaypointFollower(Node):
             return
 
         with self.status_lock:
-            if goal_status == GoalStatus.STATUS_ABORTED:
-                if self.task_status.task_type == self.TASK_CIRCLE:
-                    self.get_logger().warn(f'Navigation circle to goal {self.current_index} failed')
-                    self.__CirclePathPoint()
-                else:
-                    self.task_status.status = self.TASK_FAILED
-                    self.get_logger().warn(f'Navigation point to goal {self.current_index} failed')
-                return
-            elif goal_status == GoalStatus.STATUS_CANCELED:
-                self.task_status.status = self.TASK_CANCEL
-                self.get_logger().info(f'Navigation to goal {self.current_index} canceled')
-                return
-            elif goal_status == GoalStatus.STATUS_SUCCEEDED:
-                self._clear_goal_retry()
-                if self.task_status.task_type == self.TASK_POINT:
-                    self.task_status.status = self.TASK_SUCCESS
-                    self.get_logger().info('Completed all nav pose actions')
-                else:
-                    self.__CirclePathPoint()
+            task_type = self.task_status.task_type
+
+        if goal_status == GoalStatus.STATUS_ABORTED:
+            if task_type == self.TASK_CIRCLE:
+                self.get_logger().warn(f'Navigation circle to goal {self.current_index} failed')
+                self.__CirclePathPoint()
             else:
-                if self.task_status.task_type == self.TASK_CIRCLE:
-                    self.get_logger().warn(f'Unknown circle goal status {goal_status} failed')
-                    self.__CirclePathPoint()
-                else:
+                with self.status_lock:
                     self.task_status.status = self.TASK_FAILED
-                    self.get_logger().warn(f'Unknown goal status: {goal_status}')
+                self.get_logger().warn(f'Navigation point to goal {self.current_index} failed')
+        elif goal_status == GoalStatus.STATUS_CANCELED:
+            with self.status_lock:
+                self.task_status.status = self.TASK_CANCEL
+            self.get_logger().info(f'Navigation to goal {self.current_index} canceled')
+        elif goal_status == GoalStatus.STATUS_SUCCEEDED:
+            self._clear_goal_retry()
+            if task_type == self.TASK_POINT:
+                with self.status_lock:
+                    self.task_status.status = self.TASK_SUCCESS
+                self.get_logger().info('Completed all nav pose actions')
+            else:
+                self.__CirclePathPoint()
+        else:
+            if task_type == self.TASK_CIRCLE:
+                self.get_logger().warn(f'Unknown circle goal status {goal_status} failed')
+                self.__CirclePathPoint()
+            else:
+                with self.status_lock:
+                    self.task_status.status = self.TASK_FAILED
+                self.get_logger().warn(f'Unknown goal status: {goal_status}')
 
     def _clear_goal_retry(self):
         self._retry_count = 0
@@ -473,13 +527,15 @@ class WaypointFollower(Node):
     # ------------------ 取消目标 ------------------
     def cancel_all_goals(self):
         self._clear_goal_retry()
-        if self._goal_handle is not None and self._goal_handle.accepted:
-            cancel_future = self._goal_handle.cancel_goal_async()
+        goal_handle = self._goal_handle
+        self._goal_generation += 1
+        self._goal_handle = None
+        if goal_handle is not None and goal_handle.accepted:
+            cancel_future = goal_handle.cancel_goal_async()
             cancel_future.add_done_callback(lambda f: self.get_logger().info('Cancelled current goal'))
             self.get_logger().info('Cancelling current goal...')
         # with self.status_lock:
         #     self.task_status.status = self.TASK_CANCEL
-        self._goal_handle = None
 
 def main(args=None):
     rclpy.init(args=args)
