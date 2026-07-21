@@ -150,7 +150,7 @@ controller_server:
       max_samples: 150
       global_plan_overwrite_orientation: False
       allow_init_with_backwards_motion: False
-      max_global_plan_lookahead_dist: 1.0
+      max_global_plan_lookahead_dist: 2.5
       global_plan_viapoint_sep: 0.25
       global_plan_prune_distance: 1.0
       exact_arc_length: False
@@ -176,7 +176,7 @@ controller_server:
       # Robot
                 
       max_vel_x: 0.35
-      max_vel_x_backwards: 0.0
+      max_vel_x_backwards: 0.05
       max_vel_theta: 0.7 
       acc_lim_x: 2.5
       acc_lim_theta: 2.0
@@ -225,7 +225,7 @@ controller_server:
       no_outer_iterations: 2
       optimization_activate: True
       optimization_verbose: False
-      penalty_epsilon: 0.08
+      penalty_epsilon: 0.03
       obstacle_cost_exponent: 4.0
       weight_max_vel_x: 0.5
       weight_max_vel_theta: 0.5
@@ -235,7 +235,7 @@ controller_server:
       weight_prefer_rotdir: 50.0
       weight_velocity_obstacle_ratio: 0.0
       weight_kinematics_nh: 1000.0
-      weight_kinematics_forward_drive: 1000.0
+      weight_kinematics_forward_drive: 10000.0
       weight_kinematics_turning_radius: 1.0
       weight_optimaltime: 1.0 # must be > 0
       weight_shortest_path: 0.0
@@ -806,7 +806,7 @@ velocity_smoother:
     scale_velocities: false
     feedback: "OPEN_LOOP"
     max_velocity: [0.5, 0.0, 1.0]
-    min_velocity: [-0.5, 0.0, -1.0]
+    min_velocity: [0.0, 0.0, -1.0]
     max_accel: [0.5, 0.0, 1.0]
     max_decel: [-0.5, 0.0, -1.0]
     odom_topic: "odom"
