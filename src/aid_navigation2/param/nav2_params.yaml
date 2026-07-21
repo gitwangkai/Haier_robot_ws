@@ -305,14 +305,16 @@ local_costmap:
         cost_scaling_factor: 3.0
         inflation_radius: 0.6   # 建议略大于半径 + 安全距离
       range_sensor_layer:
-        plugin: "nav2_costmap_2d::RangeSensorLayer"
+        plugin: "aid_costmap_plugin/RangeSensorLayer"
         enabled: true
         topics: ["/ultrasonic/range"]
         phi: 0.35
         inflate_cone: 0.5
         clear_threshold: 0.5
         mark_threshold: 0.5
+        decay_time: 1.0          # 障碍物生命周期（秒），0 表示不自动衰减
         clear_on_max_reading: true
+        decay_time : 1.0
       cliff_sensor_layer:
         plugin: "aid_costmap_plugin/CliffLayer"
         enabled: true
