@@ -141,6 +141,14 @@ typedef enum {
     ERROR_GEN_FILE_REPLACE_FAIL = -20108,
     /**文件已存在！*/
     ERROR_GEN_FILE_ALREADY_EXISTS = -20109,
+    /**工程主文件不允许删除！*/
+    ERROR_GEN_MAIN_FILE_CANNOT_DELETE = -20110,
+    /**工程已存在！*/
+    ERROR_GEN_PROJECT_ALREADY_EXISTS = -20111,
+    /**解决方案已存在！*/
+    ERROR_GEN_SOLUTION_ALREADY_EXISTS = -20112,
+    /**解决方案主工程不允许删除！*/
+    ERROR_GEN_SOLUTION_MAIN_PROJECT_CANNOT_DELETE = -20113,
 
 	/*========= 数据校验 [-20115, -20214] =========*/
 
@@ -1041,6 +1049,22 @@ typedef enum {
     WARNING_UTIL_FIRMWARE_UPDATE_PLEASE_SELECT_CONFIGURATION = -34064,
     /**"备份"前，请先执行"重启"命令。*/
     WARNING_UTIL_FIRMWARE_BEFORE_BACKUP_RUN_RESET_COMMAND = -34065,
+    /** 
+        type: ERROR
+        message_cn: 缺少配置文件: {0}。
+        message_en: Missing configuration file: {0}.
+        handle_cn: 请检查配置文件是否存在。
+        handle_en: Please check if the configuration file exists.
+    */
+    ERROR_UTIL_MISSING_CONFIG_FILE = -34066,
+    /** 
+        type: ERROR
+        message_cn: 配置文件夹不可命名为 "Syscfg"。
+        message_en: configuration file folder cannot be named "Syscfg".
+        handle_cn: 请修改配置文件夹名称为其他名称。
+        handle_en: Please change the configuration file folder name.
+    */
+    ERROR_UTIL_CONFIG_FILE_FOLDER_NAME_IS_INVALID = -34067,
 
 	/*========= 模组电池更换引导 [-34200, -34399] =========*/
 
