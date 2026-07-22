@@ -55,7 +55,7 @@ def generate_launch_description():
                        '-configuration_basename', configuration_basename,
                        '-load_state_filename', [load_state_filename,".pbstream"],
                        '--ros-args', '--log-level','WARN'],
-            remappings = [('scan', 'scan_undistortion'),
+            remappings = [('scan', 'scan'),
                           ("imu","imu1/data"),
                           ('points2', 'aurora_2/points2_filted'),],),
         DeclareLaunchArgument(
