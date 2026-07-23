@@ -1,7 +1,7 @@
 import os
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, SetEnvironmentVariable
 from launch_ros.actions import Node
 from launch.substitutions import LaunchConfiguration
 from launch.actions import IncludeLaunchDescription
@@ -13,6 +13,9 @@ def generate_launch_description():
     use_sim_time = LaunchConfiguration('use_sim_time', default='False')
     bringup_dir = get_package_share_directory('robot_bringup')
     aid_cartographer_prefix = get_package_share_directory('aid_cartographer')
+    cartographer_configuration_dir = os.path.join(
+        get_package_prefix('cartographer_ros'), 'share', 'cartographer',
+        'configuration_files')
     cartographer_config_dir = LaunchConfiguration('cartographer_config_dir', default=os.path.join(
                                                   aid_cartographer_prefix, 'config'))
     configuration_basename = LaunchConfiguration('configuration_basename',
@@ -27,6 +30,9 @@ def generate_launch_description():
     resolution = LaunchConfiguration('resolution', default='0.05')
     publish_period_sec = LaunchConfiguration('publish_period_sec', default='5.0')
     return LaunchDescription([
+        SetEnvironmentVariable(
+            'CARTOGRAPHER_CONFIGURATION_FILES_DIRECTORY',
+            cartographer_configuration_dir),
         DeclareLaunchArgument(
             'cartographer_config_dir',
             default_value=cartographer_config_dir,
