@@ -41,7 +41,12 @@ echo "==> Target conda env: ${CONDA_ENV}"
 # =========================
 # conda 初始化
 # =========================
-CONDA_BASE="${HOME}/miniforge3"
+#CONDA_BASE="${HOME}/miniforge3"
+if [ "$EUID" -eq 0 ]; then
+    CONDA_BASE="/home/aidlux/miniforge3"
+else
+    CONDA_BASE="${HOME}/miniforge3"
+fi
 
 if [ ! -f "${CONDA_BASE}/etc/profile.d/conda.sh" ]; then
     echo "==> Miniforge not found: ${CONDA_BASE}"
