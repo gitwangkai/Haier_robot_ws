@@ -16,6 +16,7 @@
 
 #include "cartographer/common/configuration_file_resolver.h"
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <streambuf>
@@ -29,7 +30,13 @@ namespace common {
 ConfigurationFileResolver::ConfigurationFileResolver(
     const std::vector<std::string>& configuration_files_directories)
     : configuration_files_directories_(configuration_files_directories) {
-  configuration_files_directories_.push_back(kConfigurationFilesDirectory);
+  const char* configuration_files_directory =
+      std::getenv("CARTOGRAPHER_CONFIGURATION_FILES_DIRECTORY");
+  configuration_files_directories_.push_back(
+      configuration_files_directory != nullptr &&
+              configuration_files_directory[0] != '\0'
+          ? configuration_files_directory
+          : kConfigurationFilesDirectory);
 }
 
 std::string ConfigurationFileResolver::GetFullPathOrDie(
