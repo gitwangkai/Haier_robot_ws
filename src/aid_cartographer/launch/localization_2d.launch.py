@@ -1,5 +1,5 @@
 import os
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, SetEnvironmentVariable
 from launch_ros.actions import Node
@@ -14,7 +14,8 @@ def generate_launch_description():
     bringup_dir = get_package_share_directory('robot_bringup')
     aid_cartographer_prefix = get_package_share_directory('aid_cartographer')
     cartographer_configuration_dir = os.path.join(
-        get_package_share_directory('cartographer'), 'configuration_files')
+        get_package_prefix('cartographer_ros'), 'share', 'cartographer',
+        'configuration_files')
     cartographer_config_dir = LaunchConfiguration('cartographer_config_dir', default=os.path.join(
                                                   aid_cartographer_prefix, 'config'))
     configuration_basename = LaunchConfiguration('configuration_basename',
