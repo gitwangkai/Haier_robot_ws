@@ -795,7 +795,12 @@ void Node::HandleOdometryMessage(const int trajectory_id,
   auto sensor_bridge_ptr = map_builder_bridge_->sensor_bridge(trajectory_id);
   auto odometry_data_ptr = sensor_bridge_ptr->ToOdometryData(msg);
   if (odometry_data_ptr != nullptr) {
-    extrapolators_.at(trajectory_id).AddOdometryData(*odometry_data_ptr);
+    auto& extrapolator = extrapolators_.at(trajectory_id);
+    if (odometry_data_ptr->time < extrapolator.GetLastPoseTime()) {
+      LOG(WARNING) << "Dropping stale odometry data.";
+      return;
+    }
+    extrapolator.AddOdometryData(*odometry_data_ptr);
   }
   sensor_bridge_ptr->HandleOdometryMessage(sensor_id, msg);
 }
