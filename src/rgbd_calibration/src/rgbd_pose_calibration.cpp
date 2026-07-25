@@ -378,9 +378,11 @@ private:
         transform.transform.translation.y = extrnal_y_;
         transform.transform.translation.z = height_;
 
-        // 设置旋转（使用标定的欧拉角）
-        tf2::Quaternion q;
-        q.setRPY(-roll_, -pitch_, -yaw_);
+
+        tf2::Quaternion calibrated_rotation;
+        calibrated_rotation.setRPY(roll_, pitch_, yaw_);
+        tf2::Quaternion q = calibrated_rotation.inverse();
+        q.normalize();
         
         transform.transform.rotation.x = q.x();
         transform.transform.rotation.y = q.y();
