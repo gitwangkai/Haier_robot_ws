@@ -63,42 +63,42 @@
   </link>
 
   
-  <!-- <joint name="depth_down_camera_chassis_joint" type="fixed">
+  <joint name="depth_down_camera_chassis_joint" type="fixed">
     <parent link="base_footprint"/>
     <child link="rgbd_camera_link"/>
     <origin xyz="0.201131 0.0281072 0.103748" rpy="0.0189924 -0.931384 0.0331741"/>
   </joint>
 
   <link name="rgbd_camera_link"> 
-  </link> -->
+  </link>
 
-  <!-- <joint name="depth_down_camera_calib_joint" type="fixed">
-    <parent link="depth_down_camera_calib_link"/>
+  <joint name="depth_down_camera_calib_joint" type="fixed">
+    <parent link="rgbd_camera_link"/>
     <child link="depth_camera_link"/>
-    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <origin xyz="0 0 0" rpy="-1.570 0 -1.570"/>
   </joint>
 
-  <link name="depth_down_camera_calib_link"> 
-  </link> -->
+  <link name="depth_camera_link"> 
+  </link>
 
 
-  <!-- <joint name="depth_up_camera_body_calib_joint" type="fixed">
+  <joint name="depth_up_camera_body_calib_joint" type="fixed">
     <parent link="base_footprint"/>
     <child link="rgbd_camera_link_2"/>
     <origin xyz="0.0568 0.046 1.00665545" rpy="-0.0496854968 0.641006887 -0.0164963845"/>
-  </joint> -->
+  </joint>
 
-  <!-- <link name="rgbd_camera_link_2"> 
-  </link> -->
+  <link name="rgbd_camera_link_2"> 
+  </link>
 
-  <!-- <joint name="depth_up_camera_body_joint" type="fixed">
+  <joint name="depth_up_camera_body_joint" type="fixed">
     <parent link="rgbd_camera_link_2"/>
     <child link="depth_camera_link_2"/>
     <origin xyz="0 0 0" rpy="-1.570 0 -1.570"/>
   </joint>
 
   <link name="depth_camera_link_2"> 
-  </link> -->
+  </link>
   <joint name="rear_camera_body_joint" type="fixed">
     <parent link="base_footprint"/>
     <child link="rear_camera"/>

@@ -45,6 +45,7 @@ public:
 
     const auto default_yaml = getDefaultConfigPath("down_rgbd2_extrinsic.yaml");
     save_yaml_path_    = this->declare_parameter<std::string>("save_yaml", default_yaml); // e.g. "/tmp/rgbd2_extrinsic.yaml"
+    publish_static_tf_ = this->declare_parameter<bool>("publish_static_tf", false);
 
     using std::placeholders::_1;
     sub1_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(
@@ -58,8 +59,10 @@ public:
       "calibrate_down_rgbd",
       std::bind(&DualDepthCalibrator::onCalibrate, this, std::placeholders::_1, std::placeholders::_2));
 
-    static_broadcaster_ = std::make_shared<tf2_ros::StaticTransformBroadcaster>(this);
-    if (!save_yaml_path_.empty()) {
+    if (publish_static_tf_) {
+      static_broadcaster_ = std::make_shared<tf2_ros::StaticTransformBroadcaster>(this);
+    }
+    if (publish_static_tf_ && !save_yaml_path_.empty()) {
       if (loadYamlAndPublish(save_yaml_path_)) {
         RCLCPP_INFO(get_logger(), "Loaded calibration from %s", save_yaml_path_.c_str());
       } else {
@@ -279,9 +282,10 @@ private:
     T_out.header.frame_id = base_frame_;
     T_out.child_frame_id = "rgbd_camera_link";
     T_out.transform = tf2::eigenToTransform(T_base_camlink).transform;
-    static_broadcaster_->sendTransform(T_out);
-
-    RCLCPP_INFO(get_logger(), "Published corrected TF: %s -> %s", base_frame_.c_str(), T_out.child_frame_id.c_str());
+    if (publish_static_tf_) {
+      static_broadcaster_->sendTransform(T_out);
+      RCLCPP_INFO(get_logger(), "Published corrected TF: %s -> %s", base_frame_.c_str(), T_out.child_frame_id.c_str());
+    }
 
     // Optionally save YAML
     if (!save_yaml_path_.empty()) {
@@ -319,6 +323,7 @@ private:
   int icp_iter_;
   double fitness_threshold_;
   std::string save_yaml_path_;
+  bool publish_static_tf_;
 
   // Subs
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub1_, sub2_;
