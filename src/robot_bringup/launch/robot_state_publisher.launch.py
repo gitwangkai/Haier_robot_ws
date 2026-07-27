@@ -3,13 +3,14 @@
 import os
 import xml.etree.ElementTree as ET
 import subprocess
+import yaml
+from scipy.spatial.transform import Rotation
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from launch_ros.substitutions import FindPackageShare
 
 def detect_dvt2_hardware():
     """Detect if Image+ Fic760xUsbCamera (eba4:1303)  is connected."""
@@ -103,6 +104,123 @@ def replace_scan_joint(robot_desc, calibration):
     return robot_desc
 
 
+def load_down_rgbd_calibration(path):
+    if not os.path.exists(path):
+        print(f"down RGBD calibration yaml not found: {path}; use URDF default")
+        return None
+
+    try:
+        with open(path, 'r') as calib_file:
+            node = yaml.safe_load(calib_file) or {}
+
+        if 'translation' not in node or 'rotation_xyzw' not in node:
+            print(
+                f"down RGBD calibration yaml missing translation/rotation_xyzw: "
+                f"{path}; use URDF default")
+            return None
+
+        translation = [float(value) for value in node['translation']]
+        rotation_xyzw = [float(value) for value in node['rotation_xyzw']]
+        if len(translation) != 3 or len(rotation_xyzw) != 4:
+            print(
+                f"down RGBD calibration yaml has invalid translation/rotation_xyzw size: "
+                f"{path}; use URDF default")
+            return None
+
+        calibration = {
+            'base_frame': str(node.get('base_frame', 'base_footprint')),
+            'child_frame': str(
+                node.get('child_frame_calibrated', 'depth_camera_link_calibrated')),
+            'translation': translation,
+            'rpy': quaternion_to_rpy(*rotation_xyzw),
+        }
+        print(
+            "loaded down RGBD calibration: "
+            f"translation={calibration['translation']} rpy={calibration['rpy']}")
+        return calibration
+    except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
+        print(f"failed to load down RGBD calibration yaml {path}: {exc}; use URDF default")
+        return None
+
+
+def quaternion_to_rpy(x, y, z, w):
+    return Rotation.from_quat([x, y, z, w]).as_euler('xyz').tolist()
+
+
+def inverse_rpy(roll, pitch, yaw):
+    return Rotation.from_euler('xyz', [roll, pitch, yaw]).inv().as_euler('xyz').tolist()
+
+
+def load_up_rgbd_calibration(path):
+    if not os.path.exists(path):
+        print(f"up RGBD calibration yaml not found: {path}; use URDF default")
+        return None
+
+    try:
+        with open(path, 'r') as calib_file:
+            node = yaml.safe_load(calib_file) or {}
+
+        calib_node = node.get('camera_calibration')
+        if not isinstance(calib_node, dict):
+            print(f"up RGBD calibration yaml missing camera_calibration: {path}; use URDF default")
+            return None
+
+        required_keys = ('roll', 'pitch', 'yaw', 'height')
+        if not all(key in calib_node for key in required_keys):
+            print(
+                f"up RGBD calibration yaml missing roll/pitch/yaw/height: "
+                f"{path}; use URDF default")
+            return None
+
+        roll = float(calib_node['roll'])
+        pitch = float(calib_node['pitch'])
+        yaw = float(calib_node['yaw'])
+        height = float(calib_node['height'])
+        return {
+            'base_frame': 'base_footprint',
+            'child_frame': 'rgbd_camera_link_2',
+            'translation': [0.0568, 0.046, height],
+            'rpy': inverse_rpy(roll, pitch, yaw),
+        }
+    except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
+        print(f"failed to load up RGBD calibration yaml {path}: {exc}; use URDF default")
+        return None
+
+
+def replace_rgbd_joint(robot_desc, joint_name, calibration):
+    if calibration is None:
+        return robot_desc
+
+    root = ET.fromstring(robot_desc)
+    parent_frame = calibration['base_frame']
+    child_frame = calibration.get('child_frame', calibration.get('child_frame_calibrated'))
+
+    if not any(link.attrib.get('name') == child_frame for link in root.findall('link')):
+        ET.SubElement(root, 'link', {'name': child_frame})
+
+    joint = next(
+        (item for item in root.findall('joint') if item.attrib.get('name') == joint_name),
+        None)
+    if joint is None:
+        joint = ET.SubElement(root, 'joint', {'name': joint_name, 'type': 'fixed'})
+        ET.SubElement(joint, 'parent', {'link': parent_frame})
+        ET.SubElement(joint, 'child', {'link': child_frame})
+    else:
+        joint.set('type', 'fixed')
+        joint.find('parent').set('link', parent_frame)
+        joint.find('child').set('link', child_frame)
+
+    origin = joint.find('origin')
+    if origin is None:
+        origin = ET.SubElement(joint, 'origin')
+    origin.set('xyz', ' '.join(f'{value:.9g}' for value in calibration['translation']))
+    origin.set('rpy', ' '.join(f'{value:.9g}' for value in calibration['rpy']))
+    print(
+        f"loaded RGBD calibration into {joint_name}: "
+        f"xyz='{origin.attrib['xyz']}' rpy='{origin.attrib['rpy']}'")
+    return ET.tostring(root, encoding='unicode')
+
+
 def generate_launch_description():
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='false')
@@ -120,41 +238,31 @@ def generate_launch_description():
 
     calibration_path = get_default_config_path('odom_laser_calibration.yaml')
     robot_desc = replace_scan_joint(robot_desc, load_laser_calibration(calibration_path))
+    down_rgbd_path = get_default_config_path('down_rgbd2_extrinsic.yaml')
+    robot_desc = replace_rgbd_joint(
+        robot_desc,
+        'depth_down_camera_chassis_joint',
+        load_down_rgbd_calibration(down_rgbd_path))
+    up_rgbd_path = get_default_config_path('up_rgbd2_extrinsic.yaml')
+    robot_desc = replace_rgbd_joint(
+        robot_desc,
+        'depth_up_camera_body_calib_joint',
+        load_up_rgbd_calibration(up_rgbd_path))
+
+    down_camera_rpy = [1.570, 0.0, 1.570] if detect_dvt2_hardware() else [-1.570, 0.0, -1.570]
+    if down_camera_rpy[0] > 0:
+        print("Detected DVT2 hardware")
+    robot_desc = replace_rgbd_joint(
+        robot_desc,
+        'depth_down_camera_calib_joint',
+        {
+            'base_frame': 'rgbd_camera_link',
+            'child_frame': 'depth_camera_link',
+            'translation': [0.0, 0.0, 0.0],
+            'rpy': down_camera_rpy,
+        })
 
     rsp_params = {'robot_description': robot_desc}
-
-
-    rgbd_tf_pub_node =  Node(
-            package='tf2_ros',
-            executable='static_transform_publisher',
-            name='static_tf_pub_depth_camera1',
-            arguments=[
-                "--x", "0",
-                "--y", "0",
-                "--z", "0",
-                "--roll", "-1.570",
-                "--pitch", "0",
-                "--yaw", "-1.570",
-                "--frame-id", "rgbd_camera_link",
-                "--child-frame-id", "depth_camera_link"
-            ])
-    if detect_dvt2_hardware():
-        print("Detected DVT2 hardware")
-        rgbd_tf_pub_node =  Node(
-            package='tf2_ros',
-            executable='static_transform_publisher',
-            name='static_tf_pub_depth_camera1',
-            arguments=[
-                "--x", "0",
-                "--y", "0",
-                "--z", "0",
-                "--roll", "1.570",
-                "--pitch", "0",
-                "--yaw", "1.570",
-                "--frame-id", "rgbd_camera_link",
-                "--child-frame-id", "depth_camera_link"
-            ])
-        
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -165,20 +273,5 @@ def generate_launch_description():
             package='robot_state_publisher',
             executable='robot_state_publisher',
             output='screen',
-            parameters=[rsp_params, {'use_sim_time': use_sim_time}]),
-        Node(
-            package='tf2_ros',
-            executable='static_transform_publisher',
-            name='static_tf_pub_depth_camera2',
-            arguments=[
-                "--x", "0",
-                "--y", "0",
-                "--z", "0",
-                "--roll", "-1.570",
-                "--pitch", "0",
-                "--yaw", "-1.570",
-                "--frame-id", "rgbd_camera_link_2",
-                "--child-frame-id", "depth_camera_link_2"
-            ]),
-        rgbd_tf_pub_node
+            parameters=[rsp_params, {'use_sim_time': use_sim_time}])
     ])

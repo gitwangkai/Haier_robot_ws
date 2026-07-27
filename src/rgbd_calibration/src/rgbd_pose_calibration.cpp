@@ -44,7 +44,7 @@ public:
         this->declare_parameter<std::string>("start_calib_rgbd_sub_name", "/calibrate_up_rgbd");
         //this->declare_parameter<std::string>("start_calib_rgbd_sub_name", "/calibrate_down_rgbd");
         this->declare_parameter<std::string>("rgbd_pos_calib_status_pub_name", "/rgbd_calib_status");
-        this->declare_parameter<bool>("publish_static_tf", true);  // 添加静态TF发布参数
+        this->declare_parameter<bool>("publish_static_tf", false);
         this->declare_parameter<double>("min_valid_distance", 0.3);
         this->declare_parameter<double>("calib_timeout", 20.0);
 
@@ -74,8 +74,9 @@ public:
             rgbd_topic_name_, 1, 
             std::bind(&RgbdPosCalibNode::pointcloudCallback, this, std::placeholders::_1));
 
-        // 创建静态TF广播器
-        static_tf_broadcaster_ = std::make_shared<tf2_ros::StaticTransformBroadcaster>(this);
+        if (publish_static_tf_) {
+            static_tf_broadcaster_ = std::make_shared<tf2_ros::StaticTransformBroadcaster>(this);
+        }
 
         // 初始化变量
         calib_count_ = 0;
