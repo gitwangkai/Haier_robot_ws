@@ -2,6 +2,7 @@
 
 import os
 import xml.etree.ElementTree as ET
+import subprocess
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -9,6 +10,14 @@ from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+
+def detect_dvt2_hardware():
+    """Detect if Image+ Fic760xUsbCamera (eba4:1303)  is connected."""
+    try:
+        result = subprocess.run(['lsusb'], capture_output=True, text=True, timeout=5)
+        return 'eba4:1303' in result.stdout
+    except Exception:
+        return False
 
 
 def get_default_config_path(filename):
@@ -114,6 +123,39 @@ def generate_launch_description():
 
     rsp_params = {'robot_description': robot_desc}
 
+
+    rgbd_tf_pub_node =  Node(
+            package='tf2_ros',
+            executable='static_transform_publisher',
+            name='static_tf_pub_depth_camera1',
+            arguments=[
+                "--x", "0",
+                "--y", "0",
+                "--z", "0",
+                "--roll", "-1.570",
+                "--pitch", "0",
+                "--yaw", "-1.570",
+                "--frame-id", "rgbd_camera_link",
+                "--child-frame-id", "depth_camera_link"
+            ])
+    if detect_dvt2_hardware():
+        print("Detected DVT2 hardware")
+        rgbd_tf_pub_node =  Node(
+            package='tf2_ros',
+            executable='static_transform_publisher',
+            name='static_tf_pub_depth_camera1',
+            arguments=[
+                "--x", "0",
+                "--y", "0",
+                "--z", "0",
+                "--roll", "1.570",
+                "--pitch", "0",
+                "--yaw", "1.570",
+                "--frame-id", "rgbd_camera_link",
+                "--child-frame-id", "depth_camera_link"
+            ])
+        
+
     return LaunchDescription([
         DeclareLaunchArgument(
             'use_sim_time',
@@ -138,18 +180,5 @@ def generate_launch_description():
                 "--frame-id", "rgbd_camera_link_2",
                 "--child-frame-id", "depth_camera_link_2"
             ]),
-        Node(
-            package='tf2_ros',
-            executable='static_transform_publisher',
-            name='static_tf_pub_depth_camera1',
-            arguments=[
-                "--x", "0",
-                "--y", "0",
-                "--z", "0",
-                "--roll", "-1.570",
-                "--pitch", "0",
-                "--yaw", "-1.570",
-                "--frame-id", "rgbd_camera_link",
-                "--child-frame-id", "depth_camera_link"
-            ])
+        rgbd_tf_pub_node
     ])
