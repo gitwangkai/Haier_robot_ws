@@ -90,6 +90,8 @@ def generate_launch_description():
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([uart_bms_pkg_dir, "/uart_bms.launch.py"]),
-            launch_arguments={}.items(),
+            launch_arguments={
+                'serial_port': '/dev/tty_bms',
+            }.items(),
         )
     ])
