@@ -1,0 +1,117 @@
+==================================================================
+S01 Simulation Verification Suite
+Timestamp:  2026-09-05T13:04:22Z
+Mode:       fortress
+Workspace:  /Users/wk/Sflare/gemini/Haier_robot_ws
+Package:    /Users/wk/Sflare/gemini/Haier_robot_ws/src/s01_sim
+Share Dir:  /Users/wk/Sflare/gemini/Haier_robot_ws/src/s01_sim
+Tests Dir:  /Users/wk/Sflare/gemini/Haier_robot_ws/src/s01_sim/tests
+Temp Dir:   /var/folders/yp/2yfgg5k91t9960p0hc6rb4wm0000gn/T/s01_verify_XXXXXX.sP9JLNn68w
+==================================================================
+
+--- [CHECK] Python Offline & Behavioral Tests ---
+test_build_context_dedicated_workspace_target_and_purity (test_offline.BuildContextPurityTests.test_build_context_dedicated_workspace_target_and_purity)
+build_context.sh accepts only the exact WS_DIR/build/docker_context or no argument, materializing rohand without symlinks. ... ok
+test_build_context_refuses_busy_context_without_cleanup (test_offline.BuildContextPurityTests.test_build_context_refuses_busy_context_without_cleanup)
+The fixed context must be locked before cleanup so a second invocation cannot race it. ... ok
+test_build_context_rejects_precreated_temp_targets_and_preserves_sentinels (test_offline.BuildContextPurityTests.test_build_context_rejects_precreated_temp_targets_and_preserves_sentinels)
+A caller can pre-create /tmp/s01_docker_context_X; build_context.sh must reject it with exit 1 before rm and preserve sentinels. ... ok
+test_build_context_rejects_symlink_alias_and_uses_portable_fail_closed_audit (test_offline.BuildContextPurityTests.test_build_context_rejects_symlink_alias_and_uses_portable_fail_closed_audit)
+Only the lexical dedicated path is accepted; link aliases and GNU-only repair commands are forbidden. ... ok
+test_build_context_rejects_temp_flags (test_offline.BuildContextPurityTests.test_build_context_rejects_temp_flags)
+build_context.sh must reject --temp, temp, and mktemp with exit 1 before any rm. ... ok
+test_build_context_safety_guardrails (test_offline.BuildContextPurityTests.test_build_context_safety_guardrails)
+build_context.sh must reject empty, root, workspace root, ws/build root, and arbitrary temp/build subdirs with exit code 1. ... ok
+test_build_context_script_exists_and_executable (test_offline.BuildContextPurityTests.test_build_context_script_exists_and_executable) ... ok
+test_build_context_sentinel_preservation_on_forbidden_paths (test_offline.BuildContextPurityTests.test_build_context_sentinel_preservation_on_forbidden_paths)
+Regression test: passing forbidden paths in ws/build or /tmp must exit 1 before any rm, preserving sentinel files. ... ok
+test_rohand_symlink_resolves_and_source_intact (test_offline.BuildContextPurityTests.test_rohand_symlink_resolves_and_source_intact) ... ok
+test_run_sh_uses_materialized_context_not_workspace (test_offline.BuildContextPurityTests.test_run_sh_uses_materialized_context_not_workspace)
+run.sh must invoke build_context.sh and never build directly from workspace root. ... ok
+test_down_rgbd_optical_tf_synchronization (test_offline.GeometricLineOfSightTests.test_down_rgbd_optical_tf_synchronization)
+Gazebo +X camera axis and ROS +Z depth optical axis must be mathematically identical in base. ... ok
+test_down_rgbd_raw_calibration_rejection (test_offline.GeometricLineOfSightTests.test_down_rgbd_raw_calibration_rejection)
+Raw hardware calibration has pitch=-0.931384 rad (+53.4 deg elevation), pointing to ceiling. ... ok
+test_down_rgbd_sim_mount_line_of_sight (test_offline.GeometricLineOfSightTests.test_down_rgbd_sim_mount_line_of_sight)
+Simulation mounting configuration must direct optical axis downwards to intersect floor ahead. ... ok
+test_both_backends_and_graph (test_offline.ModelTests.test_both_backends_and_graph) ... ok
+test_world_and_audit (test_offline.ModelTests.test_world_and_audit) ... ok
+test_bad_time_or_image_rejected (test_offline.ObservationTests.test_bad_time_or_image_rejected) ... ok
+test_delta_limits (test_offline.ObservationTests.test_delta_limits) ... ok
+test_delta_nonfinite_and_invalid_arguments (test_offline.ObservationTests.test_delta_nonfinite_and_invalid_arguments) ... ok
+test_joint_ordering_and_uniqueness (test_offline.ObservationTests.test_joint_ordering_and_uniqueness) ... ok
+test_nan_timing_limits_rejected (test_offline.ObservationTests.test_nan_timing_limits_rejected) ... ok
+test_nonfinite_positions_and_stamps (test_offline.ObservationTests.test_nonfinite_positions_and_stamps) ... ok
+test_observation_axes (test_offline.ObservationTests.test_observation_axes) ... ok
+test_cliff_clock_reset_handling (test_offline.RangeAdapterBehaviorTests.test_cliff_clock_reset_handling)
+Simulation clock jump backwards (world reset) clears history and marks corners stale. ... ok
+test_cliff_constants_and_wire_protocol (test_offline.RangeAdapterBehaviorTests.test_cliff_constants_and_wire_protocol) ... ok
+test_cliff_invalid_thresholds_rejected (test_offline.RangeAdapterBehaviorTests.test_cliff_invalid_thresholds_rejected) ... ok
+test_cliff_stale_detection (test_offline.RangeAdapterBehaviorTests.test_cliff_stale_detection) ... ok
+test_cliff_threshold_and_boundary_evaluation (test_offline.RangeAdapterBehaviorTests.test_cliff_threshold_and_boundary_evaluation) ... ok
+test_ultrasonic_filtering_and_edge_cases (test_offline.RangeAdapterBehaviorTests.test_ultrasonic_filtering_and_edge_cases) ... ok
+
+----------------------------------------------------------------------
+Ran 28 tests in 2.194s
+
+OK
+>>> [PASS] Python Offline & Behavioral Tests
+
+--- [CHECK] Xacro Expand (backend:=mock) ---
+>>> [PASS] Xacro Expand (backend:=mock)
+
+--- [CHECK] Xacro Expand (backend:=fortress) ---
+>>> [PASS] Xacro Expand (backend:=fortress)
+
+--- [CHECK] Xacro Expand (sim_down_rgbd_mount:=false raw calib) ---
+>>> [PASS] Xacro Expand (sim_down_rgbd_mount:=false raw calib)
+
+--- [CHECK] check_urdf Mock URDF ---
+>>> [BLOCKED] check_urdf Mock URDF (check_urdf CLI not installed in host/container PATH)
+
+--- [CHECK] check_urdf Fortress URDF ---
+>>> [BLOCKED] check_urdf Fortress URDF (check_urdf CLI not installed in host/container PATH)
+
+--- [CHECK] ign sdf -p Fortress Conversion ---
+>>> [BLOCKED] ign sdf -p Fortress Conversion (ign CLI not installed in host/container PATH)
+
+--- [CHECK] Gazebo Fortress Headless Launch ---
+>>> [BLOCKED] Gazebo Fortress Headless Launch (ign or ros2 CLI not installed in PATH)
+
+--- [CHECK] Verify /clock Simulation Clock Active ---
+>>> [BLOCKED] Verify /clock Simulation Clock Active (ign or ros2 CLI not installed in PATH)
+
+--- [CHECK] Fortress TF base_footprint -> depth_camera_link Query ---
+>>> [BLOCKED] Fortress TF base_footprint -> depth_camera_link Query (ign or ros2 CLI not installed in PATH)
+
+--- [CHECK] Fortress Sensor /scan Active ---
+>>> [BLOCKED] Fortress Sensor /scan Active (ign or ros2 CLI not installed in PATH)
+
+--- [CHECK] Fortress Sensor Depth Camera Active ---
+>>> [BLOCKED] Fortress Sensor Depth Camera Active (ign or ros2 CLI not installed in PATH)
+
+--- [CHECK] Fortress Controller Manager & Active Controllers ---
+>>> [BLOCKED] Fortress Controller Manager & Active Controllers (ign or ros2 CLI not installed in PATH)
+
+==================================================================
+VERIFICATION SUMMARY (Mode: fortress):
+------------------------------------------------------------------
+CHECK NAME                                              STATUS     EXIT CODE
+------------------------------------------------------- ---------- ---------
+Python Offline & Behavioral Tests                       PASS       0
+Xacro Expand (backend:=mock)                            PASS       0
+Xacro Expand (backend:=fortress)                        PASS       0
+Xacro Expand (sim_down_rgbd_mount:=false raw calib)     PASS       0
+check_urdf Mock URDF                                    BLOCKED    2
+check_urdf Fortress URDF                                BLOCKED    2
+ign sdf -p Fortress Conversion                          BLOCKED    2
+Gazebo Fortress Headless Launch                         BLOCKED    2
+Verify /clock Simulation Clock Active                   BLOCKED    2
+Fortress TF base_footprint -> depth_camera_link Query   BLOCKED    2
+Fortress Sensor /scan Active                            BLOCKED    2
+Fortress Sensor Depth Camera Active                     BLOCKED    2
+Fortress Controller Manager & Active Controllers        BLOCKED    2
+------------------------------------------------------------------
+TOTAL: PASSED: 4, FAILED: 0, BLOCKED: 9
+OVERALL RESULT: BLOCKED (exit code: 2, required dependencies/tools missing in environment)
+==================================================================

@@ -1,0 +1,20 @@
+==================================================================
+S01 Simulation Docker Build Context Preparer
+Timestamp:   2026-09-05T13:04:17Z
+Workspace:   /Users/wk/Sflare/gemini/Haier_robot_ws
+Target:      /Users/wk/Sflare/gemini/Haier_robot_ws/build/docker_context
+Image Tag:   s01-sim:humble
+==================================================================
+--- [1/4] Materializing packages into isolated build context ---
+  -> Copying haier_robot_urdf...
+  -> Copying aid_robot_msgs...
+  -> Copying s01_sim...
+  -> Materializing rohand_lites_urdf_ros2 (dereferencing symlink)...
+--- [2/4] Auditing build context for symlink purity ---
+  [OK] rohand_lites_urdf_ros2 is a materialized directory.
+  [OK] All authorized package.xml manifests verified as regular files.
+  [OK] Build context prepared: 297 files, total size  71M.
+--- [3/4] Checking Docker daemon connectivity ---
+>>> [BLOCKED] Cannot connect to Docker daemon at unix:///var/run/docker.sock or user socket.
+Docker build cannot proceed until Docker daemon is active.
+Context is verified and ready for docker build: docker build -t 's01-sim:humble' -f '/Users/wk/Sflare/gemini/Haier_robot_ws/build/docker_context/Dockerfile' '/Users/wk/Sflare/gemini/Haier_robot_ws/build/docker_context'

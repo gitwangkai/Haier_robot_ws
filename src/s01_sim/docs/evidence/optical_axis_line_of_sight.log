@@ -1,0 +1,24 @@
+=== DOWNWARD RGB-D LINE-OF-SIGHT & OPTICAL TF ANALYSIS ===
+
+[SIMULATION MOUNT] (sim_down_rgbd_mount=true):
+  Mount Position (base_footprint): xyz = [0.201131, 0.0281072, 0.103748]
+  Mount Orientation:               rpy = [0.0189924, 0.5235988, 0.0331741]
+  Gazebo +X Optical Axis Vector:   [ 0.8655489   0.02872434 -0.50000002]
+  Elevation Angle:                 -30.00 deg (downwards towards ground)
+  Ground Intersection (z=0):       distance t = 0.2075 m (clip near = 0.10 m)
+  Ground Intersection Point:       xyz = [0.3807, 0.0341, 0.0000]
+  Status:                          PASS - Intersects ground 0.16 m ahead of chassis boundary.
+
+[RAW HARDWARE CALIBRATION] (sim_down_rgbd_mount=false, preserved unmodified):
+  Mount Position (base_footprint): xyz = [0.201131, 0.0281072, 0.103748]
+  Mount Orientation:               rpy = [0.0189924, -0.931384, 0.0331741]
+  Gazebo +X Optical Axis Vector:   [0.59639564 0.01979215 0.80244658]
+  Elevation Angle:                 53.36 deg (upwards into ceiling)
+  Forward Ground Intersection:     t = -0.1293 m (negative, never hits ground ahead)
+  Status:                          CONFIRMED - Pitch -0.931384 rad points to ceiling; rejected for obstacle avoidance.
+
+[OPTICAL TF SYNCHRONIZATION]:
+  Gazebo Camera Frame (+X):        [ 0.8655489   0.02872434 -0.50000002]
+  ROS Optical Frame (+Z):          [ 0.8655489   0.02872434 -0.50000002]
+  Vector Difference Norm:          6.92e-12
+  Status:                          PASS - Mathematical equivalence between Gazebo and ROS optical axes.

@@ -1,6 +1,7 @@
 string cmd
 int32 patrol_count -1       # 巡逻圈数，-1 无限制
 float64 patrol_duration -1.0 # 巡逻总时长(秒)，-1 无限制
+string path_name             # record_stop: 保存名称; path_patrol: 指定名称(空则取最新); path_delete: 待删除名称
 ---
 bool success
 string message

@@ -255,3 +255,8 @@ fabric.properties
 
 # Android studio 3.1+ serialized cache file
 .idea/caches/build_file_checksums.ser
+
+# Local archives and macOS metadata
+ota_1.0.46_archive/
+.DS_Store
+*.DS_Store

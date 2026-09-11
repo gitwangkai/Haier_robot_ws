@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<robot name="s01" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="backend" default="mock"/>
+  <xacro:arg name="controllers" default="controllers.yaml"/>
+  <xacro:arg name="camera_width" default="640"/>
+  <xacro:arg name="camera_height" default="360"/>
+  <xacro:arg name="sim_down_rgbd_mount" default="true"/>
+  <xacro:arg name="sim_up_rgbd_mount" default="true"/>
+  <!-- Dashboard camera streams model the physical robot unless an experiment
+       explicitly requests the unoccluded simulation-only wrist mount. -->
+  <xacro:arg name="sim_wrist_camera_mount" default="false"/>
+  <!-- The source camera CAD is not dimensionally validated for Gazebo.  Keep
+       the sensor frame, but render the housing only for explicit CAD review. -->
+  <xacro:arg name="render_wrist_camera_housing" default="false"/>
+  <xacro:arg name="camera_fps" default="10"/>
+  <xacro:arg name="lidar_fps" default="10"/>
+  <xacro:arg name="hand_collision_profile" default="simplified"/>
+
+  <!-- Mechanical structure: core chassis/casters, 7-DoF arms/hands, and nominal sensor frames -->
+  <xacro:include filename="body.xacro"/>
+
+  <!-- Control interfaces: ros2_control configuration and Fortress ign_ros2_control plugin -->
+  <xacro:include filename="control.xacro"/>
+
+  <!-- Simulation sensors: Gazebo Fortress lidar, rgbd cameras, rgb cameras, imu, range -->
+  <xacro:include filename="sensors.xacro"/>
+
+  <!-- Instantiate body and control -->
+  <xacro:s01_body sim_down_rgbd_mount="$(arg sim_down_rgbd_mount)" sim_up_rgbd_mount="$(arg sim_up_rgbd_mount)" sim_wrist_camera_mount="$(arg sim_wrist_camera_mount)" render_wrist_camera_housing="$(arg render_wrist_camera_housing)" hand_collision_profile="$(arg hand_collision_profile)"/>
+  <xacro:s01_control backend="$(arg backend)" controllers="$(arg controllers)"/>
+
+  <!-- Instantiate Fortress simulation sensors when backend is fortress -->
+  <xacro:if value="${'$(arg backend)' == 'fortress'}">
+    <xacro:s01_sensors width="$(arg camera_width)" height="$(arg camera_height)" camera_fps="$(arg camera_fps)" lidar_fps="$(arg lidar_fps)"/>
+  </xacro:if>
+</robot>

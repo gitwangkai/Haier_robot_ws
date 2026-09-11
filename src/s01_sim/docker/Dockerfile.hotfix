@@ -1,0 +1,8 @@
+# Reuse the already installed Humble/Fortress dependencies; rebuild changed package.
+ARG BASE_IMAGE=s01-sim:humble
+FROM ${BASE_IMAGE}
+SHELL ["/bin/bash", "-c"]
+COPY . /ws/src/s01_sim
+WORKDIR /ws
+RUN source /opt/ros/humble/setup.bash && source /ws/install/setup.bash && \
+    colcon build --packages-select s01_sim --cmake-args -DBUILD_TESTING=OFF

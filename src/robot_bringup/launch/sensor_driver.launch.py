@@ -4,20 +4,16 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch.substitutions import ThisLaunchFileDir
-from launch_ros.actions import Node
 
 
 def generate_launch_description():
 
+    robot_bringup_launch_dir = os.path.join(
+        get_package_share_directory('robot_bringup'), 'launch')
 
-    chassis_comm_pkg_dir = LaunchConfiguration(
-        'chassis_comm_pkg_dir',
-        default=os.path.join(get_package_share_directory('zlac8015d_ros2'), 'launch'))
     imu_driver_pkg_dir = LaunchConfiguration(
         'imu_driver_pkg_dir',
         default=os.path.join(get_package_share_directory('gy95t_driver'), 'launch'))
@@ -47,12 +43,14 @@ def generate_launch_description():
 
     return LaunchDescription([
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/camera_rear.launch.py"]),
+            PythonLaunchDescriptionSource(
+                [robot_bringup_launch_dir, "/camera_rear.launch.py"]),
             launch_arguments={}.items(),
         ),
 
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/aurora930_multi_launch.py"]),
+            PythonLaunchDescriptionSource(
+                [robot_bringup_launch_dir, "/aurora930_multi_launch.py"]),
             launch_arguments={}.items(),
         ),
         # IncludeLaunchDescription(
@@ -73,7 +71,8 @@ def generate_launch_description():
             launch_arguments={}.items(),
         ),
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([chassis_comm_pkg_dir, "/chassis_control.launch.py"]),
+            PythonLaunchDescriptionSource(
+                [robot_bringup_launch_dir, "/chassis_driver.launch.py"]),
             launch_arguments={}.items(),
         ),
         # IncludeLaunchDescription(

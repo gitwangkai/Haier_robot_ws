@@ -1,4 +1,5 @@
-version: ""
-commit: ""
-branch_or_tag: ""
-description: ""
+version: "v1.0.46"
+commit: "d7ec47605619520ae2c156e420c2c3dd50a86fee"
+branch_or_tag: "v1.0.46"
+description: |
+  添加标定完成自动加载

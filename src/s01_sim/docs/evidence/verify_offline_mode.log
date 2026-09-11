@@ -1,0 +1,107 @@
+==================================================================
+S01 Simulation Verification Suite
+Timestamp:  2026-09-08T02:39:52Z
+Mode:       offline
+Workspace:  /Users/wk/Sflare/gemini/Haier_robot_ws
+Package:    /Users/wk/Sflare/gemini/Haier_robot_ws/src/s01_sim
+Share Dir:  /Users/wk/Sflare/gemini/Haier_robot_ws/src/s01_sim
+Tests Dir:  /Users/wk/Sflare/gemini/Haier_robot_ws/src/s01_sim/tests
+Temp Dir:   /var/folders/yp/2yfgg5k91t9960p0hc6rb4wm0000gn/T/s01_verify_XXXXXX.Xrr2lQ6VOZ
+==================================================================
+
+--- [CHECK] Python Offline & Behavioral Tests ---
+test_build_context_dedicated_workspace_target_and_purity (test_offline.BuildContextPurityTests.test_build_context_dedicated_workspace_target_and_purity)
+build_context.sh accepts only the exact WS_DIR/build/docker_context or no argument, materializing rohand without symlinks. ... ok
+test_build_context_refuses_busy_context_without_cleanup (test_offline.BuildContextPurityTests.test_build_context_refuses_busy_context_without_cleanup)
+The fixed context must be locked before cleanup so a second invocation cannot race it. ... ok
+test_build_context_rejects_precreated_temp_targets_and_preserves_sentinels (test_offline.BuildContextPurityTests.test_build_context_rejects_precreated_temp_targets_and_preserves_sentinels)
+A caller can pre-create /tmp/s01_docker_context_X; build_context.sh must reject it with exit 1 before rm and preserve sentinels. ... ok
+test_build_context_rejects_symlink_alias_and_uses_portable_fail_closed_audit (test_offline.BuildContextPurityTests.test_build_context_rejects_symlink_alias_and_uses_portable_fail_closed_audit)
+Only the lexical dedicated path is accepted; link aliases and GNU-only repair commands are forbidden. ... ok
+test_build_context_rejects_temp_flags (test_offline.BuildContextPurityTests.test_build_context_rejects_temp_flags)
+build_context.sh must reject --temp, temp, and mktemp with exit 1 before any rm. ... ok
+test_build_context_safety_guardrails (test_offline.BuildContextPurityTests.test_build_context_safety_guardrails)
+build_context.sh must reject empty, root, workspace root, ws/build root, and arbitrary temp/build subdirs with exit code 1. ... ok
+test_build_context_script_exists_and_executable (test_offline.BuildContextPurityTests.test_build_context_script_exists_and_executable) ... ok
+test_build_context_sentinel_preservation_on_forbidden_paths (test_offline.BuildContextPurityTests.test_build_context_sentinel_preservation_on_forbidden_paths)
+Regression test: passing forbidden paths in ws/build or /tmp must exit 1 before any rm, preserving sentinel files. ... ok
+test_rohand_symlink_resolves_and_source_intact (test_offline.BuildContextPurityTests.test_rohand_symlink_resolves_and_source_intact) ... ok
+test_run_sh_uses_materialized_context_not_workspace (test_offline.BuildContextPurityTests.test_run_sh_uses_materialized_context_not_workspace)
+run.sh must invoke build_context.sh and never build directly from workspace root. ... ok
+test_camera_placeholder_and_staleness_handling (test_offline.DashboardTelemetryAndServerTests.test_camera_placeholder_and_staleness_handling)
+Stale cameras transition to 'stale' status and serve SVG placeholder with age. ... ok
+test_cyclonedds_config_and_runtime_preservation (test_offline.DashboardTelemetryAndServerTests.test_cyclonedds_config_and_runtime_preservation)
+CycloneDDS XML config must configure MaxAutoParticipantIndex=64 and Docker runtime must set CYCLONEDDS_URI while preserving domain 15 and localhost-only. ... ok
+test_dashboard_http_server_endpoints (test_offline.DashboardTelemetryAndServerTests.test_dashboard_http_server_endpoints)
+DashboardServer responds to HTML, telemetry JSON, camera images, and 404s. ... ok
+test_dashboard_launch_file_parameters (test_offline.DashboardTelemetryAndServerTests.test_dashboard_launch_file_parameters)
+dashboard.launch.py declares its required parameters and starts dashboard node. ... ok
+test_dashboard_server_default_bind_host (test_offline.DashboardTelemetryAndServerTests.test_dashboard_server_default_bind_host)
+DashboardServer signature defaults host to 0.0.0.0 for containerized DNAT without opening sockets. ... ok
+test_fortress_plugin_search_path_and_urdf_plugin_name_preserved (test_offline.DashboardTelemetryAndServerTests.test_fortress_plugin_search_path_and_urdf_plugin_name_preserved)
+IGN_GAZEBO_SYSTEM_PLUGIN_PATH must include /opt/ros/humble/lib while URDF plugin filename remains ign_ros2_control-system. ... ok
+test_gpu_fortress_and_dashboard_synergy (test_offline.DashboardTelemetryAndServerTests.test_gpu_fortress_and_dashboard_synergy)
+run.sh, Dockerfile, sim.launch.py and dashboard.launch.py must synergize to run both simulation and dashboard on port 8080. ... ok
+test_initial_telemetry_state_unavailable_and_no_invented_data (test_offline.DashboardTelemetryAndServerTests.test_initial_telemetry_state_unavailable_and_no_invented_data)
+All topics must start in 'unavailable' status with zero invented sensor data. ... ok
+test_telemetry_depth_points_update (test_offline.DashboardTelemetryAndServerTests.test_telemetry_depth_points_update)
+PointCloud2 metadata updates down and up depth point summaries. ... ok
+test_telemetry_nav2_status_update (test_offline.DashboardTelemetryAndServerTests.test_telemetry_nav2_status_update)
+Action status codes correctly map to NAVIGATING or IDLE navigation states. ... ok
+test_telemetry_scan_update (test_offline.DashboardTelemetryAndServerTests.test_telemetry_scan_update)
+Updates from LaserScan correctly calculate valid beam counts and closest/farthest range. ... ok
+test_telemetry_ultrasonic_and_odom_update (test_offline.DashboardTelemetryAndServerTests.test_telemetry_ultrasonic_and_odom_update)
+Ultrasonic ranges filter invalid distances and odometry computes 2D planar yaw. ... ok
+test_down_rgbd_optical_tf_synchronization (test_offline.GeometricLineOfSightTests.test_down_rgbd_optical_tf_synchronization)
+Gazebo +X camera axis and ROS +Z depth optical axis must be mathematically identical in base. ... ok
+test_down_rgbd_raw_calibration_rejection (test_offline.GeometricLineOfSightTests.test_down_rgbd_raw_calibration_rejection)
+Raw hardware calibration has pitch=-0.931384 rad (+53.4 deg elevation), pointing to ceiling. ... ok
+test_down_rgbd_sim_mount_line_of_sight (test_offline.GeometricLineOfSightTests.test_down_rgbd_sim_mount_line_of_sight)
+Simulation mounting configuration must direct optical axis downwards to intersect floor ahead. ... ok
+test_both_backends_and_graph (test_offline.ModelTests.test_both_backends_and_graph) ... ok
+test_world_and_audit (test_offline.ModelTests.test_world_and_audit) ... ok
+test_nav2_sim_uses_sim_topics_and_layers (test_offline.NavSimulationContractTests.test_nav2_sim_uses_sim_topics_and_layers) ... ok
+test_nav_launch_and_guide_are_simulation_scoped (test_offline.NavSimulationContractTests.test_nav_launch_and_guide_are_simulation_scoped) ... ok
+test_bad_time_or_image_rejected (test_offline.ObservationTests.test_bad_time_or_image_rejected) ... ok
+test_delta_limits (test_offline.ObservationTests.test_delta_limits) ... ok
+test_delta_nonfinite_and_invalid_arguments (test_offline.ObservationTests.test_delta_nonfinite_and_invalid_arguments) ... ok
+test_joint_ordering_and_uniqueness (test_offline.ObservationTests.test_joint_ordering_and_uniqueness) ... ok
+test_nan_timing_limits_rejected (test_offline.ObservationTests.test_nan_timing_limits_rejected) ... ok
+test_nonfinite_positions_and_stamps (test_offline.ObservationTests.test_nonfinite_positions_and_stamps) ... ok
+test_observation_axes (test_offline.ObservationTests.test_observation_axes) ... ok
+test_cliff_clock_reset_handling (test_offline.RangeAdapterBehaviorTests.test_cliff_clock_reset_handling)
+Simulation clock jump backwards (world reset) clears history and marks corners stale. ... ok
+test_cliff_constants_and_wire_protocol (test_offline.RangeAdapterBehaviorTests.test_cliff_constants_and_wire_protocol) ... ok
+test_cliff_invalid_thresholds_rejected (test_offline.RangeAdapterBehaviorTests.test_cliff_invalid_thresholds_rejected) ... ok
+test_cliff_stale_detection (test_offline.RangeAdapterBehaviorTests.test_cliff_stale_detection) ... ok
+test_cliff_threshold_and_boundary_evaluation (test_offline.RangeAdapterBehaviorTests.test_cliff_threshold_and_boundary_evaluation) ... ok
+test_ultrasonic_filtering_and_edge_cases (test_offline.RangeAdapterBehaviorTests.test_ultrasonic_filtering_and_edge_cases) ... ok
+
+----------------------------------------------------------------------
+Ran 42 tests in 2.768s
+
+OK
+>>> [PASS] Python Offline & Behavioral Tests
+
+--- [CHECK] Xacro Expand (backend:=mock) ---
+>>> [PASS] Xacro Expand (backend:=mock)
+
+--- [CHECK] Xacro Expand (backend:=fortress) ---
+>>> [PASS] Xacro Expand (backend:=fortress)
+
+--- [CHECK] Xacro Expand (sim_down_rgbd_mount:=false raw calib) ---
+>>> [PASS] Xacro Expand (sim_down_rgbd_mount:=false raw calib)
+
+==================================================================
+VERIFICATION SUMMARY (Mode: offline):
+------------------------------------------------------------------
+CHECK NAME                                              STATUS     EXIT CODE
+------------------------------------------------------- ---------- ---------
+Python Offline & Behavioral Tests                       PASS       0
+Xacro Expand (backend:=mock)                            PASS       0
+Xacro Expand (backend:=fortress)                        PASS       0
+Xacro Expand (sim_down_rgbd_mount:=false raw calib)     PASS       0
+------------------------------------------------------------------
+TOTAL: PASSED: 4, FAILED: 0, BLOCKED: 0
+OVERALL RESULT: PASSED (exit code: 0, all checks completed successfully)
+==================================================================

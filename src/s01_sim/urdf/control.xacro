@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- ros2_control configuration and Gazebo Fortress control plugin -->
+  <xacro:macro name="s01_control" params="backend controllers">
+    <xacro:macro name="controlled_joint" params="name mode initial:=0.0">
+      <joint name="${name}">
+        <command_interface name="${mode}"/>
+        <state_interface name="position"><param name="initial_value">${initial}</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+    </xacro:macro>
+
+    <ros2_control name="S01System" type="system">
+      <hardware>
+        <xacro:if value="${backend == 'mock'}">
+          <plugin>mock_components/GenericSystem</plugin>
+        </xacro:if>
+        <xacro:if value="${backend == 'fortress'}">
+          <plugin>ign_ros2_control/IgnitionSystem</plugin>
+        </xacro:if>
+      </hardware>
+
+      <!-- Chassis differential drive wheels -->
+      <xacro:controlled_joint name="wheel_left_joint" mode="velocity"/>
+      <xacro:controlled_joint name="wheel_right_joint" mode="velocity"/>
+
+      <!-- Head pitch (bozi_joint) -->
+      <xacro:controlled_joint name="bozi_joint" mode="position"/>
+
+      <!-- Dual 7-DoF arms: J1-J5, wrist_1, wrist_2 -->
+      <!-- Initial 0.1 rad for J2 and J4 ensures the pose satisfies CAD non-zero lower limits -->
+      <xacro:macro name="arm_control" params="side">
+        <xacro:controlled_joint name="${side}_arm_J1_joint" mode="position"/>
+        <xacro:controlled_joint name="${side}_arm_J2_joint" mode="position" initial="0.1"/>
+        <xacro:controlled_joint name="${side}_arm_J3_joint" mode="position"/>
+        <xacro:controlled_joint name="${side}_arm_J4_joint" mode="position" initial="0.1"/>
+        <xacro:controlled_joint name="${side}_arm_J5_joint" mode="position"/>
+        <xacro:controlled_joint name="${side}_arm_J6_wrist_1_joint" mode="position"/>
+        <xacro:controlled_joint name="${side}_arm_J6_wrist_2_joint" mode="position"/>
+      </xacro:macro>
+      <xacro:arm_control side="left"/>
+      <xacro:arm_control side="right"/>
+    </ros2_control>
+
+    <!-- Fortress ros2_control system plugin -->
+    <xacro:if value="${backend == 'fortress'}">
+      <gazebo>
+        <plugin filename="ign_ros2_control-system" name="ign_ros2_control::IgnitionROS2ControlPlugin">
+          <parameters>${controllers}</parameters>
+          <ros>
+            <remapping>/base_controller/cmd_vel_unstamped:=/cmd_vel</remapping>
+            <remapping>/base_controller/odom:=/odom</remapping>
+          </ros>
+        </plugin>
+      </gazebo>
+    </xacro:if>
+  </xacro:macro>
+</robot>

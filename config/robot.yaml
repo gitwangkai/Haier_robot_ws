@@ -1,0 +1,3 @@
+robot:
+  name: demo-bot
+  log_level: info

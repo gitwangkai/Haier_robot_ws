@@ -1,11 +1,13 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument ,TimerAction
 from launch_ros.actions import Node
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 import os
 
 def generate_launch_description():
+    can_sensor_config = PathJoinSubstitution([
+        FindPackageShare('robot_bringup'), 'config', 'can_sensor.yaml'])
     # Declare launch arguments
     is_pub_battery_state_arg = DeclareLaunchArgument('is_pub_battery_state', default_value='false')
     is_pub_ultrasonic_arg = DeclareLaunchArgument('is_pub_ultrasonic', default_value='false')
@@ -35,7 +37,8 @@ def generate_launch_description():
                 'poweroff_delaytime': LaunchConfiguration('poweroff_delaytime'),
                 'poweroff_checktime': LaunchConfiguration('poweroff_checktime'),
                 'target_battery': LaunchConfiguration('target_battery'),
-            }],
+            },
+            can_sensor_config],
             output='screen'),
         
     ])

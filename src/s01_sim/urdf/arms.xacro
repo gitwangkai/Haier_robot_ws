@@ -1,0 +1,600 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+    <xacro:include filename="hands.xacro" />
+  <xacro:macro name="s01_arms" params="sim_wrist_camera_mount:=false render_wrist_camera_housing:=false hand_collision_profile:=simplified">
+    <link name="left_arm_base_Link">
+      <inertial>
+        <origin xyz="1.73918212729302E-06 0.0039489313651577 0.00146176744568083" rpy="0 0 0" />
+        <mass value="0.110027013530426" />
+        <inertia ixx="0.00011365887511977" ixy="1.66103721977251E-08" ixz="1.62029043942513E-08" iyy="0.000160891608005857" iyz="-1.9555405709388E-06" izz="0.000108596276557088" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/left_arm_base_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/left_arm_base_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="left_arm_base_joint" type="fixed">
+      <origin xyz="0 0.0918659886039086 0.881348377453335" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="left_arm_base_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="left_arm_J1_link">
+      <inertial>
+        <origin xyz="-0.011051 0.021455 0.0012283" rpy="0 0 0" />
+        <mass value="0.057494" />
+        <inertia ixx="4.2064E-05" ixy="1.8215E-06" ixz="-1.291E-06" iyy="3.8211E-05" iyz="-2.2982E-07" izz="4.4301E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/left_arm_J1_link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.79216 0.81961 0.93333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/left_arm_J1_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="left_arm_J1_joint" type="revolute">
+      <origin xyz="0 0.0463340113960877 0.000328455122309723" rpy="0 0 0" />
+      <parent link="left_arm_base_Link" />
+      <child link="left_arm_J1_link" />
+      <axis xyz="0 -1 0" />
+      <limit lower="-1.0467" upper="3.14" effort="30" velocity="1.5" />
+    </joint>
+    <link name="left_arm_J2_link">
+      <inertial>
+        <origin xyz="-0.0041636 0.0029384 -0.035759" rpy="0 0 0" />
+        <mass value="0.21628" />
+        <inertia ixx="0.00035374" ixy="4.3584E-08" ixz="-4.6663E-05" iyy="0.00030353" iyz="-7.0521E-06" izz="0.00013396" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/left_arm_J2_link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.79216 0.81961 0.93333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/left_arm_J2_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="left_arm_J2_joint" type="revolute">
+      <origin xyz="0.000975639513789895 0.050200000000262 0" rpy="0 0 0" />
+      <parent link="left_arm_J1_link" />
+      <child link="left_arm_J2_link" />
+      <axis xyz="1 0 0" />
+      <limit lower="0.052" upper="1.744" effort="30" velocity="1.5" />
+    </joint>
+    <link name="left_arm_J3_link">
+      <inertial>
+        <origin xyz="-0.0013702 -0.0045562 -0.090359" rpy="0 0 0" />
+        <mass value="0.21052" />
+        <inertia ixx="0.00042" ixy="4.7445E-07" ixz="-1.9158E-05" iyy="0.00049924" iyz="2.2583E-05" izz="0.00011553" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/left_arm_J3_link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.79216 0.81961 0.93333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/left_arm_J3_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="left_arm_J3_joint" type="revolute">
+      <origin xyz="-0.000975639513814996 0 -0.103640000000194" rpy="0 0 0" />
+      <parent link="left_arm_J2_link" />
+      <child link="left_arm_J3_link" />
+      <axis xyz="0 0 1" />
+      <limit lower="-0.785" upper="0.785" effort="30" velocity="1.5" />
+    </joint>
+    <link name="left_arm_J4_Link">
+      <inertial>
+        <origin xyz="0.000894617607212302 0.000345372409748579 -0.0382723100333541" rpy="0 0 0" />
+        <mass value="0.145396459985535" />
+        <inertia ixx="0.000161822412988185" ixy="-3.17320494905978E-08" ixz="1.24933074648267E-05" iyy="0.000204680698950311" iyz="-8.70217152753337E-07" izz="6.81012780224685E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/left_arm_J4_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/left_arm_J4_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="left_arm_J4_joint" type="revolute">
+      <origin xyz="-0.003000000000004 0.000286002887643272 -0.15139" rpy="0 0 0" />
+      <parent link="left_arm_J3_link" />
+      <child link="left_arm_J4_Link" />
+      <axis xyz="0 -1 0" />
+      <limit lower="0.035" upper="1.57" effort="30" velocity="1.5" />
+    </joint>
+    <link name="left_arm_J5_Link">
+      <inertial>
+        <origin xyz="-0.00195646215646057 -0.00314753105819202 -0.0645044368502551" rpy="0 0 0" />
+        <mass value="0.130853207718334" />
+        <inertia ixx="0.000182939186346599" ixy="7.01495194474612E-07" ixz="3.88229966618067E-06" iyy="0.000220573009025631" iyz="-1.36381432852597E-05" izz="6.74258859935596E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/left_arm_J5_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/left_arm_J5_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="left_arm_J5_joint" type="revolute">
+      <origin xyz="0.00349999999999686 -0.000283745479751074 -0.0848838172949019" rpy="0 0 0" />
+      <parent link="left_arm_J4_Link" />
+      <child link="left_arm_J5_Link" />
+      <axis xyz="0 0 1" />
+      <limit lower="-1.396" upper="1.396" effort="30" velocity="1.5" />
+    </joint>
+    <link name="left_arm_J6_wrist_2_Link">
+      <inertial>
+        <origin xyz="0.014705345389316 0.0029583015836212 7.78456056112486E-05" rpy="0 0 0" />
+        <mass value="0.00162163890788631" />
+        <inertia ixx="8.65632522536738E-08" ixy="2.82133138321168E-09" ixz="-4.71782118001128E-11" iyy="1.93664134921417E-07" iyz="-1.79017963892106E-09" izz="2.70628084081579E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/left_arm_J6_wrist_2_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/left_arm_J6_wrist_2_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="left_arm_J6_wrist_1_joint" type="revolute">
+      <origin xyz="-0.014617861117063 0.000363445365524961 -0.144926685249246" rpy="0 0 0" />
+      <parent link="left_arm_J5_Link" />
+      <child link="left_arm_J6_wrist_2_Link" />
+      <axis xyz="-0.999653517862736 0.0263219342878976 0" />
+      <limit lower="-0.174532" upper="0.174532" effort="30" velocity="1.5" />
+    </joint>
+    <link name="left_arm_J6_wrist_1_Link">
+      <inertial>
+        <origin xyz="-0.00053251 -0.020257 -0.053261" rpy="0 0 0" />
+        <mass value="0.23071" />
+        <inertia ixx="0.0001003" ixy="3.6223E-07" ixz="2.9589E-07" iyy="0.00014083" iyz="1.3248E-06" izz="8.9642E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/left_arm_J6_wrist_1_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/left_arm_J6_wrist_1_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="left_arm_J6_wrist_2_joint" type="revolute">
+      <origin xyz="0.0150907852779263 0.0175981025735489 0.000137424723846258" rpy="0 0 0" />
+      <parent link="left_arm_J6_wrist_2_Link" />
+      <child link="left_arm_J6_wrist_1_Link" />
+      <axis xyz="0.0263148047545619 0.999382756312623 0.0232731054162066" />
+      <limit lower="-0.08726" upper="0.08726" effort="30" velocity="1.5" />
+    </joint>
+    <!-- Left ROHand 5-finger dexterous hand is instantiated via s01_hands -->
+    <link name="left_arm_camer_Link">
+      <inertial>
+        <origin xyz="-0.00392601723579961 -0.000472567835013232 -1.24432108500432E-05" rpy="0 0 0" />
+        <mass value="0.00431780069221861" />
+        <inertia ixx="3.8961896372094E-07" ixy="8.75135545588159E-09" ixz="2.3043244396514E-10" iyy="3.17967501632316E-07" iyz="2.77367506613766E-11" izz="3.1691484660471E-07" />
+      </inertial>
+      <xacro:if value="${render_wrist_camera_housing}">
+        <visual>
+          <origin xyz="0 0 0" rpy="0 0 0" />
+          <geometry>
+            <mesh filename="package://haier_robot_urdf/meshes/left_arm_camer_Link.stl" />
+          </geometry>
+          <material name="">
+            <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+          </material>
+        </visual>
+        <collision>
+          <origin xyz="0 0 0" rpy="0 0 0" />
+          <geometry>
+            <mesh filename="package://s01_sim/meshes/collision/left_arm_camer_Link_0.stl" />
+          </geometry>
+        </collision>
+      </xacro:if>
+    </link>
+    <xacro:if value="${sim_wrist_camera_mount}">
+      <!-- SIM_WRIST_CAMERA_MOUNT:
+           Simulation-only unoccluded wrist-mounted camera configuration.
+           Parent link: left_arm_J6_wrist_1_Link (distal wrist link).
+           Origin relative to wrist: xyz="0.045 -0.038 -0.04" rpy="0.0 0.261799 0.0".
+           Gazebo +X optical axis points forward-down (+15 deg pitch) into the manipulation workspace.
+           Position x=0.045 clears the wrist collision mesh (max x=0.0399) and hand geometry,
+           completely eliminating self-occlusion while tracking wrist motion during manipulation.
+      -->
+      <joint name="left_arm_camer_joint" type="fixed">
+        <origin xyz="0.045 -0.038 -0.04" rpy="0.0 0.261799 0.0" />
+        <parent link="left_arm_J6_wrist_1_Link" />
+        <child link="left_arm_camer_Link" />
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${sim_wrist_camera_mount}">
+      <!-- RAW_HARDWARE_CALIBRATION (unmodified):
+           Preserved verbatim from physical robot URDF:
+           Parent link: left_arm_J5_Link (origin xyz="-0.00102475374266615 -0.0389180625024062 -0.117665080554566" rpy="0 1.5707963267949 0").
+           NOTE: Pitch of +1.570796 rad points Gazebo +X optical axis along forearm -Z into wrist/hand mesh (2.7cm ahead),
+           causing self-occlusion in simulation rendering. Retained for hardware calibration traceability.
+      -->
+      <joint name="left_arm_camer_joint" type="fixed">
+        <origin xyz="-0.00102475374266615 -0.0389180625024062 -0.117665080554566" rpy="0 1.5707963267949 0" />
+        <parent link="left_arm_J5_Link" />
+        <child link="left_arm_camer_Link" />
+      </joint>
+    </xacro:unless>
+    <link name="right_arm_base_Link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="0.001" />
+        <inertia ixx="1.6666667e-8" ixy="0" ixz="0" iyy="1.6666667e-8" iyz="0" izz="1.6666667e-8" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/right_arm_base_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/right_arm_base_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="right_arm_base_joint" type="fixed">
+      <origin xyz="0 -0.0918659886039161 0.881348377453337" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="right_arm_base_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="right_arm_J1_link">
+      <inertial>
+        <origin xyz="0.01161 -0.022152 0.0012847" rpy="0 0 0" />
+        <mass value="0.054967" />
+        <inertia ixx="4.1232E-05" ixy="1.7662E-06" ixz="1.2961E-06" iyy="3.6647E-05" iyz="2.2954E-07" izz="4.3064E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/right_arm_J1_link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.79216 0.81961 0.93333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/right_arm_J1_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="right_arm_J1_joint" type="revolute">
+      <origin xyz="0 -0.0463340113960876 0.000328455122310722" rpy="0 0 0" />
+      <parent link="right_arm_base_Link" />
+      <child link="right_arm_J1_link" />
+      <axis xyz="0 -1 0" />
+      <limit lower="-1.0467" upper="3.14" effort="30" velocity="1.5" />
+    </joint>
+    <link name="right_arm_J2_link">
+      <inertial>
+        <origin xyz="-0.0327620024408298 -0.00293842565045382 -0.0357585976055913" rpy="0 0 0" />
+        <mass value="0.216282757477119" />
+        <inertia ixx="0.000353742417292084" ixy="4.36095347734288E-08" ixz="4.66628973793271E-05" iyy="0.000303528578336449" iyz="7.05214931241952E-06" izz="0.000133961395103139" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/right_arm_J2_link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/right_arm_J2_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="right_arm_J2_joint" type="revolute">
+      <origin xyz="0.0359499999999976 -0.0502000000002632 0" rpy="0 0 0" />
+      <parent link="right_arm_J1_link" />
+      <child link="right_arm_J2_link" />
+      <axis xyz="-1 0 0" />
+      <limit lower="0.052" upper="1.744" effort="30" velocity="1.5" />
+    </joint>
+    <link name="right_arm_J3_link">
+      <inertial>
+        <origin xyz="-0.00137105710246993 -0.00440992721538985 -0.0904661381904192" rpy="0 0 0" />
+        <mass value="0.210516577073397" />
+        <inertia ixx="0.000419997864193585" ixy="4.89166784743923E-07" ixz="-1.91580155738012E-05" iyy="0.000499207278248301" iyz="2.28724634411396E-05" izz="0.000115563711711444" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/right_arm_J3_link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/right_arm_J3_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="right_arm_J3_joint" type="revolute">
+      <origin xyz="-0.0359499999999718 0 -0.103640000000194" rpy="0 0 0" />
+      <parent link="right_arm_J2_link" />
+      <child link="right_arm_J3_link" />
+      <axis xyz="0 0 -1" />
+      <limit lower="-0.785" upper="0.785" effort="30" velocity="1.5" />
+    </joint>
+    <link name="right_arm_J4_link">
+      <inertial>
+        <origin xyz="0.000894680523865671 0.0208580283025532 -0.0382565658848419" rpy="0 0 0" />
+        <mass value="0.145396736309543" />
+        <inertia ixx="0.000161822497670608" ixy="-4.10830502809987E-08" ixz="1.2493441923322E-05" iyy="0.000204682214139406" iyz="-7.66878848470948E-07" izz="6.81002651179984E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/right_arm_J4_link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/right_arm_J4_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="right_arm_J4_joint" type="revolute">
+      <origin xyz="-0.00299999999999942 -0.0200047678608236 -0.151506597588636" rpy="0 0 0" />
+      <parent link="right_arm_J3_link" />
+      <child link="right_arm_J4_link" />
+      <axis xyz="0 -0.999999713966337 -0.00075635127082686" />
+      <limit lower="0.035" upper="1.57" effort="30" velocity="1.5" />
+    </joint>
+    <link name="right_arm_J5_link">
+      <inertial>
+        <origin xyz="0.00459297383270222 0.00202187458101885 -0.0528029381391258" rpy="0 0 0" />
+        <mass value="0.130853690598271" />
+        <inertia ixx="0.000182936042492985" ixy="-5.87753366537189E-07" ixz="-4.34877959223845E-06" iyy="0.000220557048252545" iyz="1.36126266107588E-05" izz="6.74466492776097E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/right_arm_J5_link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/right_arm_J5_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="right_arm_J5_joint" type="revolute">
+      <origin xyz="0.00075251581395238 0.0217039810109591 -0.0965674184162776" rpy="0 0 0" />
+      <parent link="right_arm_J4_link" />
+      <child link="right_arm_J5_link" />
+      <axis xyz="0 0.000756351271119008 -0.999999713966336" />
+      <limit lower="-1.396" upper="1.396" effort="30" velocity="1.5" />
+    </joint>
+    <link name="right_arm_J6_wrist_2_Link">
+      <inertial>
+        <origin xyz="0.017426 -0.0031836 7.4935E-05" rpy="0 0 0" />
+        <mass value="0.0016216" />
+        <inertia ixx="8.6496E-08" ixy="-8.5908E-10" ixz="-1.4941E-11" iyy="1.9373E-07" iyz="1.7326E-09" izz="2.7063E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/right_arm_J6_wrist_2_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.79216 0.81961 0.93333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/right_arm_J6_wrist_2_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="right_arm_J6_wrist_1_joint" type="revolute">
+      <origin xyz="-0.0146535592464284 -0.00126944530950435 -0.133227191625671" rpy="0 0 0" />
+      <parent link="right_arm_J5_link" />
+      <child link="right_arm_J6_wrist_2_Link" />
+      <axis xyz="-0.999967967671039 -0.00800397371333912 0" />
+      <limit lower="-0.174532" upper="0.174532" effort="30" velocity="1.5" />
+    </joint>
+    <link name="right_arm_J6_wrist_1_Link">
+      <inertial>
+        <origin xyz="-0.000143278064638774 0.0178323946285569 -0.0534710596106646" rpy="0 0 0" />
+        <mass value="0.230708336897282" />
+        <inertia ixx="0.000100318307060796" ixy="-1.02882935633654E-06" ixz="-2.51021988309617E-07" iyy="0.00014080829607988" iyz="-1.29548908429277E-06" izz="8.96403454899076E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/right_arm_J6_wrist_1_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/right_arm_J6_wrist_1_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="right_arm_J6_wrist_2_joint" type="revolute">
+      <origin xyz="0.017523470663338 -0.0153563046408866 0.000349118473115917" rpy="0 0 0" />
+      <parent link="right_arm_J6_wrist_2_Link" />
+      <child link="right_arm_J6_wrist_1_Link" />
+      <axis xyz="0.00800180811485906 -0.999714437643671 0.0225169765664205" />
+      <limit lower="-0.08726" upper="0.08726" effort="30" velocity="1.5" />
+    </joint>
+    <!-- Right ROHand 5-finger dexterous hand is instantiated via s01_hands -->
+    <link name="right_arm_camer_Link">
+      <inertial>
+        <origin xyz="-0.0113732641958303 0.00136068446227564 -1.09600854102526E-05" rpy="0 0 0" />
+        <mass value="0.00431780069221862" />
+        <inertia ixx="3.89632165089922E-07" ixy="-8.69990509821953E-09" ixz="7.00762782122081E-11" iyy="3.17954963070835E-07" iyz="-8.3838466508669E-12" izz="3.16914183797215E-07" />
+      </inertial>
+      <xacro:if value="${render_wrist_camera_housing}">
+        <visual>
+          <origin xyz="0 0 0" rpy="0 0 0" />
+          <geometry>
+            <mesh filename="package://haier_robot_urdf/meshes/right_arm_camer_Link.stl" />
+          </geometry>
+          <material name="">
+            <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+          </material>
+        </visual>
+        <collision>
+          <origin xyz="0 0 0" rpy="0 0 0" />
+          <geometry>
+            <mesh filename="package://s01_sim/meshes/collision/right_arm_camer_Link_0.stl" />
+          </geometry>
+        </collision>
+      </xacro:if>
+    </link>
+    <xacro:if value="${sim_wrist_camera_mount}">
+      <!-- SIM_WRIST_CAMERA_MOUNT:
+           Simulation-only unoccluded wrist-mounted camera configuration.
+           Parent link: right_arm_J6_wrist_1_Link (distal wrist link).
+           Origin relative to wrist: xyz="0.045 0.038 -0.04" rpy="0.0 0.261799 0.0".
+           Gazebo +X optical axis points forward-down (+15 deg pitch) into the manipulation workspace.
+           Position x=0.045 clears the wrist collision mesh (max x=0.0399) and hand geometry,
+           completely eliminating self-occlusion while tracking wrist motion during manipulation.
+      -->
+      <joint name="right_arm_camer_joint" type="fixed">
+        <origin xyz="0.045 0.038 -0.04" rpy="0.0 0.261799 0.0" />
+        <parent link="right_arm_J6_wrist_1_Link" />
+        <child link="right_arm_camer_Link" />
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${sim_wrist_camera_mount}">
+      <!-- RAW_HARDWARE_CALIBRATION (unmodified):
+           Preserved verbatim from physical robot URDF:
+           Parent link: right_arm_J5_link (origin xyz="0.00244145253897621 0.0368885606896082 -0.113383437494276" rpy="0 1.5707963267949 0").
+           NOTE: Pitch of +1.570796 rad points Gazebo +X optical axis along forearm -Z into wrist/hand mesh (2.7cm ahead),
+           causing self-occlusion in simulation rendering. Retained for hardware calibration traceability.
+      -->
+      <joint name="right_arm_camer_joint" type="fixed">
+        <origin xyz="0.00244145253897621 0.0368885606896082 -0.113383437494276" rpy="0 1.5707963267949 0" />
+        <parent link="right_arm_J5_link" />
+        <child link="right_arm_camer_Link" />
+      </joint>
+    </xacro:unless>
+    <link name="right_joint8_Link" />
+    <joint name="right_joint8" type="fixed">
+      <origin xyz="0.0 0.05 -0.11" rpy="0.0 0.0 0.0" />
+      <parent link="right_arm_J6_wrist_1_Link" />
+      <child link="right_joint8_Link" />
+    </joint>
+    <link name="left_joint8_Link" />
+    <joint name="left_joint8" type="fixed">
+      <origin xyz="0.0 -0.05 -0.11" rpy="0.0 0.0 0.0" />
+      <parent link="left_arm_J6_wrist_1_Link" />
+      <child link="left_joint8_Link" />
+    </joint>
+    <link name="left_arm_camer_Link_optical" />
+    <joint name="left_arm_camer_Link_optical_joint" type="fixed">
+      <parent link="left_arm_camer_Link" />
+      <child link="left_arm_camer_Link_optical" />
+      <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679" />
+    </joint>
+    <link name="right_arm_camer_Link_optical" />
+    <joint name="right_arm_camer_Link_optical_joint" type="fixed">
+      <parent link="right_arm_camer_Link" />
+      <child link="right_arm_camer_Link_optical" />
+      <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679" />
+    </joint>
+    <!-- ROHand 5-finger dexterous hands on left and right wrists -->
+    <xacro:s01_hands hand_collision_profile="${hand_collision_profile}" />
+  </xacro:macro>
+</robot>

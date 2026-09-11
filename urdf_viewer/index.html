@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>海尔 S01 机器人 URDF 实物 CAD 3D 动力学检视系统</title>
+  
+  <!-- Apple Typography & FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="style.css?v=20260904_v5">
+</head>
+<body>
+  <div id="app-container">
+    
+    <!-- LEFT SIDEBAR: Controls, Pose Presets, Arms, Hierarchy & Layers -->
+    <aside id="sidebar-left" class="panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <i class="fa-brands fa-apple" style="font-size:19px; color:var(--text-primary);"></i>
+          <span id="main-model-title">Haier S01 · ROHand 五指</span>
+        </div>
+        <span class="badge badge-green" id="badge-model-links">96 LINKS</span>
+      </div>
+
+      <!-- Model Version Switcher Segmented Control -->
+      <div class="model-switch-wrapper">
+        <div class="model-segmented-control">
+          <button id="btn-model-5dof" class="model-seg-btn active" title="加载搭载傲意 ROHand LiteS 五指灵巧手模型">
+            <i class="fa-solid fa-hand"></i> ROHand 五指 (96L)
+          </button>
+          <button id="btn-model-3dof" class="model-seg-btn" title="加载经典三指夹爪模型">
+            <i class="fa-solid fa-hand-back-fist"></i> 经典三指 (49L)
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs (Cupertino Segmented Control Style) -->
+      <nav class="tab-nav">
+        <button class="tab-btn active" data-tab="tab-motion" title="动作与姿态"><i class="fa-solid fa-play"></i> 姿态</button>
+        <button class="tab-btn" data-tab="tab-arms" title="双机械臂与灵巧手"><i class="fa-solid fa-hand"></i> 双臂</button>
+        <button class="tab-btn" data-tab="tab-sensors" title="传感器与标定"><i class="fa-solid fa-satellite-dish"></i> 传感</button>
+        <button class="tab-btn" data-tab="tab-tree" title="连杆拓扑树"><i class="fa-solid fa-sitemap"></i> 拓扑</button>
+        <button class="tab-btn" data-tab="tab-layers" title="图层控制"><i class="fa-solid fa-layer-group"></i> 图层</button>
+      </nav>
+
+      <!-- TAB 1: Motion, Poses & Presets -->
+      <div id="tab-motion" class="tab-content active">
+        <!-- 1. 服务互动姿态 (Service Interaction Poses) -->
+        <div class="section">
+          <div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span><i class="fa-solid fa-heart-circle-check text-blue"></i> 服务互动姿态 (Service Interaction)</span>
+            <span class="badge badge-purple">仿人生动</span>
+          </div>
+          <div class="preset-grid" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 8px;">
+            <button class="preset-btn" id="preset-bow">
+              <i class="fa-solid fa-person-praying text-blue"></i>
+              <span>鞠躬迎宾致意</span>
+            </button>
+            <button class="preset-btn" id="preset-guide">
+              <i class="fa-solid fa-compass-drafting text-blue"></i>
+              <span>展厅导览指向</span>
+            </button>
+            <button class="preset-btn" id="preset-heart">
+              <i class="fa-solid fa-heart" style="color:#ff2d55;"></i>
+              <span>拍照比心互动</span>
+            </button>
+            <button class="preset-btn" id="preset-wave">
+              <i class="fa-solid fa-hand-sparkles"></i>
+              <span>热情招手致意</span>
+            </button>
+            <button class="preset-btn" id="preset-welcome">
+              <i class="fa-solid fa-hands-holding"></i>
+              <span>双臂迎宾展示</span>
+            </button>
+            <button class="preset-btn" id="preset-taichi">
+              <i class="fa-solid fa-water"></i>
+              <span>太极韵律舞姿</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. 底盘机动与操控预设 -->
+        <div class="section">
+          <div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span><i class="fa-solid fa-gauge-high"></i> 底盘与动作预设</span>
+            <span class="badge badge-blue">驱动控制</span>
+          </div>
+          <div class="preset-grid" style="grid-template-columns: repeat(3, 1fr);">
+            <button class="preset-btn" id="preset-drive">
+              <i class="fa-solid fa-car-side"></i>
+              <span>底盘巡航移动</span>
+            </button>
+            <button class="preset-btn" id="preset-grasp">
+              <i class="fa-solid fa-hand-back-fist"></i>
+              <span>双手抓握循环</span>
+            </button>
+            <button class="preset-btn active" id="preset-manual">
+              <i class="fa-solid fa-sliders"></i>
+              <span>完全手动调参</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Virtual Joystick & Drive Controls -->
+        <div class="section">
+          <div class="section-title"><i class="fa-solid fa-gamepad"></i> 虚拟底盘遥控</div>
+          <div class="card joystick-card">
+            <div class="apple-controller">
+              <div class="apple-dpad">
+                <button class="dpad-btn dpad-up" id="btn-drive-fwd" title="前进 (每次 +0.15 m/s)">
+                  <i class="fa-solid fa-chevron-up"></i>
+                  <span>前进</span>
+                </button>
+                <div class="dpad-row">
+                  <button class="dpad-btn dpad-left" id="btn-drive-left" title="左转 (每次 +0.3 rad/s)">
+                    <i class="fa-solid fa-rotate-left"></i>
+                    <span>左转</span>
+                  </button>
+                  <button class="dpad-center-btn" id="btn-drive-stop" title="急停 (驻车制动)">
+                    <i class="fa-solid fa-hand"></i>
+                    <span>急停</span>
+                  </button>
+                  <button class="dpad-btn dpad-right" id="btn-drive-right" title="右转 (每次 -0.3 rad/s)">
+                    <i class="fa-solid fa-rotate-right"></i>
+                    <span>右转</span>
+                  </button>
+                </div>
+                <button class="dpad-btn dpad-down" id="btn-drive-rev" title="后退 (每次 -0.15 m/s)">
+                  <i class="fa-solid fa-chevron-down"></i>
+                  <span>后退</span>
+                </button>
+              </div>
+
+              <div class="controller-actions">
+                <button class="action-pill" id="btn-quick-stop"><i class="fa-solid fa-ban text-red"></i> 速度归零</button>
+                <button class="action-pill" id="btn-quick-cruise"><i class="fa-solid fa-forward text-blue"></i> 0.3m/s 巡航</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Drive Velocities -->
+        <div class="section">
+          <div class="section-title"><i class="fa-solid fa-gauge-high"></i> 底盘速度控制</div>
+          
+          <div class="control-group">
+            <div class="control-label-row">
+              <span class="control-name"><i class="fa-solid fa-tachometer-alt text-blue"></i> 巡航线速度 (Linear X)</span>
+              <span class="control-val" id="val-linear-vel">0.00 m/s</span>
+            </div>
+            <input type="range" id="slider-linear-vel" min="-0.8" max="0.8" step="0.05" value="0.00">
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <span class="control-name"><i class="fa-solid fa-compass text-blue"></i> 转向角速度 (Angular Z)</span>
+              <span class="control-val" id="val-angular-vel">0.00 rad/s</span>
+            </div>
+            <input type="range" id="slider-angular-vel" min="-1.5" max="1.5" step="0.05" value="0.00">
+          </div>
+        </div>
+
+        <!-- Odometry Trajectory Light Trail -->
+        <div class="section">
+          <div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span><i class="fa-solid fa-route text-blue"></i> 底盘行驶发光轨迹拖尾</span>
+            <span class="badge badge-green" id="badge-trail-status">发光弧线已启用</span>
+          </div>
+          <div class="card" style="padding: 10px 12px; background: rgba(255,255,255,0.03);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
+              <span style="font-size:12px; font-weight:500; color:var(--text-secondary); display:flex; align-items:center; gap:6px;">
+                <span class="status-indicator-dot online" style="background:#00f0ff; box-shadow:0 0 8px #00f0ff;"></span>
+                地面双车辙 + 霓虹发光光带
+              </span>
+              <div style="display:flex; gap:6px;">
+                <button class="action-pill" id="btn-toggle-trail" style="padding: 3px 9px; font-size:11px;"><i class="fa-solid fa-eye"></i> 隐藏轨迹</button>
+                <button class="action-pill" id="btn-clear-trail" style="padding: 3px 9px; font-size:11px;"><i class="fa-solid fa-trash-can"></i> 清除轨迹</button>
+                <button class="action-pill" id="btn-reset-pos" style="padding: 3px 9px; font-size:11px;"><i class="fa-solid fa-location-crosshairs"></i> 原点复位</button>
+              </div>
+            </div>
+            <div style="font-size:11px; color:var(--text-tertiary); display:flex; justify-content:space-between; align-items:center; background:rgba(0,113,227,0.06); padding:6px 10px; border-radius:var(--radius-sm); border:1px solid rgba(0,113,227,0.12);">
+              <span>里程: <span id="val-trail-dist" style="color:#00f0ff; font-weight:700; font-family:var(--font-mono, monospace);">0.00</span> m</span>
+              <span>点数: <span id="val-trail-count" style="color:var(--apple-blue); font-weight:600;">0</span> pts</span>
+              <span>特效: <span style="color:#34c759; font-weight:600;">Neon Ribbon 弧线</span></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Autonomous Patrol Navigation Presets -->
+        <div class="section">
+          <div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span><i class="fa-solid fa-draw-polygon text-blue"></i> 底盘自主巡航机动路线</span>
+            <span class="badge" id="badge-patrol-status">手动遥控</span>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:6px;">
+            <button class="patrol-route-btn" id="btn-patrol-figure8" title="双圆 8 字形无限回环巡检机动">
+              <i class="fa-solid fa-infinity text-blue" style="font-size:16px;"></i>
+              <span>8字回环巡检</span>
+            </button>
+            <button class="patrol-route-btn" id="btn-patrol-square" title="矩形封闭航点连续巡检">
+              <i class="fa-solid fa-square text-blue" style="font-size:15px;"></i>
+              <span>方块航点巡航</span>
+            </button>
+            <button class="patrol-route-btn" id="btn-patrol-slalom" title="大范围平滑正弦 S 弯蛇形避障">
+              <i class="fa-solid fa-water text-blue" style="font-size:15px;"></i>
+              <span>S形蛇形避障</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Wheel Rotation -->
+        <div class="section">
+          <div class="section-title"><i class="fa-solid fa-circle-notch"></i> 驱动轮连续旋转</div>
+          <div class="joint-card">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-circle-dot text-blue"></i> left_wheel_joint (左驱动轮)</span>
+              <span class="badge">连续旋转</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">转动角度</span>
+                <span class="control-val" id="val-wheel-l-angle">0.0°</span>
+              </div>
+              <input type="range" id="slider-wheel-l-angle" min="-360" max="360" step="1" value="0">
+            </div>
+          </div>
+
+          <div class="joint-card">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-circle-dot text-blue"></i> right_wheel_joint (右驱动轮)</span>
+              <span class="badge">连续旋转</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">转动角度</span>
+                <span class="control-val" id="val-wheel-r-angle">0.0°</span>
+              </div>
+              <input type="range" id="slider-wheel-r-angle" min="-360" max="360" step="1" value="0">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Arms & Hands -->
+      <div id="tab-arms" class="tab-content">
+        <!-- Head & Neck -->
+        <div class="section">
+          <div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span><i class="fa-solid fa-head-side-virus"></i> 头部与脖子控制</span>
+            <button class="btn-sm" id="btn-reset-head"><i class="fa-solid fa-rotate-left"></i> 回正</button>
+          </div>
+          <div class="joint-card">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-arrows-up-down text-blue"></i> bozi_joint (脖子俯仰节点)</span>
+              <span class="badge badge-purple">±20.0°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">俯仰角 (Pitch)</span>
+                <span class="control-val" id="val-bozi-pitch">0.0°</span>
+              </div>
+              <input type="range" id="slider-bozi-pitch" min="-20" max="20" step="0.5" value="0">
+            </div>
+          </div>
+        </div>
+
+        <!-- ROHand Classic Dexterous Gestures -->
+        <div class="section" id="section-rohand-gestures">
+          <div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span><i class="fa-solid fa-hand-sparkles text-blue"></i> <span id="label-gestures-title">ROHand 经典灵巧手势速选</span></span>
+            <div class="target-hand-toggle">
+              <button class="target-hand-btn active" id="btn-hand-target-both">双手</button>
+              <button class="target-hand-btn" id="btn-hand-target-l">左手</button>
+              <button class="target-hand-btn" id="btn-hand-target-r">右手</button>
+            </div>
+          </div>
+
+          <div class="gesture-grid">
+            <button class="gesture-card" id="gesture-rps" title="猜拳对战循环">
+              <span class="gesture-emoji">✊✌️🖐️</span>
+              <span class="gesture-title">猜拳循环</span>
+              <span class="gesture-sub">动态对决</span>
+            </button>
+            <button class="gesture-card" id="gesture-ok" title="OK 手势">
+              <span class="gesture-emoji">👌</span>
+              <span class="gesture-title">OK 手势</span>
+              <span class="gesture-sub">对环捏合</span>
+            </button>
+            <button class="gesture-card" id="gesture-heart" title="指尖比心">
+              <span class="gesture-emoji">🫰</span>
+              <span class="gesture-title">指尖比心</span>
+              <span class="gesture-sub">甜美心动</span>
+            </button>
+            <button class="gesture-card" id="gesture-thumb" title="点赞肯定">
+              <span class="gesture-emoji">👍</span>
+              <span class="gesture-title">点赞肯定</span>
+              <span class="gesture-sub">拇指高竖</span>
+            </button>
+            <button class="gesture-card" id="gesture-peace" title="胜利比耶">
+              <span class="gesture-emoji">✌️</span>
+              <span class="gesture-title">胜利比耶</span>
+              <span class="gesture-sub">双指展立</span>
+            </button>
+            <button class="gesture-card" id="gesture-pinch" title="精密对捏">
+              <span class="gesture-emoji">🤏</span>
+              <span class="gesture-title">精密对捏</span>
+              <span class="gesture-sub">指尖触碰</span>
+            </button>
+            <button class="gesture-card" id="gesture-rock" title="坚毅握拳">
+              <span class="gesture-emoji">✊</span>
+              <span class="gesture-title">坚毅握拳</span>
+              <span class="gesture-sub">紧密成拳</span>
+            </button>
+            <button class="gesture-card" id="gesture-open" title="一键全开">
+              <span class="gesture-emoji">🖐️</span>
+              <span class="gesture-title">一键全开</span>
+              <span class="gesture-sub" id="label-gesture-open-sub">五指舒展</span>
+            </button>
+          </div>
+
+          <!-- RPS Interactive Battle Deck -->
+          <div id="rps-interactive-bar" style="display:none; margin-top:10px; padding:12px; border-radius:var(--radius-md); background:linear-gradient(135deg, rgba(0,113,227,0.08), rgba(168,85,247,0.08)); border:1px solid rgba(0,113,227,0.22); flex-direction:column; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div style="font-size:12px; font-weight:600; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
+                <i class="fa-solid fa-gamepad text-blue"></i>
+                <span>猜拳对决小游戏</span>
+                <span class="badge badge-purple" id="rps-mode-badge">人机对战</span>
+              </div>
+              <div style="font-size:11.5px; font-weight:700; color:var(--text-secondary); background:rgba(0,0,0,0.04); padding:2px 8px; border-radius:12px;">
+                比分 <span id="rps-score-player" style="color:var(--apple-blue);">0</span> : <span id="rps-score-robot" style="color:#ff2d55;">0</span> 机器人
+              </div>
+            </div>
+
+            <!-- Status Announcement -->
+            <div id="rps-battle-banner" style="font-size:12px; font-weight:600; text-align:center; padding:6px; border-radius:var(--radius-sm); background:rgba(255,255,255,0.7); color:var(--text-primary); border:1px solid rgba(0,0,0,0.06); transition: all 0.25s ease;">
+              <span id="rps-current-text">请点击下方出拳，与机器人一决胜负！</span>
+            </div>
+
+            <!-- Player Choice Buttons -->
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px;">
+              <button class="rps-choice-btn" id="btn-rps-rock" style="padding:6px 4px; border-radius:var(--radius-sm); border:1px solid var(--apple-border); background:#ffffff; font-size:12px; font-weight:600; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px;">
+                <span style="font-size:16px;">✊</span>
+                <span>出石头</span>
+              </button>
+              <button class="rps-choice-btn" id="btn-rps-scissors" style="padding:6px 4px; border-radius:var(--radius-sm); border:1px solid var(--apple-border); background:#ffffff; font-size:12px; font-weight:600; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px;">
+                <span style="font-size:16px;">✌️</span>
+                <span>出剪刀</span>
+              </button>
+              <button class="rps-choice-btn" id="btn-rps-paper" style="padding:6px 4px; border-radius:var(--radius-sm); border:1px solid var(--apple-border); background:#ffffff; font-size:12px; font-weight:600; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px;">
+                <span style="font-size:16px;">🖐️</span>
+                <span>出布掌</span>
+              </button>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:10.5px; color:var(--text-tertiary); margin-top:2px;">
+              <button class="action-pill" id="btn-rps-toggle-auto" style="padding:2px 7px; font-size:10.5px;"><i class="fa-solid fa-arrows-rotate"></i> 切换为自动循环</button>
+              <button class="action-pill" id="btn-rps-reset-score" style="padding:2px 7px; font-size:10.5px;"><i class="fa-solid fa-rotate-left"></i> 重置比分</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Left Arm Controls -->
+        <div class="section">
+          <div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span><i class="fa-solid fa-robot"></i> 左机械臂 (6-DoF + 灵巧手)</span>
+            <button class="btn-sm" id="btn-reset-left-arm"><i class="fa-solid fa-rotate-left"></i> 复位待机</button>
+          </div>
+
+          <!-- Left Hand Master Grasp Slider -->
+          <div class="joint-card" style="border-left: 3px solid var(--apple-blue);">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-hand text-blue"></i> <span id="label-left-hand-title">左手五指高仿真抓握联动</span></span>
+              <span class="badge badge-green" id="badge-fingers-l">5 FINGERS (ROHand)</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">全手顺次抓握 (Master Grasp)</span>
+                <span class="control-val" id="val-left-grasp">0%</span>
+              </div>
+              <input type="range" id="slider-left-grasp" min="0" max="100" step="1" value="0">
+              <div id="hint-left-grasp-ticks" style="font-size:10px; color:var(--text-tertiary); margin-top:3px; display:flex; justify-content:space-between;">
+                <span>0% 开手</span>
+                <span>65% 四指握拳至大</span>
+                <span>100% 拇指内扣锁紧</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Left Hand Individual Finger Control Drawer (五指独立控制) -->
+          <div class="joint-card" id="card-l-single-fingers" style="background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.12); margin-top: -6px; margin-bottom: 12px; padding: 10px 12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
+              <span id="label-l-single-title" style="font-size:12px; font-weight:600; color:var(--text-secondary);"><i class="fa-solid fa-sliders"></i> 左手五指独立驱动微调</span>
+              <button class="btn-xs" id="btn-reset-l-fingers" style="font-size:10.5px; padding: 2px 8px; border-radius: 4px; background: rgba(255,255,255,0.08); border:none; color:var(--apple-blue); cursor:pointer;">一键张开</button>
+            </div>
+
+            <!-- Thumb Opposition (对掌) -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrows-left-right" style="font-size:10px; color:var(--apple-orange);"></i> 拇指对掌旋转 (Opposition)</span>
+                <span class="control-val" id="val-l-th-opp">8°</span>
+              </div>
+              <input type="range" id="slider-l-th-opp" min="0" max="60" step="1" value="8" style="height:4px;">
+            </div>
+
+            <!-- Thumb Flexion (曲屈) -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-hand-fist" style="font-size:10px; color:var(--apple-orange);"></i> 拇指指节内扣 (Thumb Flex)</span>
+                <span class="control-val" id="val-l-th-flex">0%</span>
+              </div>
+              <input type="range" id="slider-l-th-flex" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+
+            <!-- Index Finger -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrow-turn-down" style="font-size:10px; color:var(--apple-blue);"></i> 食指单独屈曲 (Index)</span>
+                <span class="control-val" id="val-l-if">0%</span>
+              </div>
+              <input type="range" id="slider-l-if" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+
+            <!-- Middle Finger -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrow-turn-down" style="font-size:10px; color:var(--apple-blue);"></i> 中指单独屈曲 (Middle)</span>
+                <span class="control-val" id="val-l-mf">0%</span>
+              </div>
+              <input type="range" id="slider-l-mf" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+
+            <!-- Ring Finger -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrow-turn-down" style="font-size:10px; color:var(--apple-blue);"></i> 无名指单独屈曲 (Ring)</span>
+                <span class="control-val" id="val-l-rf">0%</span>
+              </div>
+              <input type="range" id="slider-l-rf" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+
+            <!-- Little Finger -->
+            <div class="control-group" style="margin-bottom:2px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrow-turn-down" style="font-size:10px; color:var(--apple-blue);"></i> 小指单独屈曲 (Little)</span>
+                <span class="control-val" id="val-l-lf">0%</span>
+              </div>
+              <input type="range" id="slider-l-lf" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+          </div>
+
+          <!-- Left Arm J1 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>left_arm_J1_joint (肩部俯仰)</span>
+              <span class="badge">-60° ~ +100°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-l-j1">0.0°</span>
+              </div>
+              <input type="range" id="slider-l-j1" min="-60" max="100" step="1" value="0">
+            </div>
+          </div>
+
+          <!-- Left Arm J2 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>left_arm_J2_joint (肩部外展)</span>
+              <span class="badge">+3° ~ +100°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-l-j2">3.0°</span>
+              </div>
+              <input type="range" id="slider-l-j2" min="3" max="100" step="1" value="3">
+            </div>
+          </div>
+
+          <!-- Left Arm J3 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>left_arm_J3_joint (肩部自转)</span>
+              <span class="badge">±45°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-l-j3">0.0°</span>
+              </div>
+              <input type="range" id="slider-l-j3" min="-45" max="45" step="1" value="0">
+            </div>
+          </div>
+
+          <!-- Left Arm J4 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>left_arm_J4_joint (肘部屈曲)</span>
+              <span class="badge">+2° ~ +90°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-l-j4">2.0°</span>
+              </div>
+              <input type="range" id="slider-l-j4" min="2" max="90" step="1" value="2">
+            </div>
+          </div>
+
+          <!-- Left Arm J5 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>left_arm_J5_joint (小臂自转)</span>
+              <span class="badge">±80°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-l-j5">0.0°</span>
+              </div>
+              <input type="range" id="slider-l-j5" min="-80" max="80" step="1" value="0">
+            </div>
+          </div>
+
+          <!-- Left Arm J6 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>left_arm_J6_wrist_1_joint (腕部俯仰)</span>
+              <span class="badge">±30°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-l-j6">0.0°</span>
+              </div>
+              <input type="range" id="slider-l-j6" min="-30" max="30" step="1" value="0">
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Arm Controls -->
+        <div class="section">
+          <div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span><i class="fa-solid fa-robot"></i> 右机械臂 (6-DoF + 灵巧手)</span>
+            <button class="btn-sm" id="btn-reset-right-arm"><i class="fa-solid fa-rotate-left"></i> 复位待机</button>
+          </div>
+
+          <!-- Right Hand Master Grasp Slider -->
+          <div class="joint-card" style="border-left: 3px solid var(--apple-blue);">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-hand text-blue"></i> <span id="label-right-hand-title">右手五指高仿真抓握联动</span></span>
+              <span class="badge badge-green" id="badge-fingers-r">5 FINGERS (ROHand)</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">全手顺次抓握 (Master Grasp)</span>
+                <span class="control-val" id="val-right-grasp">0%</span>
+              </div>
+              <input type="range" id="slider-right-grasp" min="0" max="100" step="1" value="0">
+              <div id="hint-right-grasp-ticks" style="font-size:10px; color:var(--text-tertiary); margin-top:3px; display:flex; justify-content:space-between;">
+                <span>0% 开手</span>
+                <span>65% 四指握拳至大</span>
+                <span>100% 拇指内扣锁紧</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Hand Individual Finger Control Drawer (五指独立控制) -->
+          <div class="joint-card" id="card-r-single-fingers" style="background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.12); margin-top: -6px; margin-bottom: 12px; padding: 10px 12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
+              <span id="label-r-single-title" style="font-size:12px; font-weight:600; color:var(--text-secondary);"><i class="fa-solid fa-sliders"></i> 右手五指独立驱动微调</span>
+              <button class="btn-xs" id="btn-reset-r-fingers" style="font-size:10.5px; padding: 2px 8px; border-radius: 4px; background: rgba(255,255,255,0.08); border:none; color:var(--apple-blue); cursor:pointer;">一键张开</button>
+            </div>
+
+            <!-- Thumb Opposition (对掌) -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrows-left-right" style="font-size:10px; color:var(--apple-orange);"></i> 拇指对掌旋转 (Opposition)</span>
+                <span class="control-val" id="val-r-th-opp">8°</span>
+              </div>
+              <input type="range" id="slider-r-th-opp" min="0" max="60" step="1" value="8" style="height:4px;">
+            </div>
+
+            <!-- Thumb Flexion (曲屈) -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-hand-fist" style="font-size:10px; color:var(--apple-orange);"></i> 拇指指节内扣 (Thumb Flex)</span>
+                <span class="control-val" id="val-r-th-flex">0%</span>
+              </div>
+              <input type="range" id="slider-r-th-flex" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+
+            <!-- Index Finger -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrow-turn-down" style="font-size:10px; color:var(--apple-blue);"></i> 食指单独屈曲 (Index)</span>
+                <span class="control-val" id="val-r-if">0%</span>
+              </div>
+              <input type="range" id="slider-r-if" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+
+            <!-- Middle Finger -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrow-turn-down" style="font-size:10px; color:var(--apple-blue);"></i> 中指单独屈曲 (Middle)</span>
+                <span class="control-val" id="val-r-mf">0%</span>
+              </div>
+              <input type="range" id="slider-r-mf" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+
+            <!-- Ring Finger -->
+            <div class="control-group" style="margin-bottom:6px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrow-turn-down" style="font-size:10px; color:var(--apple-blue);"></i> 无名指单独屈曲 (Ring)</span>
+                <span class="control-val" id="val-r-rf">0%</span>
+              </div>
+              <input type="range" id="slider-r-rf" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+
+            <!-- Little Finger -->
+            <div class="control-group" style="margin-bottom:2px;">
+              <div class="control-label-row" style="font-size:11px;">
+                <span class="control-name"><i class="fa-solid fa-arrow-turn-down" style="font-size:10px; color:var(--apple-blue);"></i> 小指单独屈曲 (Little)</span>
+                <span class="control-val" id="val-r-lf">0%</span>
+              </div>
+              <input type="range" id="slider-r-lf" min="0" max="100" step="1" value="0" style="height:4px;">
+            </div>
+          </div>
+
+          <!-- Right Arm J1 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>right_arm_J1_joint (肩部俯仰)</span>
+              <span class="badge">-60° ~ +100°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-r-j1">0.0°</span>
+              </div>
+              <input type="range" id="slider-r-j1" min="-60" max="100" step="1" value="0">
+            </div>
+          </div>
+
+          <!-- Right Arm J2 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>right_arm_J2_joint (肩部外展)</span>
+              <span class="badge">+3° ~ +100°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-r-j2">3.0°</span>
+              </div>
+              <input type="range" id="slider-r-j2" min="3" max="100" step="1" value="3">
+            </div>
+          </div>
+
+          <!-- Right Arm J3 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>right_arm_J3_joint (肩部自转)</span>
+              <span class="badge">±45°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-r-j3">0.0°</span>
+              </div>
+              <input type="range" id="slider-r-j3" min="-45" max="45" step="1" value="0">
+            </div>
+          </div>
+
+          <!-- Right Arm J4 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>right_arm_J4_link (肘部屈曲)</span>
+              <span class="badge">+2° ~ +90°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-r-j4">2.0°</span>
+              </div>
+              <input type="range" id="slider-r-j4" min="2" max="90" step="1" value="2">
+            </div>
+          </div>
+
+          <!-- Right Arm J5 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>right_arm_J5_link (小臂自转)</span>
+              <span class="badge">±80°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-r-j5">0.0°</span>
+              </div>
+              <input type="range" id="slider-r-j5" min="-80" max="80" step="1" value="0">
+            </div>
+          </div>
+
+          <!-- Right Arm J6 -->
+          <div class="joint-card">
+            <div class="joint-header">
+              <span>right_arm_J6_wrist_1_joint (腕部俯仰)</span>
+              <span class="badge">±30°</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">角度</span>
+                <span class="control-val" id="val-r-j6">0.0°</span>
+              </div>
+              <input type="range" id="slider-r-j6" min="-30" max="30" step="1" value="0">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Sensors & Calibration -->
+      <div id="tab-sensors" class="tab-content">
+        <div class="section">
+          <div class="section-title"><i class="fa-solid fa-video"></i> 双目深度相机安装姿态</div>
+          
+          <div class="joint-card">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-camera text-orange"></i> camer2_joint (下深度相机 RGB-D 1)</span>
+              <span class="badge badge-purple">实物标定</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">安装俯仰角 (Pitch)</span>
+                <span class="control-val" id="val-cam2-pitch">-60.0°</span>
+              </div>
+              <input type="range" id="slider-cam2-pitch" min="-90" max="30" step="1" value="-60">
+            </div>
+          </div>
+
+          <div class="joint-card">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-camera text-blue"></i> camer1_joint (上深度相机 RGB-D 2)</span>
+              <span class="badge badge-purple">实物标定</span>
+            </div>
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-name">安装俯仰角 (Pitch)</span>
+                <span class="control-val" id="val-cam1-pitch">47.0°</span>
+              </div>
+              <input type="range" id="slider-cam1-pitch" min="-30" max="90" step="1" value="47">
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-title"><i class="fa-solid fa-circle-nodes"></i> 激光雷达与超声波</div>
+          <div class="joint-card">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-satellite text-blue"></i> leidar_Link (Bluesea 激光雷达)</span>
+              <span class="badge">360° 扫描</span>
+            </div>
+            <div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">
+              安装位置：X=0.1425m, Y=0.0m, Z=0.0842m<br>
+              支持 360° 激光测距点云环与旋转扫描光束。
+            </div>
+          </div>
+
+          <div class="joint-card">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-rss text-blue"></i> chaosheng_Link / hongwai_Link</span>
+            </div>
+            <div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">
+              前向超声波避障 (Z=0.021m) 与后向红外回充对接传感器 (Z=0.032m)。
+            </div>
+          </div>
+
+          <div class="joint-card">
+            <div class="joint-header">
+              <span><i class="fa-solid fa-shield-halved text-red"></i> xuanya1 ~ xuanya4 (4路防跌落悬崖)</span>
+            </div>
+            <div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">
+              分布于底盘四角 (Z=-0.034m)，垂直向下发射高精红外探测光束。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: Kinematics Hierarchy Tree -->
+      <div id="tab-tree" class="tab-content">
+        <div class="section">
+          <div class="section-title"><i class="fa-solid fa-sitemap"></i> 真实 URDF 坐标系树形拓扑 <span id="tree-link-count">(96 连杆)</span></div>
+          <div id="kinematics-tree-container">
+            <!-- Dynamically populated 49 links tree -->
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: Layers & Visual Elements -->
+      <div id="tab-layers" class="tab-content">
+        <div class="section">
+          <div class="section-title"><i class="fa-solid fa-eye"></i> 几何与渲染图层</div>
+          
+          <div class="layer-row">
+            <div class="layer-info">
+              <div class="layer-color-dot" style="background:#0071e3;"></div>
+              <span>CAD 高精度实物网格 (STL Meshes)</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="layer-meshes" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="layer-row">
+            <div class="layer-info">
+              <div class="layer-color-dot" style="background:#8e8e93;"></div>
+              <span>驱动轮与悬挂机构</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="layer-wheels" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="layer-row">
+            <div class="layer-info">
+              <div class="layer-color-dot" style="background:#0071e3;"></div>
+              <span>360° 激光雷达扫描光环与光束</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="layer-lidar" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="layer-row">
+            <div class="layer-info">
+              <div class="layer-color-dot" style="background:#ff9500;"></div>
+              <span>深度相机视场角视锥 (FOV)</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="layer-cameras" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="layer-row">
+            <div class="layer-info">
+              <div class="layer-color-dot" style="background:#0071e3;"></div>
+              <span>超声波与红外声纳脉冲</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="layer-ultrasonic" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="layer-row">
+            <div class="layer-info">
+              <div class="layer-color-dot" style="background:#ff3b30;"></div>
+              <span>4路悬崖防跌落地面红外光斑</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="layer-cliffs" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="layer-row">
+            <div class="layer-info">
+              <div class="layer-color-dot" style="background:#34c759;"></div>
+              <span>TF 坐标系轴向标示 (XYZ)</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="layer-tf" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="layer-row">
+            <div class="layer-info">
+              <div class="layer-color-dot" style="background:#86868b;"></div>
+              <span>工作室基准面网格</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="layer-grid" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="layer-row">
+            <div class="layer-info">
+              <div class="layer-color-dot" style="background:#1d1d1f;"></div>
+              <span>结构线框模式 (Wireframe)</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="layer-wireframe">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER VIEWPORT: Three.js 3D Canvas -->
+    <main id="canvas-container">
+      <div id="webgl-canvas"></div>
+
+      <!-- Top Floating View Bar (Cupertino Segmented Style) -->
+      <div id="view-controls-bar">
+        <button class="view-btn active" id="btn-cam-iso"><i class="fa-solid fa-cube"></i> 透视 3D</button>
+        <button class="view-btn" id="btn-cam-front"><i class="fa-solid fa-arrows-to-dot"></i> 正视 (X)</button>
+        <button class="view-btn" id="btn-cam-top"><i class="fa-solid fa-arrow-down"></i> 俯视 (Z)</button>
+        <button class="view-btn" id="btn-cam-side"><i class="fa-solid fa-arrow-right"></i> 侧视 (Y)</button>
+        <span class="view-divider"></span>
+        <button class="view-btn" id="btn-cam-reset" title="复位视角与居中"><i class="fa-solid fa-arrows-to-circle"></i> 聚焦居中</button>
+        <button class="view-btn" id="btn-cam-arena" title="俯瞰 120m 展厅与测试大地图全貌"><i class="fa-solid fa-map"></i> 场地全貌</button>
+        <span class="view-divider"></span>
+        <button class="view-btn" id="btn-export-ros2" title="导出当前全身姿态为 ROS2 话题与 YAML 配置"><i class="fa-solid fa-code" style="color:var(--apple-blue);"></i> 导出ROS2</button>
+        <button class="view-btn" id="btn-take-snapshot" title="导出当前视口 4K 高清透明无损快照"><i class="fa-solid fa-camera" style="color:var(--apple-purple);"></i> 高清快照</button>
+      </div>
+
+      <!-- Bottom Floating Status Bar (iOS Dynamic Island Style) -->
+      <div id="bottom-hud">
+        <div class="hud-item">
+          <i class="fa-solid fa-gauge-simple text-blue"></i>
+          <span>线速:</span>
+          <strong id="hud-linear">0.00 m/s</strong>
+        </div>
+        <div class="hud-item">
+          <i class="fa-solid fa-rotate text-blue"></i>
+          <span>角速:</span>
+          <strong id="hud-angular">0.00 rad/s (直行 ⬆)</strong>
+        </div>
+        <div class="hud-item">
+          <i class="fa-solid fa-circle-notch text-blue"></i>
+          <span>左右轮速:</span>
+          <strong id="hud-rpm">0 / 0 RPM</strong>
+        </div>
+        <div class="hud-item">
+          <i class="fa-solid fa-microchip text-blue"></i>
+          <span>状态:</span>
+          <strong id="hud-load-status">实物模型加载完成</strong>
+        </div>
+        <div class="hud-item">
+          <i class="fa-solid fa-crosshairs text-blue"></i>
+          <span>选中连杆:</span>
+          <strong id="hud-active-link">base_link</strong>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT SIDEBAR: URDF Inspector & Source Code -->
+    <aside id="sidebar-right" class="panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <i class="fa-solid fa-code" style="color:var(--apple-blue);"></i>
+          <span>真实 URDF 联动检视</span>
+        </div>
+        <span class="badge" id="badge-total-links">96 LINKS</span>
+      </div>
+
+      <div style="flex:1; overflow-y:auto; padding:16px;">
+        <!-- Active Link Properties -->
+        <div class="section">
+          <div class="section-title"><i class="fa-solid fa-info-circle"></i> 构件实物规格</div>
+          <div class="card" id="active-link-card">
+            <div style="font-weight:600; font-size:14px; color:var(--apple-blue); margin-bottom:4px;" id="insp-name">base_link</div>
+            <table class="prop-table">
+              <tr>
+                <td>构件类型</td>
+                <td id="insp-type">SolidWorks CAD Rigidbody</td>
+              </tr>
+              <tr>
+                <td>CAD 网格</td>
+                <td id="insp-mesh">base_link.stl</td>
+              </tr>
+              <tr>
+                <td>父级关节</td>
+                <td id="insp-joint">base_footprint_joint (fixed)</td>
+              </tr>
+              <tr>
+                <td>父级坐标系</td>
+                <td id="insp-parent">base_footprint</td>
+              </tr>
+              <tr>
+                <td>安装坐标 (xyz)</td>
+                <td id="insp-xyz">0 0 0.001 m</td>
+              </tr>
+              <tr>
+                <td>安装欧拉角 (rpy)</td>
+                <td id="insp-rpy">0 0 0 rad</td>
+              </tr>
+              <tr>
+                <td>旋转轴向 (axis)</td>
+                <td id="insp-axis">0 0 0</td>
+              </tr>
+              <tr>
+                <td>关节限位 (limits)</td>
+                <td id="insp-limits">None (Fixed)</td>
+              </tr>
+            </table>
+          </div>
+        </div>
+
+        <!-- Full URDF XML Source Code -->
+        <div class="section" style="margin-bottom:0;">
+          <div class="section-title"><i class="fa-solid fa-file-code"></i> <span id="urdf-title-text">haier_robot_5dof_hand.urdf 源码 (3410 行)</span></div>
+          <div id="urdf-code-container">
+            <!-- Dynamically populated code lines with syntax highlighting -->
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ROS2 Export Modal Dialog -->
+  <div class="modal-overlay" id="modal-ros2-export">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">
+          <i class="fa-solid fa-robot text-blue"></i>
+          <span>ROS2 全身姿态控制指令与配置导出</span>
+        </div>
+        <button class="modal-close-btn" id="btn-close-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div style="color:var(--text-secondary); margin-bottom:10px; font-size:12px;">
+          当前仿真检视器中已校准的全身关节弧度值已实时提取完毕。您可以直接复制终端命令在实物机器人或 ROS2 仿真器中发布控制话题。
+        </div>
+
+        <div style="font-weight:600; font-size:12px; margin-bottom:4px; display:flex; justify-content:space-between; align-items:center;">
+          <span>1. ROS2 终端发布命令 (ros2 topic pub)</span>
+          <span class="badge badge-blue">JointTrajectory</span>
+        </div>
+        <div class="code-box">
+          <button class="code-box-copy" id="btn-copy-ros2-cmd"><i class="fa-solid fa-copy"></i> 复制命令</button>
+          <pre id="code-ros2-cmd" style="margin:0;"></pre>
+        </div>
+
+        <div style="font-weight:600; font-size:12px; margin-bottom:4px; display:flex; justify-content:space-between; align-items:center;">
+          <span>2. 关节位姿 YAML 字典 (Joint Positions YAML)</span>
+          <span class="badge badge-purple">Param YAML</span>
+        </div>
+        <div class="code-box">
+          <button class="code-box-copy" id="btn-copy-ros2-yaml"><i class="fa-solid fa-copy"></i> 复制 YAML</button>
+          <pre id="code-ros2-yaml" style="margin:0;"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Toast Notification -->
+  <div class="toast-msg" id="toast-msg">
+    <i class="fa-solid fa-circle-check" style="color:var(--apple-green);"></i>
+    <span id="toast-text">已成功复制到剪贴板！</span>
+  </div>
+
+  <!-- Three.js + STLLoader + Model Data + App -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="STLLoader.js"></script>
+  <script src="haier_robot_data.js"></script>
+  <script src="haier_robot_5dof_data.js"></script>
+  <script src="app.js?v=20260904_arena_cruise"></script>
+</body>
+</html>

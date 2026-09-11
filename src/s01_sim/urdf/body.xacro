@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:include filename="core.xacro" />
+  <xacro:include filename="arms.xacro" />
+  <xacro:include filename="sensors_frames.xacro" />
+  <xacro:macro name="s01_body" params="sim_down_rgbd_mount:=true sim_up_rgbd_mount:=true sim_wrist_camera_mount:=false render_wrist_camera_housing:=false hand_collision_profile:=simplified">
+    <xacro:s01_core />
+    <xacro:s01_arms sim_wrist_camera_mount="${sim_wrist_camera_mount}" render_wrist_camera_housing="${render_wrist_camera_housing}" hand_collision_profile="${hand_collision_profile}" />
+    <xacro:s01_sensors_frames sim_down_rgbd_mount="${sim_down_rgbd_mount}" sim_up_rgbd_mount="${sim_up_rgbd_mount}"/>
+  </xacro:macro>
+</robot>

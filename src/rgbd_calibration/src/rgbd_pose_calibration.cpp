@@ -47,6 +47,8 @@ public:
         this->declare_parameter<bool>("publish_static_tf", false);
         this->declare_parameter<double>("min_valid_distance", 0.3);
         this->declare_parameter<double>("calib_timeout", 20.0);
+        this->declare_parameter<bool>("auto_restart_tf", true);
+        this->declare_parameter<std::string>("tf_restart_script", "restart_tf_loader.sh");
 
 
         // 获取参数
@@ -62,6 +64,8 @@ public:
         publish_static_tf_ = this->get_parameter("publish_static_tf").as_bool();
         min_valid_distance_ = this->get_parameter("min_valid_distance").as_double();
         calib_timeout_ = this->get_parameter("calib_timeout").as_double();
+        auto_restart_tf_ = this->get_parameter("auto_restart_tf").as_bool();
+        tf_restart_script_ = this->get_parameter("tf_restart_script").as_string();
 
         // 创建发布者和订阅者
         calib_status_pub_ = this->create_publisher<std_msgs::msg::UInt8>(calib_status_topic_, 10);
@@ -357,8 +361,21 @@ private:
 
             RCLCPP_INFO(this->get_logger(), "Calibration parameters saved to: %s", tf_yaml_path_.c_str());
 
+            if (auto_restart_tf_) {
+                triggerTfRestart();
+            }
+
         } catch (const std::exception& e) {
             RCLCPP_ERROR(this->get_logger(), "Failed to save calibration parameters: %s", e.what());
+        }
+    }
+
+    void triggerTfRestart()
+    {
+        RCLCPP_INFO(this->get_logger(), "Triggering TF restart via: %s", tf_restart_script_.c_str());
+        int ret = std::system(tf_restart_script_.c_str());
+        if (ret != 0) {
+            RCLCPP_WARN(this->get_logger(), "TF restart script exited with code: %d", ret);
         }
     }
 
@@ -407,6 +424,8 @@ private:
     std::string tf_yaml_path_;
     std::string start_calib_topic_;
     std::string calib_status_topic_;
+    std::string tf_restart_script_;
+    bool auto_restart_tf_;
     
     double distance_threshold_;
     int calib_count_;

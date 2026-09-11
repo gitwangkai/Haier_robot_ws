@@ -1,0 +1,130 @@
+- name: scan
+  frame: base_scan
+  topics:
+  - gz: /s01/scan
+    ros: /scan
+    ros_type: sensor_msgs/msg/LaserScan
+    gz_type: ignition.msgs.LaserScan
+- name: imu_body
+  frame: imu_body_link
+  topics:
+  - gz: /s01/imu_body
+    ros: /imu_body/data
+    ros_type: sensor_msgs/msg/Imu
+    gz_type: ignition.msgs.IMU
+- name: imu_head
+  frame: imu_head_link
+  topics:
+  - gz: /s01/imu_head
+    ros: /imu_head/data
+    ros_type: sensor_msgs/msg/Imu
+    gz_type: ignition.msgs.IMU
+- name: depth_down
+  frame: depth_camera_link
+  topics:
+  - gz: /s01/depth_down/image
+    ros: /camera/depth_down/image_raw
+    ros_type: sensor_msgs/msg/Image
+    gz_type: ignition.msgs.Image
+  - gz: /s01/depth_down/camera_info
+    ros: /camera/depth_down/camera_info
+    ros_type: sensor_msgs/msg/CameraInfo
+    gz_type: ignition.msgs.CameraInfo
+  - gz: /s01/depth_down/depth_image
+    ros: /camera/depth_down/depth/image_raw
+    ros_type: sensor_msgs/msg/Image
+    gz_type: ignition.msgs.Image
+- name: depth_up
+  frame: depth_camera_link_2
+  topics:
+  - gz: /s01/depth_up/image
+    ros: /camera/depth_up/image_raw
+    ros_type: sensor_msgs/msg/Image
+    gz_type: ignition.msgs.Image
+  - gz: /s01/depth_up/camera_info
+    ros: /camera/depth_up/camera_info
+    ros_type: sensor_msgs/msg/CameraInfo
+    gz_type: ignition.msgs.CameraInfo
+  - gz: /s01/depth_up/depth_image
+    ros: /camera/depth_up/depth/image_raw
+    ros_type: sensor_msgs/msg/Image
+    gz_type: ignition.msgs.Image
+- name: head
+  frame: head_camer_Link_optical
+  topics:
+  - gz: /s01/head/image
+    ros: /camera/head/image_raw
+    ros_type: sensor_msgs/msg/Image
+    gz_type: ignition.msgs.Image
+  - gz: /s01/head/camera_info
+    ros: /camera/head/camera_info
+    ros_type: sensor_msgs/msg/CameraInfo
+    gz_type: ignition.msgs.CameraInfo
+- name: left_wrist
+  frame: left_arm_camer_Link_optical
+  topics:
+  - gz: /s01/left_wrist/image
+    ros: /camera/left_wrist/image_raw
+    ros_type: sensor_msgs/msg/Image
+    gz_type: ignition.msgs.Image
+  - gz: /s01/left_wrist/camera_info
+    ros: /camera/left_wrist/camera_info
+    ros_type: sensor_msgs/msg/CameraInfo
+    gz_type: ignition.msgs.CameraInfo
+- name: wrist
+  frame: right_arm_camer_Link_optical
+  topics:
+  - gz: /s01/wrist/image
+    ros: /camera/wrist/image_raw
+    ros_type: sensor_msgs/msg/Image
+    gz_type: ignition.msgs.Image
+  - gz: /s01/wrist/camera_info
+    ros: /camera/wrist/camera_info
+    ros_type: sensor_msgs/msg/CameraInfo
+    gz_type: ignition.msgs.CameraInfo
+- name: rear
+  frame: rear_camera
+  topics:
+  - gz: /s01/rear/image
+    ros: /rear_camera/image_raw
+    ros_type: sensor_msgs/msg/Image
+    gz_type: ignition.msgs.Image
+  - gz: /s01/rear/camera_info
+    ros: /rear_camera/camera_info
+    ros_type: sensor_msgs/msg/CameraInfo
+    gz_type: ignition.msgs.CameraInfo
+- name: ultrasonic
+  frame: ultrasonic_link
+  topics:
+  - gz: /s01/ultrasonic
+    ros: /sim/ultrasonic_scan
+    ros_type: sensor_msgs/msg/LaserScan
+    gz_type: ignition.msgs.LaserScan
+- name: cliff_front_left
+  frame: cliff_front_left_link
+  topics:
+  - gz: /s01/cliff_front_left
+    ros: /sim/cliff_front_left/scan
+    ros_type: sensor_msgs/msg/LaserScan
+    gz_type: ignition.msgs.LaserScan
+- name: cliff_front_right
+  frame: cliff_front_right_link
+  topics:
+  - gz: /s01/cliff_front_right
+    ros: /sim/cliff_front_right/scan
+    ros_type: sensor_msgs/msg/LaserScan
+    gz_type: ignition.msgs.LaserScan
+- name: cliff_rear_left
+  frame: cliff_rear_left_link
+  topics:
+  - gz: /s01/cliff_rear_left
+    ros: /sim/cliff_rear_left/scan
+    ros_type: sensor_msgs/msg/LaserScan
+    gz_type: ignition.msgs.LaserScan
+- name: cliff_rear_right
+  frame: cliff_rear_right_link
+  topics:
+  - gz: /s01/cliff_rear_right
+    ros: /sim/cliff_rear_right/scan
+    ros_type: sensor_msgs/msg/LaserScan
+    gz_type: ignition.msgs.LaserScan

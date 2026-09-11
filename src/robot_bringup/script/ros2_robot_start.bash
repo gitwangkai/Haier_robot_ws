@@ -136,10 +136,57 @@ ensure_iface_via_raw_broadcast() {
   return 1
 }
 
-# 设置 eth1
-ensure_iface_via_raw_broadcast "eth1" "ia:s,ip:192.168.3.120,sm:24,gw:192.168.3.1,dns1:114.114.114.114,dns2:8.8.8.8"
-# 设置 eth0
-ensure_iface_via_raw_broadcast "eth0" "ia:s,ip:10.251.251.120,sm:24,gw:10.251.251.1,dns1:114.114.114.114,dns2:8.8.8.8"
+remove_iface_via_raw_broadcast() {
+  local iface="$1"
+  local timeout_s="${2:-10}"
+
+  echo "开始移除 ${iface} 配置..."
+
+  for i in $(seq 1 "${timeout_s}"); do
+    # 网卡不存在则直接视为成功
+    if ! ip link show dev "${iface}" >/dev/null 2>&1; then
+      echo "SUCCESS: ${iface} 不存在，跳过移除"
+      return 0
+    fi
+
+    # 已经没有 IPv4 地址则视为已移除
+    if ! ip -4 addr show dev "${iface}" 2>&1 | grep -q "inet "; then
+      echo "SUCCESS: ${iface} 已无 IPv4 配置 (第 ${i} 次检查)"
+      return 0
+    fi
+
+    echo "[$i/${timeout_s}] 正在发送广播移除 ${iface}..."
+    and am broadcast -a a.e.c --es "${iface}" ia:d
+    sleep 3
+  done
+
+  echo "WARN: ${iface} 移除超时，可能仍有 IP 配置"
+  return 1
+}
+
+# DVT2 hardware detection (Image+ Fic760xUsbCamera eba4:1303)
+detect_dvt2_hardware() {
+    lsusb 2>/dev/null | grep -q 'eba4:1303'
+}
+
+if detect_dvt2_hardware; then
+    echo "Detected DVT2 hardware"
+    # Remove non-DVT2 interface configs first
+    remove_iface_via_raw_broadcast "eth0"
+    remove_iface_via_raw_broadcast "eth1"
+    # 设置 eth4
+    ensure_iface_via_raw_broadcast "eth4" "ia:s,ip:192.168.3.120,sm:24,gw:192.168.3.1,dns1:114.114.114.114,dns2:8.8.8.8"
+    # 设置 eth3
+    ensure_iface_via_raw_broadcast "eth3" "ia:s,ip:10.251.251.120,sm:24,gw:10.251.251.1,dns1:114.114.114.114,dns2:8.8.8.8"
+else
+    # Remove DVT2 interface configs first
+    remove_iface_via_raw_broadcast "eth3"
+    remove_iface_via_raw_broadcast "eth4"
+    # 设置 eth1
+    ensure_iface_via_raw_broadcast "eth1" "ia:s,ip:192.168.3.120,sm:24,gw:192.168.3.1,dns1:114.114.114.114,dns2:8.8.8.8"
+    # 设置 eth0
+    ensure_iface_via_raw_broadcast "eth0" "ia:s,ip:10.251.251.120,sm:24,gw:10.251.251.1,dns1:114.114.114.114,dns2:8.8.8.8"
+fi
 
 
 ensure_systemd_service_running "${ETH2_GUARD_SERVICE_NAME}" "${ETH2_GUARD_SERVICE_SRC}"

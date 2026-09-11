@@ -1,0 +1,1468 @@
+/**
+ * HAIER S01 ROBOT URDF 3D KINEMATICS & VISUALIZER ENGINE
+ * Full CAD Mesh Integration (49 Links, 48 Joints)
+ * Apple Minimalist Design System
+ */
+
+// Global State
+let scene, camera, renderer, controls;
+let robotRoot = null;
+const linkNodes = {};      // linkName -> THREE.Group
+const jointGroups = {};    // jointName -> THREE.Group (articulation pivot)
+const linkMeshes = {};     // linkName -> Array of THREE.Mesh
+const jointLimits = {};    // jointName -> { lower, upper, axis, type, defaultVal }
+
+let raycaster, mouse;
+let selectedLinkName = "base_link";
+let gridHelper;
+
+// Motion & Preset Simulation State
+let currentPreset = "drive"; // 'drive', 'wave', 'welcome', 'taichi', 'grasp', 'manual'
+let motionTime = 0;
+let lastTimestamp = performance.now();
+
+const motionState = {
+  linearVel: 0.30,   // m/s
+  angularVel: 0.00,  // rad/s
+  wheelBase: 0.3615, // meters between left & right wheels (-0.18075 to +0.18075)
+  wheelRadius: 0.065,// meters
+  wheelLAngle: 0,
+  wheelRAngle: 0,
+  leftGrasp: 0,      // 0 to 100%
+  rightGrasp: 0,     // 0 to 100%
+  laserAngle: 0
+};
+
+// Visual Layer Toggles
+const layers = {
+  meshes: true,
+  wheels: true,
+  lidar: true,
+  cameras: true,
+  ultrasonic: true,
+  cliffs: true,
+  tf: true,
+  grid: true,
+  wireframe: false
+};
+
+// Dynamic visual elements
+let lidarBeam = null;
+let lidarRing = null;
+let cam1Frustum = null;
+let cam2Frustum = null;
+let sonarWaves = [];
+let cliffBeams = [];
+let faceScreenMesh = null;
+let faceCanvas = null;
+let faceCtx = null;
+let faceTexture = null;
+
+// ============================================================================
+// INITIALIZATION
+// ============================================================================
+
+window.addEventListener("DOMContentLoaded", () => {
+  initThree();
+  buildKinematicsTree();
+  setupFaceDisplay();
+  loadAllCADMeshes();
+  setupSensorsAndVisuals();
+  setupUIControls();
+  buildHierarchyTreeUI();
+  renderURDFCode();
+  selectLink("base_link");
+  animate();
+});
+
+// Setup Three.js Scene, Camera, Studio Lighting
+function initThree() {
+  const container = document.getElementById("webgl-canvas") || document.getElementById("canvas-container");
+
+  // Scene
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xedf0f5); // Soft Apple Studio Light Gray
+
+  // Camera - ROS coordinate convention (Z is Up, X is Forward, Y is Left)
+  camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.05, 50);
+  camera.up.set(0, 0, 1);
+  camera.position.set(1.9, -2.2, 1.4);
+
+  // WebGL Renderer
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  container.appendChild(renderer.domElement);
+
+  // OrbitControls
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 0, 0.65);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.maxPolarAngle = Math.PI / 2 + 0.04; // Keep above floor
+  controls.minDistance = 0.3;
+  controls.maxDistance = 10.0;
+
+  // Studio Lighting (Apple Daylight Photography Setup)
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+  scene.add(ambientLight);
+
+  const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
+  keyLight.position.set(3.5, -3.5, 5.0);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.width = 2048;
+  keyLight.shadow.mapSize.height = 2048;
+  keyLight.shadow.bias = -0.0001;
+  scene.add(keyLight);
+
+  const fillLight = new THREE.DirectionalLight(0xd9e2ef, 0.45);
+  fillLight.position.set(-3.0, 3.0, 3.5);
+  scene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight(0x8fa8d6, 0.4);
+  rimLight.position.set(0.0, 4.0, 2.5);
+  scene.add(rimLight);
+
+  // Ground Grid - Subtle Silver / Gray with Apple Blue center axis
+  gridHelper = new THREE.GridHelper(14, 56, 0x0071e3, 0xc4cad6);
+  gridHelper.rotation.x = Math.PI / 2; // Orient grid onto XY plane
+  gridHelper.position.z = -0.001;
+  scene.add(gridHelper);
+
+  // Ground Floor Plane for contact shadows
+  const floorGeo = new THREE.PlaneGeometry(18, 18);
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: 0xedf0f5,
+    roughness: 0.92,
+    metalness: 0.05
+  });
+  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+  floorMesh.receiveShadow = true;
+  floorMesh.position.z = -0.002;
+  scene.add(floorMesh);
+
+  // Raycaster for 3D picking
+  raycaster = new THREE.Raycaster();
+  mouse = new THREE.Vector2();
+
+  renderer.domElement.addEventListener("pointerdown", onCanvasPointerDown);
+  window.addEventListener("resize", onWindowResize);
+}
+
+// ============================================================================
+// BUILD KINEMATICS TF TREE (49 LINKS / 48 JOINTS)
+// ============================================================================
+
+function buildKinematicsTree() {
+  robotRoot = new THREE.Group();
+  robotRoot.name = "haier_robot_root";
+  scene.add(robotRoot);
+
+  const robotData = window.HAIER_ROBOT_DATA;
+  if (!robotData) {
+    console.error("HAIER_ROBOT_DATA not found!");
+    return;
+  }
+
+  // 1. Create all link groups first
+  for (const [linkName, linkInfo] of Object.entries(robotData.links)) {
+    const linkGroup = new THREE.Group();
+    linkGroup.name = "link_" + linkName;
+    linkGroup.userData = { linkName: linkName, linkInfo: linkInfo };
+    linkNodes[linkName] = linkGroup;
+    linkMeshes[linkName] = [];
+  }
+
+  // Root is base_footprint
+  const rootLink = linkNodes["base_footprint"] || linkNodes["base_link"];
+  robotRoot.add(rootLink);
+
+  // Add Contact Shadow Disk directly beneath base_footprint
+  const shadowDiskGeo = new THREE.CircleGeometry(0.32, 32);
+  const shadowDiskMat = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    transparent: true,
+    opacity: 0.12,
+    side: THREE.DoubleSide
+  });
+  const shadowDisk = new THREE.Mesh(shadowDiskGeo, shadowDiskMat);
+  shadowDisk.position.set(0, 0, 0.001);
+  rootLink.add(shadowDisk);
+
+  const footprintRingGeo = new THREE.RingGeometry(0.24, 0.252, 48);
+  const footprintRingMat = new THREE.MeshBasicMaterial({
+    color: 0x0071e3,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.3
+  });
+  const footprintRing = new THREE.Mesh(footprintRingGeo, footprintRingMat);
+  footprintRing.position.set(0, 0, 0.002);
+  rootLink.add(footprintRing);
+
+  // 2. Connect links through joint hierarchy
+  for (const [jointName, jointInfo] of Object.entries(robotData.joints)) {
+    const parentNode = linkNodes[jointInfo.parent];
+    const childNode = linkNodes[jointInfo.child];
+
+    if (!parentNode || !childNode) {
+      console.warn(`Joint ${jointName}: parent or child missing!`, jointInfo);
+      continue;
+    }
+
+    // Joint Fixed Origin Pivot
+    const jointOriginGroup = new THREE.Group();
+    jointOriginGroup.name = "origin_" + jointName;
+    jointOriginGroup.position.set(jointInfo.xyz[0], jointInfo.xyz[1], jointInfo.xyz[2]);
+    jointOriginGroup.rotation.set(jointInfo.rpy[0], jointInfo.rpy[1], jointInfo.rpy[2], "ZYX");
+    parentNode.add(jointOriginGroup);
+
+    // Joint Articulation Pivot (Rotates around joint axis)
+    const articGroup = new THREE.Group();
+    articGroup.name = "joint_" + jointName;
+    articGroup.userData = {
+      jointName: jointName,
+      jointInfo: jointInfo,
+      currentAngle: 0.0
+    };
+    jointOriginGroup.add(articGroup);
+
+    // Child Link hangs beneath articulation group
+    articGroup.add(childNode);
+
+    // Store joint reference
+    jointGroups[jointName] = articGroup;
+    jointLimits[jointName] = {
+      lower: jointInfo.lower || 0,
+      upper: jointInfo.upper || 0,
+      axis: jointInfo.axis || [0, 0, 1],
+      type: jointInfo.type
+    };
+
+    // Add visual coordinate axes indicator (TF marker)
+    const tfAxes = new THREE.AxesHelper(0.08);
+    tfAxes.name = "tf_axes";
+    tfAxes.visible = false; // Hidden by default to avoid visual clutter
+    childNode.add(tfAxes);
+  }
+}
+
+// ============================================================================
+// LOAD ALL 45 REAL CAD STL MESHES (PARALLEL HTTP LOADER)
+// ============================================================================
+
+function loadAllCADMeshes() {
+  const loader = new THREE.STLLoader();
+  const robotData = window.HAIER_ROBOT_DATA;
+  const meshEntries = Object.entries(robotData.links).filter(([_, info]) => !!info.mesh);
+
+  const totalMeshes = meshEntries.length;
+  let loadedCount = 0;
+  const hudStatus = document.getElementById("hud-load-status");
+
+  hudStatus.textContent = `加载 CAD 实物网格 (0/${totalMeshes})...`;
+
+  meshEntries.forEach(([linkName, info]) => {
+    const meshPath = info.mesh; // e.g. "haier_robot_urdf/meshes/base_link.stl"
+    const linkGroup = linkNodes[linkName];
+
+    loader.load(
+      meshPath,
+      (geometry) => {
+        geometry.computeVertexNormals();
+
+        // Assign Apple aesthetic material based on link purpose
+        const material = createAppleMaterialForLink(linkName);
+
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.name = "cad_mesh_" + linkName;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData = { linkName: linkName };
+
+        linkGroup.add(mesh);
+        linkMeshes[linkName].push(mesh);
+
+        loadedCount++;
+        hudStatus.textContent = `加载 CAD 实物网格 (${loadedCount}/${totalMeshes})...`;
+
+        if (loadedCount >= totalMeshes) {
+          hudStatus.textContent = "CAD 实物模型全部就绪";
+          console.log("All 45 Haier Robot CAD meshes loaded successfully!");
+        }
+      },
+      undefined,
+      (err) => {
+        console.warn(`Failed loading mesh ${meshPath} for link ${linkName}`, err);
+        loadedCount++;
+      }
+    );
+  });
+}
+
+// Generate Apple Design Industrial Materials
+function createAppleMaterialForLink(linkName) {
+  // 1. Base Link (Apple Ceramic White Body)
+  if (linkName === "base_link") {
+    return new THREE.MeshStandardMaterial({
+      color: 0xf6f7fa,
+      roughness: 0.28,
+      metalness: 0.12,
+      name: "mat_base_chassis"
+    });
+  }
+
+  // 2. Wheels (Space Gray Matte Rubber with High Traction)
+  if (linkName.includes("wheel")) {
+    return new THREE.MeshStandardMaterial({
+      color: 0x24262b,
+      roughness: 0.82,
+      metalness: 0.15,
+      name: "mat_wheels"
+    });
+  }
+
+  // 3. Neck / Gimbal Joint (Anodized Silver Aluminum)
+  if (linkName === "bozi_Link") {
+    return new THREE.MeshStandardMaterial({
+      color: 0xd4d7e0,
+      metalness: 0.65,
+      roughness: 0.25,
+      name: "mat_neck_aluminum"
+    });
+  }
+
+  // 4. Head Display Screen Tablet (Glossy Obsidian Bezel)
+  if (linkName === "pingmu_Link") {
+    return new THREE.MeshStandardMaterial({
+      color: 0x18191c,
+      metalness: 0.88,
+      roughness: 0.12,
+      name: "mat_head_screen"
+    });
+  }
+
+  // 5. Cameras & Optical Units
+  if (linkName.includes("camer") || linkName.includes("camera")) {
+    return new THREE.MeshStandardMaterial({
+      color: 0x222327,
+      metalness: 0.75,
+      roughness: 0.25,
+      name: "mat_camera_body"
+    });
+  }
+
+  // 6. Bluesea LiDAR Puck
+  if (linkName.includes("leidar") || linkName.includes("scan")) {
+    return new THREE.MeshStandardMaterial({
+      color: 0x222428,
+      metalness: 0.8,
+      roughness: 0.25,
+      name: "mat_lidar"
+    });
+  }
+
+  // 7. Arm Bases (Anodized Silver Brackets)
+  if (linkName.includes("arm_base")) {
+    return new THREE.MeshStandardMaterial({
+      color: 0xd6d9e0,
+      metalness: 0.6,
+      roughness: 0.28,
+      name: "mat_arm_base"
+    });
+  }
+
+  // 8. Arm Joints (J1 ~ J5 - White Ceramic with Silver/Space Gray Accents)
+  if (linkName.includes("arm_J1") || linkName.includes("arm_J3") || linkName.includes("arm_J5")) {
+    return new THREE.MeshStandardMaterial({
+      color: 0xf6f7fa,
+      roughness: 0.26,
+      metalness: 0.12,
+      name: "mat_arm_white"
+    });
+  }
+  if (linkName.includes("arm_J2") || linkName.includes("arm_J4")) {
+    return new THREE.MeshStandardMaterial({
+      color: 0xd2d5dd,
+      metalness: 0.55,
+      roughness: 0.3,
+      name: "mat_arm_silver"
+    });
+  }
+
+  // 9. Wrists (Titanium / Silver Aluminum)
+  if (linkName.includes("wrist")) {
+    return new THREE.MeshStandardMaterial({
+      color: 0xc8cbd4,
+      metalness: 0.7,
+      roughness: 0.25,
+      name: "mat_wrist"
+    });
+  }
+
+  // 10. Fingers & Grippers (Ceramic White with Soft Touch Polymer)
+  if (linkName.includes("finger")) {
+    return new THREE.MeshStandardMaterial({
+      color: 0xf2f4f8,
+      roughness: 0.35,
+      metalness: 0.1,
+      name: "mat_finger"
+    });
+  }
+
+  // 11. Cliff & Sonar & IR Sensors
+  if (linkName.includes("xuanya") || linkName.includes("chaosheng") || linkName.includes("hongwai") || linkName.includes("IMU")) {
+    return new THREE.MeshStandardMaterial({
+      color: 0x3a3c42,
+      metalness: 0.7,
+      roughness: 0.3,
+      name: "mat_sensor"
+    });
+  }
+
+  // Default fallback
+  return new THREE.MeshStandardMaterial({
+    color: 0xe0e3ea,
+    roughness: 0.3,
+    metalness: 0.2
+  });
+}
+
+// ============================================================================
+// ACTIVE SCREEN DISPLAY TEXTURE (Friendly Robot Eyes)
+// ============================================================================
+
+function setupFaceDisplay() {
+  const pingmuGroup = linkNodes["pingmu_Link"];
+  if (!pingmuGroup) return;
+
+  faceCanvas = document.createElement("canvas");
+  faceCanvas.width = 640;
+  faceCanvas.height = 480;
+  faceCtx = faceCanvas.getContext("2d");
+
+  faceTexture = new THREE.CanvasTexture(faceCanvas);
+  faceTexture.encoding = THREE.sRGBEncoding;
+
+  // Exact screen dimensions matching pingmu_Link.stl front flat glass:
+  // Width: 0.295m (horizontal along robot Y), Height: 0.225m (along slanted plane)
+  const screenGeo = new THREE.PlaneGeometry(0.295, 0.225);
+  const screenMat = new THREE.MeshBasicMaterial({
+    map: faceTexture,
+    transparent: true,
+    opacity: 0.99,
+    side: THREE.FrontSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1.0,
+    polygonOffsetUnits: -4.0,
+    depthTest: true
+  });
+
+  faceScreenMesh = new THREE.Mesh(screenGeo, screenMat);
+  faceScreenMesh.renderOrder = 10;
+
+  // Exact CAD normal of the tilted front screen is (0.948811, 0, 0.315844)
+  const normal = new THREE.Vector3(0.948811, 0, 0.315844).normalize();
+  const up = new THREE.Vector3(-0.315844, 0, 0.948811).normalize();
+  // Right-handed basis: right x up = normal (+Z of PlaneGeometry faces user)
+  const right = new THREE.Vector3(0, 1, 0); 
+
+  const rotMatrix = new THREE.Matrix4().makeBasis(right, up, normal);
+  faceScreenMesh.rotation.setFromRotationMatrix(rotMatrix);
+
+  // Positioned directly on the front glass plane (offset by 0.8mm to eliminate z-fighting)
+  const xMid = 0.03504 + normal.x * 0.0008;
+  const yMid = 0.0;
+  const zMid = 0.0662 + normal.z * 0.0008;
+  faceScreenMesh.position.set(xMid, yMid, zMid);
+
+  pingmuGroup.add(faceScreenMesh);
+
+  drawRobotFace(0);
+}
+
+function drawRobotFace(timeSec) {
+  if (!faceCtx) return;
+  const t = (typeof timeSec === "number" && Number.isFinite(timeSec)) ? Math.abs(timeSec) : 0;
+
+  // Background: Deep Obsidian Dark with Subtle Radial Glow
+  const bgGrad = faceCtx.createRadialGradient(320, 240, 40, 320, 240, 360);
+  bgGrad.addColorStop(0, "#0d1424");
+  bgGrad.addColorStop(1, "#070a10");
+  faceCtx.fillStyle = bgGrad;
+  faceCtx.fillRect(0, 0, 640, 480);
+
+  // Subtle Futuristic Digital Hex / Grid Pattern
+  faceCtx.strokeStyle = "rgba(0, 113, 227, 0.12)";
+  faceCtx.lineWidth = 1;
+  for (let x = 0; x < 640; x += 40) {
+    faceCtx.beginPath();
+    faceCtx.moveTo(x, 0);
+    faceCtx.lineTo(x, 480);
+    faceCtx.stroke();
+  }
+  for (let y = 0; y < 480; y += 40) {
+    faceCtx.beginPath();
+    faceCtx.moveTo(0, y);
+    faceCtx.lineTo(640, y);
+    faceCtx.stroke();
+  }
+
+  // Top Status Bar (Apple Style System Status)
+  faceCtx.fillStyle = "rgba(255, 255, 255, 0.65)";
+  faceCtx.font = "600 13px -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif";
+  faceCtx.fillText("HAIER S01 • AUTONOMOUS ROS2", 36, 38);
+
+  // Online indicator dot
+  faceCtx.fillStyle = "#34c759";
+  faceCtx.beginPath();
+  faceCtx.arc(24, 34, 4.5, 0, Math.PI * 2);
+  faceCtx.fill();
+
+  // Right telemetry
+  faceCtx.fillStyle = "rgba(255, 255, 255, 0.55)";
+  faceCtx.font = "12px var(--font-mono, monospace)";
+  faceCtx.fillText("BAT 98% ⚡  5G  SLAM ACTIVE", 430, 38);
+
+  // Expressive Glowing Robot Eyes
+  // Periodic natural blink every 3.5s
+  const blinkCycle = (t % 3.5);
+  const isBlinking = blinkCycle > 3.3;
+  const blinkFactor = isBlinking ? Math.max(0.08, 1.0 - (blinkCycle - 3.3) / 0.1) : 1.0;
+
+  // Gentle gaze wander (eyes look slightly left and right)
+  const gazeX = Math.sin(t * 0.9) * 14;
+  const gazeY = Math.cos(t * 0.6) * 6;
+
+  const eyeW = 96;
+  const eyeH = Math.max(8, 92 * blinkFactor);
+  const eyeY = 220 + gazeY - eyeH / 2;
+  const eyeRadius = Math.min(36, eyeH / 2);
+
+  // Luminous cyan-blue glowing eyes
+  const glow = 18 + Math.sin(t * 4) * 4;
+  faceCtx.shadowColor = "#0071e3";
+  faceCtx.shadowBlur = glow;
+
+  // Left Eye
+  const leftEyeX = 180 + gazeX - eyeW / 2;
+  const eyeGradL = faceCtx.createLinearGradient(leftEyeX, eyeY, leftEyeX, eyeY + eyeH);
+  eyeGradL.addColorStop(0, "#56ccf2");
+  eyeGradL.addColorStop(1, "#0071e3");
+  faceCtx.fillStyle = eyeGradL;
+  drawRoundedRect(faceCtx, leftEyeX, eyeY, eyeW, eyeH, eyeRadius);
+
+  // Right Eye
+  const rightEyeX = 460 + gazeX - eyeW / 2;
+  const eyeGradR = faceCtx.createLinearGradient(rightEyeX, eyeY, rightEyeX, eyeY + eyeH);
+  eyeGradR.addColorStop(0, "#56ccf2");
+  eyeGradR.addColorStop(1, "#0071e3");
+  faceCtx.fillStyle = eyeGradR;
+  drawRoundedRect(faceCtx, rightEyeX, eyeY, eyeW, eyeH, eyeRadius);
+
+  // Inner Eye Specular Highlights (Cute Gloss Dots)
+  if (!isBlinking) {
+    faceCtx.shadowBlur = 0;
+    faceCtx.fillStyle = "rgba(255, 255, 255, 0.75)";
+    faceCtx.beginPath();
+    faceCtx.arc(leftEyeX + 32, eyeY + 28, 9, 0, Math.PI * 2);
+    faceCtx.arc(rightEyeX + 32, eyeY + 28, 9, 0, Math.PI * 2);
+    faceCtx.fill();
+
+    faceCtx.fillStyle = "rgba(255, 255, 255, 0.45)";
+    faceCtx.beginPath();
+    faceCtx.arc(leftEyeX + 58, eyeY + 54, 5, 0, Math.PI * 2);
+    faceCtx.arc(rightEyeX + 58, eyeY + 54, 5, 0, Math.PI * 2);
+    faceCtx.fill();
+  }
+
+  // Friendly Smile Wave at Bottom
+  faceCtx.shadowBlur = 8;
+  faceCtx.shadowColor = "#0071e3";
+  faceCtx.strokeStyle = "rgba(56, 189, 248, 0.75)";
+  faceCtx.lineWidth = 3.5;
+  faceCtx.beginPath();
+  const smileY = 360 + Math.sin(t * 2.5) * 3;
+  faceCtx.moveTo(270, smileY);
+  faceCtx.quadraticCurveTo(320, smileY + 22, 370, smileY);
+  faceCtx.stroke();
+  faceCtx.shadowBlur = 0;
+
+  // Bottom Subtitle
+  faceCtx.fillStyle = "rgba(255, 255, 255, 0.4)";
+  faceCtx.font = "11px -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif";
+  faceCtx.fillText("EMBODIED SERVICE ROBOT • DUAL 6-DOF ARMS", 195, 435);
+
+  if (faceTexture) faceTexture.needsUpdate = true;
+}
+
+function drawRoundedRect(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + width - radius, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+  ctx.lineTo(x + width, y + height - radius);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+  ctx.lineTo(x + radius, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// ============================================================================
+// SENSORS & FOV VISION OVERLAYS
+// ============================================================================
+
+function setupSensorsAndVisuals() {
+  // 1. LiDAR 360° Scan Ring & Rotating Laser Beam on leidar_Link
+  const lidarGroup = linkNodes["leidar_Link"];
+  if (lidarGroup) {
+    // 360° Point Cloud Scan Disk on horizontal XY plane
+    const ringGeo = new THREE.RingGeometry(0.12, 1.8, 48);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x0071e3,
+      transparent: true,
+      opacity: 0.1,
+      side: THREE.DoubleSide
+    });
+    lidarRing = new THREE.Mesh(ringGeo, ringMat);
+    lidarRing.position.set(0, 0, 0.015);
+    lidarGroup.add(lidarRing);
+
+    // Rotating Laser Beam Line strictly on horizontal XY plane
+    const beamGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0.015),
+      new THREE.Vector3(1.8, 0, 0.015)
+    ]);
+    const beamMat = new THREE.LineBasicMaterial({
+      color: 0x0071e3,
+      linewidth: 2,
+      transparent: true,
+      opacity: 0.85
+    });
+    lidarBeam = new THREE.Line(beamGeo, beamMat);
+    lidarGroup.add(lidarBeam);
+  }
+
+  // 2. Lower Camera (camer2_Link) FOV Visual Cone
+  const cam2Group = linkNodes["camer2_Link"];
+  if (cam2Group) {
+    cam2Frustum = createCameraFrustum(0.7, 0.45, 0.5, 0xff9500);
+    cam2Group.add(cam2Frustum);
+  }
+
+  // 3. Upper Camera (camer1_Link) FOV Visual Cone
+  const cam1Group = linkNodes["camer1_Link"];
+  if (cam1Group) {
+    cam1Frustum = createCameraFrustum(0.7, 0.45, 0.6, 0x0071e3);
+    cam1Group.add(cam1Frustum);
+  }
+
+  // 4. Ultrasonic Sonar Wave Rings on chaosheng_Link
+  const chaoshengGroup = linkNodes["chaosheng_Link"];
+  if (chaoshengGroup) {
+    for (let i = 0; i < 3; i++) {
+      const waveGeo = new THREE.RingGeometry(0.04 + i * 0.08, 0.045 + i * 0.08, 24, 1, 0, Math.PI);
+      const waveMat = new THREE.MeshBasicMaterial({
+        color: 0x0071e3,
+        transparent: true,
+        opacity: 0.4 - i * 0.1,
+        side: THREE.DoubleSide
+      });
+      const waveMesh = new THREE.Mesh(waveGeo, waveMat);
+      waveMesh.rotation.y = -Math.PI / 2; // Face forward
+      waveMesh.position.set(0.02 + i * 0.06, 0, 0);
+      chaoshengGroup.add(waveMesh);
+      sonarWaves.push(waveMesh);
+    }
+  }
+
+  // 5. 4-Way Cliff Sensor Lasers on xuanya1 ~ xuanya4
+  ["xuanya1_Link", "xuanya2_Link", "xuanya3_Link", "xuanya4_Link"].forEach((cName) => {
+    const cGroup = linkNodes[cName];
+    if (cGroup) {
+      // In xuanya_Link local frame:
+      // Due to rpy = [0, pi/2, 0] (Pitch = 90 deg around Y):
+      // +X points straight DOWN toward the floor (world -Z)
+      // +Z points straight FORWARD (world +X)
+      // +Y points LEFT (world +Y)
+      // Distance from sensor aperture to floor in +X direction is ~0.0350m
+
+      // Downward red laser beam (from sensor aperture to floor)
+      const beamLength = 0.0350;
+      const laserGeo = new THREE.CylinderGeometry(0.0015, 0.0015, beamLength, 8);
+      const laserMat = new THREE.MeshBasicMaterial({
+        color: 0xff3b30,
+        transparent: true,
+        opacity: 0.85
+      });
+      const laser = new THREE.Mesh(laserGeo, laserMat);
+      // Align cylinder axis (default Y) to local +X axis (downward):
+      laser.rotation.z = -Math.PI / 2;
+      laser.position.set(beamLength / 2, 0, 0);
+      cGroup.add(laser);
+
+      // Red ground spot (地面红外光斑) lying FLAT on the floor
+      const spotGroup = new THREE.Group();
+      // Position at ground plane level (0.0348m down in +X, leaving 0.2mm to avoid grid z-fighting)
+      spotGroup.position.set(0.0348, 0, 0);
+      // Align disc normal (default +Z) to +X so it lies parallel to horizontal floor:
+      spotGroup.rotation.y = Math.PI / 2;
+
+      // Inner bright probe disc
+      const coreGeo = new THREE.CircleGeometry(0.015, 32);
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0xff3b30,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85
+      });
+      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      spotGroup.add(coreMesh);
+
+      // Outer soft halo ring
+      const haloGeo = new THREE.RingGeometry(0.015, 0.026, 32);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xff453a,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.35
+      });
+      const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      spotGroup.add(haloMesh);
+
+      cGroup.add(spotGroup);
+      cliffBeams.push({ laser, spot: spotGroup, halo: haloMesh });
+    }
+  });
+}
+
+function createCameraFrustum(fovX, fovY, depth, hexColor) {
+  const group = new THREE.Group();
+  const halfW = Math.tan(fovX / 2) * depth;
+  const halfH = Math.tan(fovY / 2) * depth;
+
+  // Frustum pyramid geometry
+  const p0 = new THREE.Vector3(0, 0, 0);
+  const p1 = new THREE.Vector3(depth, halfW, halfH);
+  const p2 = new THREE.Vector3(depth, -halfW, halfH);
+  const p3 = new THREE.Vector3(depth, -halfW, -halfH);
+  const p4 = new THREE.Vector3(depth, halfW, -halfH);
+
+  const points = [
+    p0, p1, p2, p0, p3, p4, p0,
+    p1, p4, p3, p2, p1
+  ];
+
+  const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+  const lineMat = new THREE.LineBasicMaterial({ color: hexColor, transparent: true, opacity: 0.35 });
+  const lines = new THREE.Line(lineGeo, lineMat);
+  group.add(lines);
+
+  return group;
+}
+
+// ============================================================================
+// FORWARD KINEMATICS CONTROL FUNCTIONS
+// ============================================================================
+
+// Rotate a joint by angleRad around its URDF specified axis vector
+function setJointAngle(jointName, angleRad) {
+  const articGroup = jointGroups[jointName];
+  if (!articGroup) return;
+
+  const jointInfo = articGroup.userData.jointInfo;
+  const rawAxis = jointInfo.axis || [0, 0, 1];
+  const axis = new THREE.Vector3(rawAxis[0], rawAxis[1], rawAxis[2]).normalize();
+
+  articGroup.quaternion.setFromAxisAngle(axis, angleRad);
+  articGroup.userData.currentAngle = angleRad;
+}
+
+function getJointAngle(jointName) {
+  const articGroup = jointGroups[jointName];
+  return articGroup ? (articGroup.userData.currentAngle || 0) : 0;
+}
+
+// Dexterous 3-Finger Hand Grasp (0% Open to 100% Closed Fist)
+function setHandGrasp(side, percent) {
+  const p = Math.max(0, Math.min(100, percent)) / 100.0;
+  const prefix = side === "left" ? "left" : "right";
+
+  if (side === "left") {
+    motionState.leftGrasp = percent;
+    // Index finger
+    setJointAngle("left_index_finger_1_joint", p * 1.22);
+    setJointAngle("left_index_finger_2_joint", -p * 1.39);
+    // Middle finger
+    setJointAngle("left_middle_finger_1_joint", p * 1.22);
+    setJointAngle("left_middle_finger_2_joint", -p * 1.39);
+    // Thumb
+    setJointAngle("left_thumb_finger_1_joint", p * 1.1);
+    setJointAngle("left_thumb_finger_2_joint", p * 1.2);
+  } else {
+    motionState.rightGrasp = percent;
+    // Right Index
+    setJointAngle("right_index_finger_1_joint", p * 1.22);
+    setJointAngle("right_index_finger_2_joint", p * 1.39);
+    // Right Middle
+    setJointAngle("right_middle_finger_1_joint", -p * 1.22);
+    setJointAngle("right_middle_finger_2_joint", -p * 1.39);
+    // Right Thumb
+    setJointAngle("right_thumb_finger_1_joint", p * 1.1);
+    setJointAngle("right_thumb_finger_2_joint", -p * 1.2);
+  }
+}
+
+// Reset all joints back to home rest pose
+function resetAllJoints() {
+  for (const jName of Object.keys(jointGroups)) {
+    setJointAngle(jName, 0);
+  }
+  setHandGrasp("left", 0);
+  setHandGrasp("right", 0);
+
+  // Update UI Sliders
+  document.getElementById("slider-bozi-pitch").value = 0;
+  document.getElementById("val-bozi-pitch").textContent = "0.0°";
+
+  document.getElementById("slider-left-grasp").value = 0;
+  document.getElementById("val-left-grasp").textContent = "0%";
+  document.getElementById("slider-l-j1").value = 0;
+  document.getElementById("val-l-j1").textContent = "0.0°";
+  document.getElementById("slider-l-j2").value = 3;
+  document.getElementById("val-l-j2").textContent = "3.0°";
+  document.getElementById("slider-l-j3").value = 0;
+  document.getElementById("val-l-j3").textContent = "0.0°";
+  document.getElementById("slider-l-j4").value = 2;
+  document.getElementById("val-l-j4").textContent = "2.0°";
+  document.getElementById("slider-l-j5").value = 0;
+  document.getElementById("val-l-j5").textContent = "0.0°";
+  document.getElementById("slider-l-j6").value = 0;
+  document.getElementById("val-l-j6").textContent = "0.0°";
+
+  document.getElementById("slider-right-grasp").value = 0;
+  document.getElementById("val-right-grasp").textContent = "0%";
+  document.getElementById("slider-r-j1").value = 0;
+  document.getElementById("val-r-j1").textContent = "0.0°";
+  document.getElementById("slider-r-j2").value = 3;
+  document.getElementById("val-r-j2").textContent = "3.0°";
+  document.getElementById("slider-r-j3").value = 0;
+  document.getElementById("val-r-j3").textContent = "0.0°";
+  document.getElementById("slider-r-j4").value = 2;
+  document.getElementById("val-r-j4").textContent = "2.0°";
+  document.getElementById("slider-r-j5").value = 0;
+  document.getElementById("val-r-j5").textContent = "0.0°";
+  document.getElementById("slider-r-j6").value = 0;
+  document.getElementById("val-r-j6").textContent = "0.0°";
+}
+
+// ============================================================================
+// MAIN ANIMATION LOOP & PRESET DYNAMICS
+// ============================================================================
+
+function animate(now) {
+  requestAnimationFrame(animate);
+
+  const currentTime = (typeof now === "number" && Number.isFinite(now)) ? now : performance.now();
+  if (lastTimestamp === 0 || !Number.isFinite(lastTimestamp)) {
+    lastTimestamp = currentTime;
+  }
+  const delta = Math.min(Math.max((currentTime - lastTimestamp) / 1000, 0.001), 0.1);
+  lastTimestamp = currentTime;
+  motionTime += delta;
+
+  // 1. Digital Face Screen Animation
+  drawRobotFace(motionTime);
+
+  // 2. Continuous Differential Drive Wheels Kinematics
+  if (currentPreset === "drive") {
+    const v = motionState.linearVel;
+    const w = motionState.angularVel;
+    const L = motionState.wheelBase;
+    const r = motionState.wheelRadius;
+
+    // Differential wheel linear speeds
+    const vL = v - (w * L) / 2;
+    const vR = v + (w * L) / 2;
+
+    const wL = vL / r; // rad/s
+    const wR = vR / r;
+
+    motionState.wheelLAngle += wL * delta;
+    motionState.wheelRAngle += wR * delta;
+
+    setJointAngle("left_wheel_joint", motionState.wheelLAngle);
+    setJointAngle("right_wheel_joint", motionState.wheelRAngle);
+
+    // Scroll ground grid
+    if (gridHelper) {
+      gridHelper.position.x = (gridHelper.position.x - v * delta * 0.5) % 0.5;
+    }
+
+    // Update HUD RPM
+    const rpmL = Math.round((wL * 60) / (2 * Math.PI));
+    const rpmR = Math.round((wR * 60) / (2 * Math.PI));
+    document.getElementById("hud-rpm").textContent = `${rpmL} / ${rpmR} RPM`;
+  }
+
+  // 3. Preset Animations
+  if (currentPreset === "wave") {
+    // Right arm waves hello
+    const waveCycle = Math.sin(motionTime * 4.0);
+    setJointAngle("right_arm_J1_joint", THREE.MathUtils.degToRad(-45));
+    setJointAngle("right_arm_J2_joint", THREE.MathUtils.degToRad(55));
+    setJointAngle("right_arm_J4_joint", THREE.MathUtils.degToRad(60));
+    setJointAngle("right_arm_J6_wrist_1_joint", waveCycle * 0.35);
+    setHandGrasp("right", 30 + waveCycle * 20);
+
+    // Head nods towards viewer
+    setJointAngle("bozi_joint", Math.sin(motionTime * 2.0) * 0.15);
+
+    // Left arm relaxed at side
+    setJointAngle("left_arm_J1_joint", 0);
+    setJointAngle("left_arm_J2_joint", THREE.MathUtils.degToRad(8));
+    setJointAngle("left_arm_J4_joint", THREE.MathUtils.degToRad(10));
+    setHandGrasp("left", 0);
+  } else if (currentPreset === "welcome") {
+    // Both arms open hospitably
+    const breath = Math.sin(motionTime * 1.5) * 0.05;
+    setJointAngle("left_arm_J1_joint", THREE.MathUtils.degToRad(25 + breath * 10));
+    setJointAngle("left_arm_J2_joint", THREE.MathUtils.degToRad(40));
+    setJointAngle("left_arm_J4_joint", THREE.MathUtils.degToRad(35));
+    setHandGrasp("left", 10);
+
+    setJointAngle("right_arm_J1_joint", THREE.MathUtils.degToRad(25 + breath * 10));
+    setJointAngle("right_arm_J2_joint", THREE.MathUtils.degToRad(40));
+    setJointAngle("right_arm_J4_joint", THREE.MathUtils.degToRad(35));
+    setHandGrasp("right", 10);
+
+    setJointAngle("bozi_joint", THREE.MathUtils.degToRad(8 + breath * 5));
+  } else if (currentPreset === "taichi") {
+    // Harmonic Tai Chi Wave
+    const t = motionTime * 1.8;
+    setJointAngle("left_arm_J1_joint", Math.sin(t) * 0.45);
+    setJointAngle("left_arm_J2_joint", Math.abs(Math.sin(t)) * 0.5 + 0.15);
+    setJointAngle("left_arm_J4_joint", Math.cos(t) * 0.4 + 0.5);
+
+    setJointAngle("right_arm_J1_joint", -Math.sin(t) * 0.45);
+    setJointAngle("right_arm_J2_joint", Math.abs(Math.cos(t)) * 0.5 + 0.15);
+    setJointAngle("right_arm_J4_joint", Math.sin(t) * 0.4 + 0.5);
+
+    setJointAngle("bozi_joint", Math.sin(t * 0.8) * 0.2);
+  } else if (currentPreset === "grasp") {
+    // Cyclically open and close 3-finger hands
+    const graspP = (Math.sin(motionTime * 2.5) + 1) * 50; // 0% to 100%
+    setHandGrasp("left", graspP);
+    setHandGrasp("right", graspP);
+
+    // Slightly bring hands in front
+    setJointAngle("left_arm_J1_joint", THREE.MathUtils.degToRad(20));
+    setJointAngle("left_arm_J4_joint", THREE.MathUtils.degToRad(50));
+    setJointAngle("right_arm_J1_joint", THREE.MathUtils.degToRad(20));
+    setJointAngle("right_arm_J4_joint", THREE.MathUtils.degToRad(50));
+  }
+
+  // 4. LiDAR Rotation
+  if (lidarBeam && layers.lidar) {
+    motionState.laserAngle += delta * 12.0; // Rapid 360 rotation
+    lidarBeam.rotation.z = motionState.laserAngle;
+  }
+
+  // 5. Ultrasonic Sonar Wave pulse
+  if (sonarWaves.length > 0 && layers.ultrasonic) {
+    sonarWaves.forEach((w, i) => {
+      const pulse = ((motionTime * 2.0 + i * 0.33) % 1.0);
+      w.scale.set(1 + pulse * 1.5, 1 + pulse * 1.5, 1);
+      w.material.opacity = (1.0 - pulse) * 0.45;
+    });
+  }
+
+  // 6. 4-Way Cliff Sensor Ground Spot Subtle Breathing Pulse
+  if (cliffBeams.length > 0 && layers.cliffs) {
+    const spotPulse = 1.0 + Math.sin(motionTime * 5.0) * 0.12;
+    cliffBeams.forEach(b => {
+      if (b.halo) b.halo.scale.set(spotPulse, spotPulse, 1);
+    });
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+// ============================================================================
+// UI CONTROLS & EVENT LISTENERS
+// ============================================================================
+
+function setupUIControls() {
+  // Cupertino Segmented Tab Navigation
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
+
+      btn.classList.add("active");
+      const target = document.getElementById(btn.dataset.tab);
+      if (target) target.classList.add("active");
+    });
+  });
+
+  // Preset Buttons
+  const presetMap = {
+    "preset-drive": "drive",
+    "preset-wave": "wave",
+    "preset-welcome": "welcome",
+    "preset-taichi": "taichi",
+    "preset-grasp": "grasp",
+    "preset-manual": "manual"
+  };
+
+  Object.entries(presetMap).forEach(([id, preset]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("click", () => {
+      document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+      el.classList.add("active");
+      currentPreset = preset;
+      if (preset === "manual" || preset === "drive") {
+        resetAllJoints();
+      }
+    });
+  });
+
+  // Virtual Joystick D-pad
+  document.getElementById("btn-drive-fwd").addEventListener("click", () => {
+    motionState.linearVel = Math.min(motionState.linearVel + 0.15, 0.8);
+    updateVelocityInputs();
+  });
+  document.getElementById("btn-drive-rev").addEventListener("click", () => {
+    motionState.linearVel = Math.max(motionState.linearVel - 0.15, -0.8);
+    updateVelocityInputs();
+  });
+  document.getElementById("btn-drive-left").addEventListener("click", () => {
+    motionState.angularVel = Math.min(motionState.angularVel + 0.3, 1.5);
+    updateVelocityInputs();
+  });
+  document.getElementById("btn-drive-right").addEventListener("click", () => {
+    motionState.angularVel = Math.max(motionState.angularVel - 0.3, -1.5);
+    updateVelocityInputs();
+  });
+  document.getElementById("btn-drive-stop").addEventListener("click", () => {
+    motionState.linearVel = 0;
+    motionState.angularVel = 0;
+    updateVelocityInputs();
+  });
+
+  const quickStop = document.getElementById("btn-quick-stop");
+  if (quickStop) {
+    quickStop.addEventListener("click", () => {
+      motionState.linearVel = 0;
+      motionState.angularVel = 0;
+      updateVelocityInputs();
+    });
+  }
+
+  const quickCruise = document.getElementById("btn-quick-cruise");
+  if (quickCruise) {
+    quickCruise.addEventListener("click", () => {
+      motionState.linearVel = 0.30;
+      motionState.angularVel = 0.00;
+      updateVelocityInputs();
+    });
+  }
+
+  // Speed Sliders
+  document.getElementById("slider-linear-vel").addEventListener("input", (e) => {
+    motionState.linearVel = parseFloat(e.target.value);
+    updateVelocityInputs();
+  });
+  document.getElementById("slider-angular-vel").addEventListener("input", (e) => {
+    motionState.angularVel = parseFloat(e.target.value);
+    updateVelocityInputs();
+  });
+
+  // Wheel Angles (Manual)
+  document.getElementById("slider-wheel-l-angle").addEventListener("input", (e) => {
+    const rad = THREE.MathUtils.degToRad(parseFloat(e.target.value));
+    setJointAngle("left_wheel_joint", rad);
+    document.getElementById("val-wheel-l-angle").textContent = `${e.target.value}°`;
+  });
+  document.getElementById("slider-wheel-r-angle").addEventListener("input", (e) => {
+    const rad = THREE.MathUtils.degToRad(parseFloat(e.target.value));
+    setJointAngle("right_wheel_joint", rad);
+    document.getElementById("val-wheel-r-angle").textContent = `${e.target.value}°`;
+  });
+
+  // Head Pitch (bozi_joint)
+  document.getElementById("slider-bozi-pitch").addEventListener("input", (e) => {
+    const rad = THREE.MathUtils.degToRad(parseFloat(e.target.value));
+    setJointAngle("bozi_joint", rad);
+    document.getElementById("val-bozi-pitch").textContent = `${e.target.value}°`;
+  });
+  document.getElementById("btn-reset-head").addEventListener("click", () => {
+    setJointAngle("bozi_joint", 0);
+    document.getElementById("slider-bozi-pitch").value = 0;
+    document.getElementById("val-bozi-pitch").textContent = "0.0°";
+  });
+
+  // Left Arm & Grasp Controls
+  document.getElementById("slider-left-grasp").addEventListener("input", (e) => {
+    setHandGrasp("left", parseFloat(e.target.value));
+    document.getElementById("val-left-grasp").textContent = `${e.target.value}%`;
+  });
+  setupSliderJoint("slider-l-j1", "val-l-j1", "left_arm_J1_joint");
+  setupSliderJoint("slider-l-j2", "val-l-j2", "left_arm_J2_joint");
+  setupSliderJoint("slider-l-j3", "val-l-j3", "left_arm_J3_joint");
+  setupSliderJoint("slider-l-j4", "val-l-j4", "left_arm_J4_joint");
+  setupSliderJoint("slider-l-j5", "val-l-j5", "left_arm_J5_joint");
+  setupSliderJoint("slider-l-j6", "val-l-j6", "left_arm_J6_wrist_1_joint");
+
+  document.getElementById("btn-reset-left-arm").addEventListener("click", () => {
+    ["left_arm_J1_joint", "left_arm_J2_joint", "left_arm_J3_joint", "left_arm_J4_joint", "left_arm_J5_joint", "left_arm_J6_wrist_1_joint"].forEach(j => setJointAngle(j, 0));
+    setHandGrasp("left", 0);
+    document.getElementById("slider-left-grasp").value = 0;
+    document.getElementById("val-left-grasp").textContent = "0%";
+    document.getElementById("slider-l-j1").value = 0; document.getElementById("val-l-j1").textContent = "0.0°";
+    document.getElementById("slider-l-j2").value = 3; document.getElementById("val-l-j2").textContent = "3.0°";
+    document.getElementById("slider-l-j3").value = 0; document.getElementById("val-l-j3").textContent = "0.0°";
+    document.getElementById("slider-l-j4").value = 2; document.getElementById("val-l-j4").textContent = "2.0°";
+    document.getElementById("slider-l-j5").value = 0; document.getElementById("val-l-j5").textContent = "0.0°";
+    document.getElementById("slider-l-j6").value = 0; document.getElementById("val-l-j6").textContent = "0.0°";
+  });
+
+  // Right Arm & Grasp Controls
+  document.getElementById("slider-right-grasp").addEventListener("input", (e) => {
+    setHandGrasp("right", parseFloat(e.target.value));
+    document.getElementById("val-right-grasp").textContent = `${e.target.value}%`;
+  });
+  setupSliderJoint("slider-r-j1", "val-r-j1", "right_arm_J1_joint");
+  setupSliderJoint("slider-r-j2", "val-r-j2", "right_arm_J2_joint");
+  setupSliderJoint("slider-r-j3", "val-r-j3", "right_arm_J3_joint");
+  setupSliderJoint("slider-r-j4", "val-r-j4", "right_arm_J4_joint");
+  setupSliderJoint("slider-r-j5", "val-r-j5", "right_arm_J5_joint");
+  setupSliderJoint("slider-r-j6", "val-r-j6", "right_arm_J6_wrist_1_joint");
+
+  document.getElementById("btn-reset-right-arm").addEventListener("click", () => {
+    ["right_arm_J1_joint", "right_arm_J2_joint", "right_arm_J3_joint", "right_arm_J4_joint", "right_arm_J5_joint", "right_arm_J6_wrist_1_joint"].forEach(j => setJointAngle(j, 0));
+    setHandGrasp("right", 0);
+    document.getElementById("slider-right-grasp").value = 0;
+    document.getElementById("val-right-grasp").textContent = "0%";
+    document.getElementById("slider-r-j1").value = 0; document.getElementById("val-r-j1").textContent = "0.0°";
+    document.getElementById("slider-r-j2").value = 3; document.getElementById("val-r-j2").textContent = "3.0°";
+    document.getElementById("slider-r-j3").value = 0; document.getElementById("val-r-j3").textContent = "0.0°";
+    document.getElementById("slider-r-j4").value = 2; document.getElementById("val-r-j4").textContent = "2.0°";
+    document.getElementById("slider-r-j5").value = 0; document.getElementById("val-r-j5").textContent = "0.0°";
+    document.getElementById("slider-r-r-j6") && (document.getElementById("slider-r-j6").value = 0);
+    document.getElementById("val-r-j6").textContent = "0.0°";
+  });
+
+  // Sensor Calibration Pitch Controls
+  document.getElementById("slider-cam2-pitch").addEventListener("input", (e) => {
+    const val = parseFloat(e.target.value);
+    const rad = THREE.MathUtils.degToRad(val);
+    setJointAngle("camer2_joint", rad);
+    document.getElementById("val-cam2-pitch").textContent = `${val.toFixed(1)}°`;
+  });
+  document.getElementById("slider-cam1-pitch").addEventListener("input", (e) => {
+    const val = parseFloat(e.target.value);
+    const rad = THREE.MathUtils.degToRad(val);
+    setJointAngle("camer1_joint", rad);
+    document.getElementById("val-cam1-pitch").textContent = `${val.toFixed(1)}°`;
+  });
+
+  // Top Bar Camera Views
+  document.getElementById("btn-cam-iso").addEventListener("click", () => setCameraView(1.9, -2.2, 1.4));
+  document.getElementById("btn-cam-front").addEventListener("click", () => setCameraView(2.5, 0.0, 0.7));
+  document.getElementById("btn-cam-top").addEventListener("click", () => setCameraView(0.01, 0.0, 3.2));
+  document.getElementById("btn-cam-side").addEventListener("click", () => setCameraView(0.0, -2.6, 0.7));
+  document.getElementById("btn-cam-reset").addEventListener("click", () => {
+    controls.target.set(0, 0, 0.65);
+    setCameraView(1.9, -2.2, 1.4);
+  });
+
+  // Layer Toggles
+  setupLayerToggles();
+}
+
+function setupSliderJoint(sliderId, labelId, jointName) {
+  const slider = document.getElementById(sliderId);
+  const label = document.getElementById(labelId);
+  if (!slider || !label) return;
+
+  slider.addEventListener("input", (e) => {
+    const val = parseFloat(e.target.value);
+    const rad = THREE.MathUtils.degToRad(val);
+    setJointAngle(jointName, rad);
+    label.textContent = `${val.toFixed(1)}°`;
+  });
+}
+
+function updateVelocityInputs() {
+  document.getElementById("slider-linear-vel").value = motionState.linearVel;
+  document.getElementById("val-linear-vel").textContent = `${motionState.linearVel.toFixed(2)} m/s`;
+  document.getElementById("hud-linear").textContent = `${motionState.linearVel.toFixed(2)} m/s`;
+
+  document.getElementById("slider-angular-vel").value = motionState.angularVel;
+  document.getElementById("val-angular-vel").textContent = `${motionState.angularVel.toFixed(2)} rad/s`;
+  document.getElementById("hud-angular").textContent = `${motionState.angularVel.toFixed(2)} rad/s`;
+}
+
+function setCameraView(x, y, z) {
+  camera.position.set(x, y, z);
+  controls.update();
+}
+
+function setupLayerToggles() {
+  document.getElementById("layer-meshes").addEventListener("change", (e) => {
+    layers.meshes = e.target.checked;
+    Object.values(linkMeshes).flat().forEach(m => m.visible = layers.meshes);
+  });
+
+  document.getElementById("layer-wheels").addEventListener("change", (e) => {
+    layers.wheels = e.target.checked;
+    ["left_wheel_Link", "right_wheel_Link"].forEach(ln => {
+      (linkMeshes[ln] || []).forEach(m => m.visible = layers.wheels);
+    });
+  });
+
+  document.getElementById("layer-lidar").addEventListener("change", (e) => {
+    layers.lidar = e.target.checked;
+    if (lidarRing) lidarRing.visible = layers.lidar;
+    if (lidarBeam) lidarBeam.visible = layers.lidar;
+  });
+
+  document.getElementById("layer-cameras").addEventListener("change", (e) => {
+    layers.cameras = e.target.checked;
+    if (cam1Frustum) cam1Frustum.visible = layers.cameras;
+    if (cam2Frustum) cam2Frustum.visible = layers.cameras;
+  });
+
+  document.getElementById("layer-ultrasonic").addEventListener("change", (e) => {
+    layers.ultrasonic = e.target.checked;
+    sonarWaves.forEach(w => w.visible = layers.ultrasonic);
+  });
+
+  document.getElementById("layer-cliffs").addEventListener("change", (e) => {
+    layers.cliffs = e.target.checked;
+    cliffBeams.forEach(b => {
+      b.laser.visible = layers.cliffs;
+      b.spot.visible = layers.cliffs;
+    });
+  });
+
+  document.getElementById("layer-tf").addEventListener("change", (e) => {
+    layers.tf = e.target.checked;
+    scene.traverse(obj => {
+      if (obj.name === "tf_axes") obj.visible = layers.tf;
+    });
+  });
+
+  document.getElementById("layer-grid").addEventListener("change", (e) => {
+    layers.grid = e.target.checked;
+    if (gridHelper) gridHelper.visible = layers.grid;
+  });
+
+  document.getElementById("layer-wireframe").addEventListener("change", (e) => {
+    layers.wireframe = e.target.checked;
+    Object.values(linkMeshes).flat().forEach(m => {
+      if (m.material) m.material.wireframe = layers.wireframe;
+    });
+  });
+}
+
+// ============================================================================
+// HIERARCHY TREE UI & SELECTION (49 LINKS)
+// ============================================================================
+
+function buildHierarchyTreeUI() {
+  const container = document.getElementById("kinematics-tree-container");
+  if (!container) return;
+
+  const robotData = window.HAIER_ROBOT_DATA;
+  const childrenMap = {};
+
+  for (const j of Object.values(robotData.joints)) {
+    if (!childrenMap[j.parent]) childrenMap[j.parent] = [];
+    childrenMap[j.parent].push(j.child);
+  }
+
+  const buildSubTree = (linkName, depth = 1) => {
+    const children = childrenMap[linkName] || [];
+    let html = "";
+
+    children.forEach((childName) => {
+      const childInfo = robotData.links[childName] || {};
+      const jointInfo = Object.values(robotData.joints).find(j => j.child === childName) || {};
+
+      let badgeClass = "badge-purple";
+      if (jointInfo.type === "continuous") badgeClass = "badge-green";
+      else if (jointInfo.type === "revolute") badgeClass = "badge-blue";
+
+      let icon = "fa-cube";
+      if (childName.includes("wheel")) icon = "fa-circle-dot";
+      else if (childName.includes("camer")) icon = "fa-camera";
+      else if (childName.includes("arm")) icon = "fa-robot";
+      else if (childName.includes("finger")) icon = "fa-hand";
+      else if (childName.includes("leidar")) icon = "fa-satellite";
+      else if (childName.includes("pingmu")) icon = "fa-tv";
+
+      html += `
+        <div class="tree-item" data-link="${childName}" style="padding-left: ${16 + depth * 14}px;" onclick="selectLink('${childName}')">
+          <div class="tree-item-title">
+            <i class="fa-solid ${icon}"></i>
+            <span>${childName}</span>
+          </div>
+          <span class="badge ${badgeClass}">${jointInfo.type || "link"}</span>
+        </div>
+      `;
+
+      html += buildSubTree(childName, depth + 1);
+    });
+    return html;
+  };
+
+  container.innerHTML = `
+    <div class="tree-item selected" data-link="base_footprint" onclick="selectLink('base_footprint')">
+      <div class="tree-item-title">
+        <i class="fa-solid fa-crosshairs"></i>
+        <strong>base_footprint (Root)</strong>
+      </div>
+      <span class="badge badge-purple">ROOT</span>
+    </div>
+    ${buildSubTree("base_footprint")}
+  `;
+}
+
+// Select a link from Tree or 3D Canvas
+function selectLink(linkName) {
+  selectedLinkName = linkName;
+  const robotData = window.HAIER_ROBOT_DATA;
+  const linkInfo = robotData.links[linkName];
+  if (!linkInfo) return;
+
+  // Highlight in Tree
+  document.querySelectorAll(".tree-item").forEach((el) => {
+    el.classList.toggle("selected", el.dataset.link === linkName);
+  });
+
+  // Find joint leading to this link
+  const jointInfo = Object.values(robotData.joints).find(j => j.child === linkName);
+
+  // Update Inspector Card
+  document.getElementById("insp-name").textContent = linkName;
+  document.getElementById("insp-mesh").textContent = linkInfo.mesh ? linkInfo.mesh.split("/").pop() : "None (Virtual Frame)";
+  document.getElementById("hud-active-link").textContent = linkName;
+
+  if (jointInfo) {
+    document.getElementById("insp-type").textContent = `SolidWorks Joint (${jointInfo.type})`;
+    document.getElementById("insp-joint").textContent = jointInfo.name;
+    document.getElementById("insp-parent").textContent = jointInfo.parent;
+    document.getElementById("insp-xyz").textContent = jointInfo.xyz.map(v => v.toFixed(4)).join(" ") + " m";
+    document.getElementById("insp-rpy").textContent = jointInfo.rpy.map(v => v.toFixed(3)).join(" ") + " rad";
+    document.getElementById("insp-axis").textContent = jointInfo.axis ? jointInfo.axis.join(" ") : "None";
+    document.getElementById("insp-limits").textContent = jointInfo.type === "revolute" ? `${(jointInfo.lower * 180 / Math.PI).toFixed(1)}° ~ ${(jointInfo.upper * 180 / Math.PI).toFixed(1)}°` : (jointInfo.type === "continuous" ? "Continuous 360°" : "Fixed");
+  } else {
+    document.getElementById("insp-type").textContent = "Root Link (World Ground Reference)";
+    document.getElementById("insp-joint").textContent = "None (Root)";
+    document.getElementById("insp-parent").textContent = "World";
+    document.getElementById("insp-xyz").textContent = "0 0 0 m";
+    document.getElementById("insp-rpy").textContent = "0 0 0 rad";
+    document.getElementById("insp-axis").textContent = "None";
+    document.getElementById("insp-limits").textContent = "None";
+  }
+
+  // Update TF marker on selected link
+  scene.traverse(obj => {
+    if (obj.name === "tf_axes") {
+      obj.visible = layers.tf || (obj.parent && obj.parent.userData.linkName === linkName);
+    }
+  });
+
+  // Highlight corresponding XML line in URDF source
+  highlightURDFCode(linkName);
+}
+
+// 3D Canvas Click Selection (Raycasting)
+function onCanvasPointerDown(e) {
+  const container = document.getElementById("webgl-canvas") || document.getElementById("canvas-container");
+  const rect = container.getBoundingClientRect();
+
+  mouse.x = ((e.clientX - rect.left) / container.clientWidth) * 2 - 1;
+  mouse.y = -((e.clientY - rect.top) / container.clientHeight) * 2 + 1;
+
+  raycaster.setFromCamera(mouse, camera);
+
+  const meshes = Object.values(linkMeshes).flat();
+  const intersects = raycaster.intersectObjects(meshes, true);
+
+  if (intersects.length > 0) {
+    let topMesh = intersects[0].object;
+    while (topMesh && !topMesh.userData.linkName && topMesh.parent) {
+      topMesh = topMesh.parent;
+    }
+    if (topMesh && topMesh.userData.linkName) {
+      selectLink(topMesh.userData.linkName);
+    }
+  }
+}
+
+function onWindowResize() {
+  const container = document.getElementById("webgl-canvas") || document.getElementById("canvas-container");
+  camera.aspect = container.clientWidth / container.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(container.clientWidth, container.clientHeight);
+}
+
+// ============================================================================
+// LIVE URDF XML SOURCE VIEWER (2587 LINES)
+// ============================================================================
+
+function renderURDFCode() {
+  const container = document.getElementById("urdf-code-container");
+  const xml = window.HAIER_URDF_XML;
+  if (!container || !xml) return;
+
+  const lines = xml.split("\n");
+  let html = "";
+
+  lines.forEach((line, idx) => {
+    let safe = line
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+    // 1. Highlight attributes first (matching spaces, attr name and value)
+    safe = safe.replace(/(\s+)([a-zA-Z0-9_:-]+)=(".*?")/g, '$1<span class="xml-attr">$2</span>=<span class="xml-val">$3</span>');
+    // 2. Highlight tags (matching &lt;tag or &lt;/tag)
+    safe = safe.replace(/(&lt;\/?[a-zA-Z0-9_:-]+)/g, '<span class="xml-tag">$1</span>');
+
+    html += `<div class="urdf-line" id="xml-line-${idx}" data-raw="${line.replace(/"/g, "&quot;")}">${safe}</div>`;
+  });
+
+  container.innerHTML = html;
+}
+
+// Highlight the block in URDF viewer
+function highlightURDFCode(linkName) {
+  document.querySelectorAll(".urdf-line").forEach((el) => el.classList.remove("xml-highlight"));
+
+  const container = document.getElementById("urdf-code-container");
+  let firstMatchEl = null;
+
+  document.querySelectorAll(".urdf-line").forEach((el) => {
+    const raw = el.getAttribute("data-raw") || "";
+    if (raw.includes(`name="${linkName}"`) || raw.includes(`child link="${linkName}"`)) {
+      el.classList.add("xml-highlight");
+      if (!firstMatchEl) firstMatchEl = el;
+    }
+  });
+
+  if (firstMatchEl && container) {
+    firstMatchEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}

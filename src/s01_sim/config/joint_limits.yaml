@@ -1,0 +1,98 @@
+# joint_limits.yaml
+#
+# MoveIt joint limits configuration for S01 humanoid robot.
+# Velocity and acceleration limits are enforced here.
+# Position limits are inherited directly from URDF model (<limit lower="..." upper="..."/>).
+# Server /joint_states confirms J2/J4 at 0.1 rad is valid within mechanical limits.
+
+joint_limits:
+  left_arm_J1_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  left_arm_J2_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  left_arm_J3_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  left_arm_J4_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  left_arm_J5_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  left_arm_J6_wrist_1_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  left_arm_J6_wrist_2_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  right_arm_J1_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  right_arm_J2_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  right_arm_J3_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  right_arm_J4_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  right_arm_J5_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  right_arm_J6_wrist_1_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  right_arm_J6_wrist_2_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false
+  bozi_joint:
+    has_velocity_limits: true
+    max_velocity: 1.5
+    has_acceleration_limits: true
+    max_acceleration: 3.0
+    has_jerk_limits: false

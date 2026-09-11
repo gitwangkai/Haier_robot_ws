@@ -46,6 +46,8 @@ public:
     const auto default_yaml = getDefaultConfigPath("down_rgbd2_extrinsic.yaml");
     save_yaml_path_    = this->declare_parameter<std::string>("save_yaml", default_yaml); // e.g. "/tmp/rgbd2_extrinsic.yaml"
     publish_static_tf_ = this->declare_parameter<bool>("publish_static_tf", false);
+    auto_restart_tf_   = this->declare_parameter<bool>("auto_restart_tf", true);
+    tf_restart_script_ = this->declare_parameter<std::string>("tf_restart_script", "restart_tf_loader.sh");
 
     using std::placeholders::_1;
     sub1_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(
@@ -290,12 +292,23 @@ private:
     // Optionally save YAML
     if (!save_yaml_path_.empty()) {
       saveYaml(save_yaml_path_, T_base_camlink, fitness);
+      if (auto_restart_tf_) {
+        triggerTfRestart();
+      }
     }
 
     resp->success = true;
     std::ostringstream oss;
     oss << "Done. fitness=" << fitness << ", corrected child='" << T_out.child_frame_id << "'";
     resp->message = oss.str();
+  }
+
+  void triggerTfRestart() {
+    RCLCPP_INFO(get_logger(), "Triggering TF restart via: %s", tf_restart_script_.c_str());
+    int ret = std::system(tf_restart_script_.c_str());
+    if (ret != 0) {
+      RCLCPP_WARN(get_logger(), "TF restart script exited with code: %d", ret);
+    }
   }
 
   void saveYaml(const std::string& path, const Eigen::Isometry3d& T, double fitness) {
@@ -324,6 +337,8 @@ private:
   double fitness_threshold_;
   std::string save_yaml_path_;
   bool publish_static_tf_;
+  bool auto_restart_tf_;
+  std::string tf_restart_script_;
 
   // Subs
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub1_, sub2_;

@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Fortress uses sensor systems + ros_gz_bridge, not Gazebo Classic ROS plugins. -->
+  <xacro:macro name="ray" params="link topic samples low high near far pose:='0 0 0 0 0 0' fps:=15">
+    <gazebo reference="${link}">
+      <sensor name="${link}_ray" type="gpu_lidar">
+        <pose>${pose}</pose><topic>${topic}</topic><always_on>true</always_on><update_rate>${fps}</update_rate>
+        <lidar><scan><horizontal><samples>${samples}</samples><resolution>1</resolution><min_angle>${low}</min_angle><max_angle>${high}</max_angle></horizontal></scan>
+          <range><min>${near}</min><max>${far}</max><resolution>0.01</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.005</stddev></noise>
+        </lidar>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+  <xacro:macro name="camera" params="link topic kind width height pose:='0 0 0 0 0 0' fps:=30">
+    <gazebo reference="${link}"><sensor name="${link}_camera" type="${kind}">
+      <pose>${pose}</pose>
+      <topic>${topic + ('/image' if kind == 'camera' else '')}</topic><always_on>true</always_on><update_rate>${fps}</update_rate>
+      <camera><horizontal_fov>1.22173</horizontal_fov><image><width>${width}</width><height>${height}</height><format>R8G8B8</format></image>
+        <camera_info_topic>${topic}/camera_info</camera_info_topic>
+        <clip><near>0.05</near><far>8</far></clip><depth_camera><output>depths</output><clip><near>0.10</near><far>5</far></clip></depth_camera>
+      </camera>
+    </sensor></gazebo>
+  </xacro:macro>
+  <xacro:macro name="imu" params="link topic">
+    <gazebo reference="${link}"><sensor name="${link}_imu" type="imu"><topic>${topic}</topic><always_on>true</always_on><update_rate>100</update_rate></sensor></gazebo>
+  </xacro:macro>
+  <xacro:macro name="s01_sensors" params="width height camera_fps:=10 lidar_fps:=10">
+    <xacro:ray link="base_scan" topic="/s01/scan" samples="720" low="-3.14159265" high="3.14159265" near="0.1" far="12" fps="${lidar_fps}"/>
+    <!-- Gazebo camera x-forward mounting frames; depth_camera_link* are ROS optical frames. -->
+    <xacro:camera link="rgbd_camera_link" topic="/s01/depth_down" kind="rgbd_camera" width="${width}" height="${height}" fps="${camera_fps}"/>
+    <xacro:camera link="rgbd_camera_link_2" topic="/s01/depth_up" kind="rgbd_camera" width="${width}" height="${height}" fps="${camera_fps}"/>
+    <xacro:camera link="head_camer_Link" topic="/s01/head" kind="camera" width="${width}" height="${height}" fps="${camera_fps}"/>
+    <xacro:camera link="left_arm_camer_Link" topic="/s01/left_wrist" kind="camera" width="${width}" height="${height}" fps="${camera_fps}"/>
+    <xacro:camera link="right_arm_camer_Link" topic="/s01/wrist" kind="camera" width="${width}" height="${height}" fps="${camera_fps}"/>
+    <xacro:camera link="rear_camera" topic="/s01/rear" kind="camera" width="${width}" height="${height}" pose="0 0 0 0 -1.57079632679 1.57079632679" fps="${camera_fps}"/>
+    <xacro:imu link="imu_body_link" topic="/s01/imu_body"/>
+    <xacro:imu link="imu_head_link" topic="/s01/imu_head"/>
+    <!-- Range proxies do not model ultrasonic beam interference or infrared material response. -->
+    <xacro:ray link="ultrasonic_link" topic="/s01/ultrasonic" samples="5" low="-0.15" high="0.15" near="0.02" far="3"/>
+    <xacro:macro name="cliff" params="corner">
+      <xacro:ray link="cliff_${corner}_link" topic="/s01/cliff_${corner}" samples="1" low="0" high="0" near="0.005" far="0.5" pose="0 0 0 0 1.57079632679 0"/>
+    </xacro:macro>
+    <xacro:cliff corner="front_left"/><xacro:cliff corner="front_right"/><xacro:cliff corner="rear_left"/><xacro:cliff corner="rear_right"/>
+  </xacro:macro>
+</robot>

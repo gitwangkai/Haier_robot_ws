@@ -262,7 +262,17 @@ def generate_launch_description():
                 arguments=['--ros-args', '--log-level', log_level],
                 parameters=[{'use_sim_time': use_sim_time},
                             {'autostart': autostart},
-                            {'node_names': lifecycle_nodes}]),
+                            {'node_names': lifecycle_nodes},
+                            # Bond respawn tuning: if a managed node crashes and
+                            # comes back cleanly, lifecycle_manager re-activates it
+                            # within bond_respawn_max_duration. Note: if a node
+                            # deadlocks during reset(true), lifecycle_manager blocks
+                            # forever (service call timeout is -1 in Humble); the
+                            # watchdog in robot_status_manager handles that case.
+                            {'bond_timeout': 4.0},
+                            {'service_timeout': 10.0},
+                            {'attempt_respawn_reconnection': True},
+                            {'bond_respawn_max_duration': 60.0}]),
         ]
     )
 

@@ -176,10 +176,12 @@ def load_up_rgbd_calibration(path):
         pitch = float(calib_node['pitch'])
         yaw = float(calib_node['yaw'])
         height = float(calib_node['height'])
+        extrnal_x = float(calib_node.get('extrnal_x', 0.0568))
+        extrnal_y = float(calib_node.get('extrnal_y', 0.046))
         return {
             'base_frame': 'base_footprint',
             'child_frame': 'rgbd_camera_link_2',
-            'translation': [0.0568, 0.046, height],
+            'translation': [extrnal_x, extrnal_y, height],
             'rpy': inverse_rpy(roll, pitch, yaw),
         }
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:

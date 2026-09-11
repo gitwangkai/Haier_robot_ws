@@ -1,0 +1,9 @@
+=== Host Environment Check ===
+Timestamp: 2026-09-05T01:51:08Z
+OS: Darwin MacBook-Pro-4.local 25.5.0 Darwin Kernel Version 25.5.0: Mon Apr 27 20:39:29 PDT 2026; root:xnu-12377.121.6~2/RELEASE_ARM64_T8142 arm64
+Docker binary: /usr/local/bin/docker
+ROS2 binary: not found
+check_urdf binary: not found
+ign binary: not found
+System Python: Python 3.9.6
+Codex Python: Python 3.12.14

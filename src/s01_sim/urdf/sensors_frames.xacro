@@ -1,0 +1,164 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="s01_sensors_frames" params="sim_down_rgbd_mount:=true sim_up_rgbd_mount:=true">
+    <link name="base_scan">
+      <inertial>
+        <origin xyz="-0.00230942731423969 2.42849179423119E-05 -0.00996561887699099" rpy="0 0 0" />
+        <mass value="0.0157450040195008" />
+        <inertia ixx="3.94476129776475E-06" ixy="1.66208115248505E-08" ixz="5.82184463374653E-09" iyy="3.64062976716275E-06" iyz="-7.98469263786618E-10" izz="6.92668296329403E-06" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/leidar_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/base_scan_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="scan_joint" type="fixed">
+      <origin xyz="0.14251211583005 2.61673535013104E-05 0.0842000000000003" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="base_scan" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <joint name="rear_camera_body_joint" type="fixed">
+      <parent link="base_footprint" />
+      <child link="rear_camera" />
+      <origin xyz="-0.19 0 0.115" rpy="-1.570 0 1.570" />
+    </joint>
+    <link name="rear_camera"> 
+  </link>
+    <joint name="ultrasonic_front_joint" type="fixed">
+      <parent link="base_link" />
+      <child link="ultrasonic_link" />
+      <origin xyz="0.19 0 -0.04714" rpy="0 0 0" />
+    </joint>
+    <link name="ultrasonic_link"> 
+  </link>
+    <link name="cliff_front_left_link" />
+    <joint name="cliff_front_left_joint" type="fixed">
+      <parent link="base_link" />
+      <child link="cliff_front_left_link" />
+      <origin xyz="0.2 0.15 0.0" rpy="0 0 0" />
+    </joint>
+    <link name="cliff_front_right_link" />
+    <joint name="cliff_front_right_joint" type="fixed">
+      <parent link="base_link" />
+      <child link="cliff_front_right_link" />
+      <origin xyz="0.2 -0.15 0.0" rpy="0 0 0" />
+    </joint>
+    <link name="cliff_rear_right_link" />
+    <joint name="cliff_rear_right_joint" type="fixed">
+      <parent link="base_link" />
+      <child link="cliff_rear_right_link" />
+      <origin xyz="-0.2 -0.15 0.0" rpy="0 0 0" />
+    </joint>
+    <link name="cliff_rear_left_link" />
+    <joint name="cliff_rear_left_joint" type="fixed">
+      <parent link="base_link" />
+      <child link="cliff_rear_left_link" />
+      <origin xyz="-0.2 0.15 0.0" rpy="0 0 0" />
+    </joint>
+    <link name="imu_head_link"> 
+  </link>
+    <joint name="imu_head_joint" type="fixed">
+      <parent link="base_link" />
+      <child link="imu_head_link" />
+      <origin xyz="0.02758 0.08837 1.221" rpy="0 0 0" />
+    </joint>
+    <link name="imu_body_link"> 
+  </link>
+    <joint name="imu_body_joint" type="fixed">
+      <parent link="base_link" />
+      <child link="imu_body_link" />
+      <origin xyz="0.0015 0.002 0.91556" rpy="0 0 0" />
+    </joint>
+    <link name="rgbd_camera_link" />
+    <xacro:if value="${sim_down_rgbd_mount}">
+      <!-- SIM_DOWN_RGBD_MOUNT:
+           Source: s01_sim near-ground obstacle avoidance specification.
+           Calibration status: pending_on_robot_field_recalibration.
+           Orientation: Pitch is oriented downwards at +0.5235988 rad (+30.0 deg) toward the floor.
+           Position: x=0.35 provides >0.12m forward clearance ahead of base_link mesh front edge (0.225052),
+           exceeding depth near clip (0.10m) to eliminate chassis mesh self-occlusion.
+           Optical axis in base_footprint: [0.8655, 0.0287, -0.4999], elevation angle ≈ -30.0 deg.
+           Ray intersects ground plane (z=0) at x ≈ 0.530 m (approx 30 cm ahead of front chassis perimeter)
+           at range t ≈ 0.208 m, within depth sensor clip range (near clip = 0.10 m).
+      -->
+      <joint name="depth_down_camera_chassis_joint" type="fixed">
+        <parent link="base_footprint" />
+        <child link="rgbd_camera_link" />
+        <origin xyz="0.35 0.0281072 0.103748" rpy="0.0189924 0.5235988 0.0331741" />
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${sim_down_rgbd_mount}">
+      <!-- RAW_HARDWARE_CALIBRATION (unmodified):
+           Preserved verbatim from physical robot URDF (origin xyz="0.201131 0.0281072 0.103748" rpy="0.0189924 -0.931384 0.0331741").
+           NOTE: Pitch of -0.931384 rad points optical axis upwards (+53.36 deg elevation) into the ceiling,
+           unsuitable for near-ground obstacle avoidance. Retained for hardware calibration traceability.
+      -->
+      <joint name="depth_down_camera_chassis_joint" type="fixed">
+        <parent link="base_footprint" />
+        <child link="rgbd_camera_link" />
+        <origin xyz="0.201131 0.0281072 0.103748" rpy="0.0189924 -0.931384 0.0331741" />
+      </joint>
+    </xacro:unless>
+    <link name="depth_camera_link" />
+    <joint name="depth_down_camera_calib_joint" type="fixed">
+      <parent link="rgbd_camera_link" />
+      <child link="depth_camera_link" />
+      <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679" />
+    </joint>
+    <link name="rgbd_camera_link_2"> 
+  </link>
+    <xacro:if value="${sim_up_rgbd_mount}">
+      <!-- SIM_UP_RGBD_MOUNT:
+           Source: S01 simulation obstacle avoidance & forward perception.
+           Calibration status: pending_on_robot_field_recalibration.
+           Orientation: Pitch is oriented downwards at +0.641006887 rad (+36.7 deg) forward-down.
+           Position: x=0.35 clears both pingmu_Link front (0.1022) and base_link front edge (0.225052)
+           by >0.12m (> depth near clip 0.10m), eliminating head/screen mesh self-occlusion.
+           Optical ray from z=1.0067m intersects ground (z=0) at x ≈ 1.70m ahead of robot.
+      -->
+      <joint name="depth_up_camera_body_calib_joint" type="fixed">
+        <parent link="base_footprint" />
+        <child link="rgbd_camera_link_2" />
+        <origin xyz="0.35 0.046 1.00665545" rpy="-0.0496854968 0.641006887 -0.0164963845" />
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${sim_up_rgbd_mount}">
+      <!-- RAW_HARDWARE_CALIBRATION (unmodified):
+           Preserved verbatim from physical robot URDF (origin xyz="0.0568 0.046 1.00665545" rpy="-0.0496854968 0.641006887 -0.0164963845").
+           NOTE: Origin is located inside pingmu_Link mesh (X in [-0.017, 0.102]); front surface is at distance
+           t ≈ 39.3 mm (< depth near clip 0.10m), causing visual mesh self-occlusion in simulation rendering.
+           Retained for hardware calibration traceability.
+      -->
+      <joint name="depth_up_camera_body_calib_joint" type="fixed">
+        <parent link="base_footprint" />
+        <child link="rgbd_camera_link_2" />
+        <origin xyz="0.0568 0.046 1.00665545" rpy="-0.0496854968 0.641006887 -0.0164963845" />
+      </joint>
+    </xacro:unless>
+    <link name="depth_camera_link_2"> 
+  </link>
+    <joint name="depth_up_camera_body_joint" type="fixed">
+      <parent link="rgbd_camera_link_2" />
+      <child link="depth_camera_link_2" />
+      <origin xyz="0 0 0" rpy="-1.570 0 -1.570" />
+    </joint>
+    <link name="head_camer_Link_optical" />
+    <joint name="head_camer_Link_optical_joint" type="fixed">
+      <parent link="head_camer_Link" />
+      <child link="head_camer_Link_optical" />
+      <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679" />
+    </joint>
+  </xacro:macro>
+</robot>

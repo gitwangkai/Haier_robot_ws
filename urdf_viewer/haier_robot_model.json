@@ -1,0 +1,1586 @@
+{
+  "name": "haier_robot_urdf",
+  "links": {
+    "base_footprint": {
+      "name": "base_footprint",
+      "mesh": null,
+      "color": null
+    },
+    "base_link": {
+      "name": "base_link",
+      "mesh": "haier_robot_urdf/meshes/base_link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "leidar_Link": {
+      "name": "leidar_Link",
+      "mesh": "haier_robot_urdf/meshes/leidar_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "chaosheng_Link": {
+      "name": "chaosheng_Link",
+      "mesh": "haier_robot_urdf/meshes/chaosheng_Link.stl",
+      "color": [
+        0.525490196078431,
+        0.525490196078431,
+        0.525490196078431,
+        1.0
+      ]
+    },
+    "hongwai_Link": {
+      "name": "hongwai_Link",
+      "mesh": "haier_robot_urdf/meshes/hongwai_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "camer2_Link": {
+      "name": "camer2_Link",
+      "mesh": "haier_robot_urdf/meshes/camer2_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "IMU_Link": {
+      "name": "IMU_Link",
+      "mesh": "haier_robot_urdf/meshes/IMU_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "camer1_Link": {
+      "name": "camer1_Link",
+      "mesh": "haier_robot_urdf/meshes/camer1_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "left_wheel_Link": {
+      "name": "left_wheel_Link",
+      "mesh": "haier_robot_urdf/meshes/left_wheel_Link.stl",
+      "color": [
+        0.79216,
+        0.81961,
+        0.93333,
+        1.0
+      ]
+    },
+    "right_wheel_Link": {
+      "name": "right_wheel_Link",
+      "mesh": "haier_robot_urdf/meshes/right_wheel_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "xuanya1_Link": {
+      "name": "xuanya1_Link",
+      "mesh": "haier_robot_urdf/meshes/xuanya1_Link.stl",
+      "color": [
+        0.64314,
+        0.61569,
+        0.6,
+        1.0
+      ]
+    },
+    "xuanya2_Link": {
+      "name": "xuanya2_Link",
+      "mesh": "haier_robot_urdf/meshes/xuanya2_Link.stl",
+      "color": [
+        0.643137254901961,
+        0.615686274509804,
+        0.6,
+        1.0
+      ]
+    },
+    "xuanya3_Link": {
+      "name": "xuanya3_Link",
+      "mesh": "haier_robot_urdf/meshes/xuanya3_Link.stl",
+      "color": [
+        0.64314,
+        0.61569,
+        0.6,
+        1.0
+      ]
+    },
+    "xuanya4_Link": {
+      "name": "xuanya4_Link",
+      "mesh": "haier_robot_urdf/meshes/xuanya4_Link.stl",
+      "color": [
+        0.643137254901961,
+        0.615686274509804,
+        0.6,
+        1.0
+      ]
+    },
+    "bozi_Link": {
+      "name": "bozi_Link",
+      "mesh": "haier_robot_urdf/meshes/bozi_Link.stl",
+      "color": [
+        0.407843137254902,
+        0.419607843137255,
+        0.431372549019608,
+        1.0
+      ]
+    },
+    "pingmu_Link": {
+      "name": "pingmu_Link",
+      "mesh": "haier_robot_urdf/meshes/pingmu_Link.stl",
+      "color": [
+        0.69804,
+        0.69804,
+        0.69804,
+        1.0
+      ]
+    },
+    "head_camer_Link": {
+      "name": "head_camer_Link",
+      "mesh": "haier_robot_urdf/meshes/head_camer_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "left_arm_base_Link": {
+      "name": "left_arm_base_Link",
+      "mesh": "haier_robot_urdf/meshes/left_arm_base_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "left_arm_J1_link": {
+      "name": "left_arm_J1_link",
+      "mesh": "haier_robot_urdf/meshes/left_arm_J1_link.stl",
+      "color": [
+        0.79216,
+        0.81961,
+        0.93333,
+        1.0
+      ]
+    },
+    "left_arm_J2_link": {
+      "name": "left_arm_J2_link",
+      "mesh": "haier_robot_urdf/meshes/left_arm_J2_link.stl",
+      "color": [
+        0.79216,
+        0.81961,
+        0.93333,
+        1.0
+      ]
+    },
+    "left_arm_J3_link": {
+      "name": "left_arm_J3_link",
+      "mesh": "haier_robot_urdf/meshes/left_arm_J3_link.stl",
+      "color": [
+        0.79216,
+        0.81961,
+        0.93333,
+        1.0
+      ]
+    },
+    "left_arm_J4_Link": {
+      "name": "left_arm_J4_Link",
+      "mesh": "haier_robot_urdf/meshes/left_arm_J4_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "left_arm_J5_Link": {
+      "name": "left_arm_J5_Link",
+      "mesh": "haier_robot_urdf/meshes/left_arm_J5_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "left_arm_J6_wrist_2_Link": {
+      "name": "left_arm_J6_wrist_2_Link",
+      "mesh": "haier_robot_urdf/meshes/left_arm_J6_wrist_2_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "left_arm_J6_wrist_1_Link": {
+      "name": "left_arm_J6_wrist_1_Link",
+      "mesh": "haier_robot_urdf/meshes/left_arm_J6_wrist_1_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "left_index_finger_1_Link": {
+      "name": "left_index_finger_1_Link",
+      "mesh": "haier_robot_urdf/meshes/left_index_finger_1_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "left_index_finger_2_Link": {
+      "name": "left_index_finger_2_Link",
+      "mesh": "haier_robot_urdf/meshes/left_index_finger_2_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "left_middle_finger_1_Link": {
+      "name": "left_middle_finger_1_Link",
+      "mesh": "haier_robot_urdf/meshes/left_middle_finger_1_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "left_middle_finger_2_Link": {
+      "name": "left_middle_finger_2_Link",
+      "mesh": "haier_robot_urdf/meshes/left_middle_finger_2_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "left_thumb_finger_1_Link": {
+      "name": "left_thumb_finger_1_Link",
+      "mesh": "haier_robot_urdf/meshes/left_thumb_finger_1_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "left_thumb_finger_2_Link": {
+      "name": "left_thumb_finger_2_Link",
+      "mesh": "haier_robot_urdf/meshes/left_thumb_finger_2_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "left_arm_camer_Link": {
+      "name": "left_arm_camer_Link",
+      "mesh": "haier_robot_urdf/meshes/left_arm_camer_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "right_arm_base_Link": {
+      "name": "right_arm_base_Link",
+      "mesh": "haier_robot_urdf/meshes/right_arm_base_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "right_arm_J1_link": {
+      "name": "right_arm_J1_link",
+      "mesh": "haier_robot_urdf/meshes/right_arm_J1_link.stl",
+      "color": [
+        0.79216,
+        0.81961,
+        0.93333,
+        1.0
+      ]
+    },
+    "right_arm_J2_link": {
+      "name": "right_arm_J2_link",
+      "mesh": "haier_robot_urdf/meshes/right_arm_J2_link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "right_arm_J3_link": {
+      "name": "right_arm_J3_link",
+      "mesh": "haier_robot_urdf/meshes/right_arm_J3_link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "right_arm_J4_link": {
+      "name": "right_arm_J4_link",
+      "mesh": "haier_robot_urdf/meshes/right_arm_J4_link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "right_arm_J5_link": {
+      "name": "right_arm_J5_link",
+      "mesh": "haier_robot_urdf/meshes/right_arm_J5_link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "right_arm_J6_wrist_2_Link": {
+      "name": "right_arm_J6_wrist_2_Link",
+      "mesh": "haier_robot_urdf/meshes/right_arm_J6_wrist_2_Link.stl",
+      "color": [
+        0.79216,
+        0.81961,
+        0.93333,
+        1.0
+      ]
+    },
+    "right_arm_J6_wrist_1_Link": {
+      "name": "right_arm_J6_wrist_1_Link",
+      "mesh": "haier_robot_urdf/meshes/right_arm_J6_wrist_1_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "right_index_finger_1_Link": {
+      "name": "right_index_finger_1_Link",
+      "mesh": "haier_robot_urdf/meshes/right_index_finger_1_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "right_index_finger_2_Link": {
+      "name": "right_index_finger_2_Link",
+      "mesh": "haier_robot_urdf/meshes/right_index_finger_2_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "right_middle_finger_1_Link": {
+      "name": "right_middle_finger_1_Link",
+      "mesh": "haier_robot_urdf/meshes/right_middle_finger_1_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "right_middle_finger_2_Link": {
+      "name": "right_middle_finger_2_Link",
+      "mesh": "haier_robot_urdf/meshes/right_middle_finger_2_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "right_thumb_finger_1_Link": {
+      "name": "right_thumb_finger_1_Link",
+      "mesh": "haier_robot_urdf/meshes/right_thumb_finger_1_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "right_thumb_finger_2_Link": {
+      "name": "right_thumb_finger_2_Link",
+      "mesh": "haier_robot_urdf/meshes/right_thumb_finger_2_Link.stl",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "right_arm_camer_Link": {
+      "name": "right_arm_camer_Link",
+      "mesh": "haier_robot_urdf/meshes/right_arm_camer_Link.stl",
+      "color": [
+        0.792156862745098,
+        0.819607843137255,
+        0.933333333333333,
+        1.0
+      ]
+    },
+    "right_joint8_Link": {
+      "name": "right_joint8_Link",
+      "mesh": null,
+      "color": null
+    },
+    "left_joint8_Link": {
+      "name": "left_joint8_Link",
+      "mesh": null,
+      "color": null
+    }
+  },
+  "joints": {
+    "base_footprint_joint": {
+      "name": "base_footprint_joint",
+      "type": "fixed",
+      "parent": "base_footprint",
+      "child": "base_link",
+      "xyz": [
+        0.0,
+        0.0,
+        0.001
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0,
+        0,
+        0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "leidar_Link": {
+      "name": "leidar_Link",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "leidar_Link",
+      "xyz": [
+        0.14251211583005,
+        2.61673535013104e-05,
+        0.0842000000000003
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "chaosheng_joint": {
+      "name": "chaosheng_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "chaosheng_Link",
+      "xyz": [
+        0.215552094862894,
+        0.00425863006253085,
+        0.0216519554827311
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "hongwai_joint": {
+      "name": "hongwai_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "hongwai_Link",
+      "xyz": [
+        -0.219175432321533,
+        0.0,
+        0.0324882403988932
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        3.14159265358979
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "camer2_joint": {
+      "name": "camer2_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "camer2_Link",
+      "xyz": [
+        0.199080366026141,
+        0.0,
+        0.054044237204051
+      ],
+      "rpy": [
+        0.0,
+        -1.0471975511966,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "IMU_joint": {
+      "name": "IMU_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "IMU_Link",
+      "xyz": [
+        0.0186828557713353,
+        0.0174497800285629,
+        0.854134315022162
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "camer1_joint": {
+      "name": "camer1_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "camer1_Link",
+      "xyz": [
+        0.0558804581366916,
+        0.0,
+        0.926387853558385
+      ],
+      "rpy": [
+        0.0,
+        0.820304748437335,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "left_wheel_joint": {
+      "name": "left_wheel_joint",
+      "type": "continuous",
+      "parent": "base_link",
+      "child": "left_wheel_Link",
+      "xyz": [
+        -0.00918782716196094,
+        0.180746002887637,
+        -0.00413491742443731
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "right_wheel_joint": {
+      "name": "right_wheel_joint",
+      "type": "continuous",
+      "parent": "base_link",
+      "child": "right_wheel_Link",
+      "xyz": [
+        -0.00918782716197569,
+        -0.180753997112363,
+        -0.00413491742443729
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "xuanya1_joint": {
+      "name": "xuanya1_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "xuanya1_Link",
+      "xyz": [
+        0.194867230799845,
+        0.0422171237817761,
+        -0.0340000000000003
+      ],
+      "rpy": [
+        0.0,
+        1.5707963267949,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "xuanya2_joint": {
+      "name": "xuanya2_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "xuanya2_Link",
+      "xyz": [
+        0.19486723079984,
+        -0.0422171237825964,
+        -0.0340000000000003
+      ],
+      "rpy": [
+        0.0,
+        1.5707963267949,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "xuanya3_joint": {
+      "name": "xuanya3_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "xuanya3_Link",
+      "xyz": [
+        -0.194867230799844,
+        0.0422171237817449,
+        -0.0340000000000003
+      ],
+      "rpy": [
+        0.0,
+        1.5707963267949,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "xuanya4_joint": {
+      "name": "xuanya4_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "xuanya4_Link",
+      "xyz": [
+        -0.194867230799844,
+        -0.042217123782609,
+        -0.0340000000000003
+      ],
+      "rpy": [
+        0.0,
+        1.5707963267949,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "bozi_joint": {
+      "name": "bozi_joint",
+      "type": "revolute",
+      "parent": "base_link",
+      "child": "bozi_Link",
+      "xyz": [
+        0.00896814522607086,
+        -0.00725868015567837,
+        0.948493255526402
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "lower": -0.349,
+      "upper": 0.349
+    },
+    "pingmu_joint": {
+      "name": "pingmu_joint",
+      "type": "fixed",
+      "parent": "bozi_Link",
+      "child": "pingmu_Link",
+      "xyz": [
+        0.0206933975680446,
+        0.00751340127202499,
+        0.0682776506208591
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "head_camer_joint": {
+      "name": "head_camer_joint",
+      "type": "fixed",
+      "parent": "pingmu_Link",
+      "child": "head_camer_Link",
+      "xyz": [
+        0.00142537291830244,
+        0.000322755736207762,
+        0.157045953620506
+      ],
+      "rpy": [
+        0.0,
+        -0.331612557878923,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "left_arm_base_joint": {
+      "name": "left_arm_base_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "left_arm_base_Link",
+      "xyz": [
+        0.0,
+        0.0918659886039086,
+        0.881348377453335
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "left_arm_J1_joint": {
+      "name": "left_arm_J1_joint",
+      "type": "revolute",
+      "parent": "left_arm_base_Link",
+      "child": "left_arm_J1_link",
+      "xyz": [
+        0.0,
+        0.0463340113960877,
+        0.000328455122309723
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "lower": -1.0467,
+      "upper": 1.7453
+    },
+    "left_arm_J2_joint": {
+      "name": "left_arm_J2_joint",
+      "type": "revolute",
+      "parent": "left_arm_J1_link",
+      "child": "left_arm_J2_link",
+      "xyz": [
+        0.000975639513789895,
+        0.050200000000262,
+        0.0
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.052,
+      "upper": 1.744
+    },
+    "left_arm_J3_joint": {
+      "name": "left_arm_J3_joint",
+      "type": "revolute",
+      "parent": "left_arm_J2_link",
+      "child": "left_arm_J3_link",
+      "xyz": [
+        -0.000975639513814996,
+        0.0,
+        -0.103640000000194
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "lower": -0.785,
+      "upper": 0.785
+    },
+    "left_arm_J4_joint": {
+      "name": "left_arm_J4_joint",
+      "type": "revolute",
+      "parent": "left_arm_J3_link",
+      "child": "left_arm_J4_Link",
+      "xyz": [
+        -0.003000000000004,
+        0.000286002887643272,
+        -0.15139
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "lower": 0.035,
+      "upper": 1.57
+    },
+    "left_arm_J5_joint": {
+      "name": "left_arm_J5_joint",
+      "type": "revolute",
+      "parent": "left_arm_J4_Link",
+      "child": "left_arm_J5_Link",
+      "xyz": [
+        0.00349999999999686,
+        -0.000283745479751074,
+        -0.0848838172949019
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "lower": -1.396,
+      "upper": 1.396
+    },
+    "left_arm_J6_wrist_1_joint": {
+      "name": "left_arm_J6_wrist_1_joint",
+      "type": "revolute",
+      "parent": "left_arm_J5_Link",
+      "child": "left_arm_J6_wrist_2_Link",
+      "xyz": [
+        -0.014617861117063,
+        0.000363445365524961,
+        -0.144926685249246
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.999653517862736,
+        0.0263219342878976,
+        0.0
+      ],
+      "lower": -0.523,
+      "upper": 0.523
+    },
+    "left_arm_J6_wrist_2_joint": {
+      "name": "left_arm_J6_wrist_2_joint",
+      "type": "revolute",
+      "parent": "left_arm_J6_wrist_2_Link",
+      "child": "left_arm_J6_wrist_1_Link",
+      "xyz": [
+        0.0150907852779263,
+        0.0175981025735489,
+        0.000137424723846258
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0263148047545619,
+        0.999382756312623,
+        0.0232731054162066
+      ],
+      "lower": -0.122,
+      "upper": 0.122
+    },
+    "left_index_finger_1_joint": {
+      "name": "left_index_finger_1_joint",
+      "type": "revolute",
+      "parent": "left_arm_J6_wrist_1_Link",
+      "child": "left_index_finger_1_Link",
+      "xyz": [
+        0.0247827153529589,
+        -0.0185661718460935,
+        -0.0934961472454708
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.999960522460424,
+        0.00887629118596102,
+        -0.000406171708748774
+      ],
+      "lower": 0.0,
+      "upper": 1.2217
+    },
+    "left_index_finger_2_joint": {
+      "name": "left_index_finger_2_joint",
+      "type": "revolute",
+      "parent": "left_index_finger_1_Link",
+      "child": "left_index_finger_2_Link",
+      "xyz": [
+        3.00000000000022e-05,
+        0.000936185278083396,
+        -0.0402291007786958
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.999960522460424,
+        -0.00887629118596668,
+        0.000406171708755581
+      ],
+      "lower": -1.3963,
+      "upper": 0.0
+    },
+    "left_middle_finger_1_joint": {
+      "name": "left_middle_finger_1_joint",
+      "type": "revolute",
+      "parent": "left_arm_J6_wrist_1_Link",
+      "child": "left_middle_finger_1_Link",
+      "xyz": [
+        -0.0257172846470411,
+        -0.0179829995152357,
+        -0.093522832726737
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.999960522460424,
+        0.00887629118596668,
+        -0.000406171708755581
+      ],
+      "lower": 0.0,
+      "upper": 1.2217
+    },
+    "left_middle_finger_2_joint": {
+      "name": "left_middle_finger_2_joint",
+      "type": "revolute",
+      "parent": "left_middle_finger_1_Link",
+      "child": "left_middle_finger_2_Link",
+      "xyz": [
+        0.00253,
+        0.000779074922749784,
+        -0.0402219115393821
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.999960522460424,
+        -0.00887629118596669,
+        0.000406171708755581
+      ],
+      "lower": -1.3963,
+      "upper": 0.0
+    },
+    "left_thumb_finger_1_joint": {
+      "name": "left_thumb_finger_1_joint",
+      "type": "revolute",
+      "parent": "left_arm_J6_wrist_1_Link",
+      "child": "left_thumb_finger_1_Link",
+      "xyz": [
+        0.000402715352958884,
+        -0.0602710295151528,
+        -0.0544707815757046
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.999960522460424,
+        0.00887629118596102,
+        -0.000406171708748774
+      ],
+      "lower": 0.0,
+      "upper": 1.2217
+    },
+    "left_thumb_finger_2_joint": {
+      "name": "left_thumb_finger_2_joint",
+      "type": "revolute",
+      "parent": "left_thumb_finger_1_Link",
+      "child": "left_thumb_finger_2_Link",
+      "xyz": [
+        -9e-05,
+        -0.011071,
+        -0.037646
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.99996,
+        -0.0088763,
+        0.00040617
+      ],
+      "lower": 1.3963,
+      "upper": 0.0
+    },
+    "left_arm_camer_joint": {
+      "name": "left_arm_camer_joint",
+      "type": "fixed",
+      "parent": "left_arm_J5_Link",
+      "child": "left_arm_camer_Link",
+      "xyz": [
+        -0.00102475374266615,
+        -0.0389180625024062,
+        -0.117665080554566
+      ],
+      "rpy": [
+        0.0,
+        1.5707963267949,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "right_arm_base_joint": {
+      "name": "right_arm_base_joint",
+      "type": "fixed",
+      "parent": "base_link",
+      "child": "right_arm_base_Link",
+      "xyz": [
+        0.0,
+        -0.0918659886039161,
+        0.881348377453337
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "right_arm_J1_joint": {
+      "name": "right_arm_J1_joint",
+      "type": "revolute",
+      "parent": "right_arm_base_Link",
+      "child": "right_arm_J1_link",
+      "xyz": [
+        0.0,
+        -0.0463340113960876,
+        0.000328455122310722
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "lower": -1.0467,
+      "upper": 1.7453
+    },
+    "right_arm_J2_joint": {
+      "name": "right_arm_J2_joint",
+      "type": "revolute",
+      "parent": "right_arm_J1_link",
+      "child": "right_arm_J2_link",
+      "xyz": [
+        0.0359499999999976,
+        -0.0502000000002632,
+        0.0
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.052,
+      "upper": 1.744
+    },
+    "right_arm_J3_joint": {
+      "name": "right_arm_J3_joint",
+      "type": "revolute",
+      "parent": "right_arm_J2_link",
+      "child": "right_arm_J3_link",
+      "xyz": [
+        -0.0359499999999718,
+        0.0,
+        -0.103640000000194
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "lower": -0.785,
+      "upper": 0.785
+    },
+    "right_arm_J4_joint": {
+      "name": "right_arm_J4_joint",
+      "type": "revolute",
+      "parent": "right_arm_J3_link",
+      "child": "right_arm_J4_link",
+      "xyz": [
+        -0.00299999999999942,
+        -0.0200047678608236,
+        -0.151506597588636
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        -0.999999713966337,
+        -0.00075635127082686
+      ],
+      "lower": 0.035,
+      "upper": 1.57
+    },
+    "right_arm_J5_joint": {
+      "name": "right_arm_J5_joint",
+      "type": "revolute",
+      "parent": "right_arm_J4_link",
+      "child": "right_arm_J5_link",
+      "xyz": [
+        0.00075251581395238,
+        0.0217039810109591,
+        -0.0965674184162776
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.000756351271119008,
+        -0.999999713966336
+      ],
+      "lower": -1.396,
+      "upper": 1.396
+    },
+    "right_arm_J6_wrist_1_joint": {
+      "name": "right_arm_J6_wrist_1_joint",
+      "type": "revolute",
+      "parent": "right_arm_J5_link",
+      "child": "right_arm_J6_wrist_2_Link",
+      "xyz": [
+        -0.0146535592464284,
+        -0.00126944530950435,
+        -0.133227191625671
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.999967967671039,
+        -0.00800397371333912,
+        0.0
+      ],
+      "lower": -0.523,
+      "upper": 0.523
+    },
+    "right_arm_J6_wrist_2_joint": {
+      "name": "right_arm_J6_wrist_2_joint",
+      "type": "revolute",
+      "parent": "right_arm_J6_wrist_2_Link",
+      "child": "right_arm_J6_wrist_1_Link",
+      "xyz": [
+        0.017523470663338,
+        -0.0153563046408866,
+        0.000349118473115917
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.00800180811485906,
+        -0.999714437643671,
+        0.0225169765664205
+      ],
+      "lower": -0.122,
+      "upper": 0.122
+    },
+    "right_index_finger_1_joint": {
+      "name": "right_index_finger_1_joint",
+      "type": "revolute",
+      "parent": "right_arm_J6_wrist_1_Link",
+      "child": "right_index_finger_1_Link",
+      "xyz": [
+        0.0326956218133842,
+        0.016714779971756,
+        -0.0937340282468379
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.999676016896811,
+        0.0254501774506698,
+        -0.000386922545357494
+      ],
+      "lower": 0.0,
+      "upper": 1.2217
+    },
+    "right_index_finger_2_joint": {
+      "name": "right_index_finger_2_joint",
+      "type": "revolute",
+      "parent": "right_index_finger_1_Link",
+      "child": "right_index_finger_2_Link",
+      "xyz": [
+        -0.017687,
+        -0.001334,
+        -0.039223
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.99968,
+        0.02545,
+        -0.00038692
+      ],
+      "lower": 1.3963,
+      "upper": 0.0
+    },
+    "right_middle_finger_1_joint": {
+      "name": "right_middle_finger_1_joint",
+      "type": "revolute",
+      "parent": "right_arm_J6_wrist_1_Link",
+      "child": "right_middle_finger_1_Link",
+      "xyz": [
+        -0.0329830924967547,
+        0.0150427033131867,
+        -0.0937086074356062
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.999676016896811,
+        -0.0254501774506708,
+        0.000386922545359255
+      ],
+      "lower": -1.2217,
+      "upper": 0.0
+    },
+    "right_middle_finger_2_joint": {
+      "name": "right_middle_finger_2_joint",
+      "type": "revolute",
+      "parent": "right_middle_finger_1_Link",
+      "child": "right_middle_finger_2_Link",
+      "xyz": [
+        0.0,
+        -0.000883535955749248,
+        -0.0392300511187247
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        -0.999676016896811,
+        -0.0254501774506669,
+        0.000386922545359131
+      ],
+      "lower": -1.3963,
+      "upper": 0.0
+    },
+    "right_thumb_finger_1_joint": {
+      "name": "right_thumb_finger_1_joint",
+      "type": "revolute",
+      "parent": "right_arm_J6_wrist_1_Link",
+      "child": "right_thumb_finger_1_Link",
+      "xyz": [
+        -0.0100418690970773,
+        0.0575304778415901,
+        -0.0546510949117938
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.999676016896811,
+        0.025450177450668,
+        -0.000386922545361569
+      ],
+      "lower": 0.0,
+      "upper": 1.2217
+    },
+    "right_thumb_finger_2_joint": {
+      "name": "right_thumb_finger_2_joint",
+      "type": "revolute",
+      "parent": "right_thumb_finger_1_Link",
+      "child": "right_thumb_finger_2_Link",
+      "xyz": [
+        -0.000297055036621419,
+        0.011096035431392,
+        -0.0376373133474077
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0.999676016896811,
+        0.0254501774506677,
+        -0.000386922545370729
+      ],
+      "lower": -1.3963,
+      "upper": 0.0
+    },
+    "right_arm_camer_joint": {
+      "name": "right_arm_camer_joint",
+      "type": "fixed",
+      "parent": "right_arm_J5_link",
+      "child": "right_arm_camer_Link",
+      "xyz": [
+        0.00244145253897621,
+        0.0368885606896082,
+        -0.113383437494276
+      ],
+      "rpy": [
+        0.0,
+        1.5707963267949,
+        0.0
+      ],
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "right_joint8": {
+      "name": "right_joint8",
+      "type": "fixed",
+      "parent": "right_arm_J6_wrist_2_Link",
+      "child": "right_joint8_Link",
+      "xyz": [
+        0.0,
+        0.03,
+        -0.11
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0,
+        0,
+        0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    },
+    "left_joint8": {
+      "name": "left_joint8",
+      "type": "fixed",
+      "parent": "left_arm_J6_wrist_2_Link",
+      "child": "left_joint8_Link",
+      "xyz": [
+        0.0,
+        -0.03,
+        -0.11
+      ],
+      "rpy": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "axis": [
+        0,
+        0,
+        0
+      ],
+      "lower": 0.0,
+      "upper": 0.0
+    }
+  }
+}

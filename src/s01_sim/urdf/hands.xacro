@@ -1,0 +1,1416 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- OYMotion ROHand Lites 5-finger dexterous hands ported from haier_robot_5dof_hand.urdf.
+       Fingers configured as fixed joints for zero-pose stable visual display in Gazebo and TF.
+       Preserves calibrated wrist mounting origins on left_arm_J6_wrist_1_Link and right_arm_J6_wrist_1_Link. -->
+  <xacro:macro name="s01_hands" params="hand_collision_profile:=simplified">
+    <xacro:property name="use_simplified_hand_collision" value="${hand_collision_profile == 'simplified'}" />
+    <xacro:property name="mesh_prefix_l" value="${'package://s01_sim/meshes/collision/hands/left/' if use_simplified_hand_collision else 'package://rohand_lites_urdf_ros2/meshes_l/'}" />
+    <xacro:property name="mesh_prefix_r" value="${'package://s01_sim/meshes/collision/hands/right/' if use_simplified_hand_collision else 'package://rohand_lites_urdf_ros2/meshes_r/'}" />
+    <xacro:property name="mesh_ext" value="${'.stl' if use_simplified_hand_collision else '.STL'}" />
+    <joint name="rohand_left_base_joint" type="fixed">
+      <origin xyz="-0.00047 -0.01796 0.004" rpy="0.0 -1.5707963267948966 -1.5707963267948966" />
+      <parent link="left_arm_J6_wrist_1_Link" />
+      <child link="rohand_l_base_link" />
+    </joint>
+    <joint name="rohand_right_base_joint" type="fixed">
+      <origin xyz="-0.00018 0.01556 0.004" rpy="0.0 -1.5707963267948966 1.5707963267948966" />
+      <parent link="right_arm_J6_wrist_1_Link" />
+      <child link="rohand_r_base_link" />
+    </joint>
+    <link name="rohand_l_base_link">
+      <inertial>
+        <origin xyz="-0.0658808264971454 0.000338733326039203 0.000829641539810137" rpy="0 0 0" />
+        <mass value="0.0278705630237158" />
+        <inertia ixx="1.06584219736644E-05" ixy="2.23573160025806E-06" ixz="5.95662384201581E-07" iyy="1.37305064540715E-05" iyz="1.15568145144039E-07" izz="2.25883610744516E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/base_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}base_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <link name="rohand_l_if_slider_link">
+      <inertial>
+        <origin xyz="-0.0123921337577212 0.00130470981178011 -5.78663245641292E-05" rpy="0 0 0" />
+        <mass value="0.000366987168246213" />
+        <inertia ixx="2.51584091513666E-09" ixy="2.11964059661734E-09" ixz="-8.81015040372256E-11" iyy="2.24344665856881E-08" iyz="4.57420627997937E-11" izz="2.30717593391641E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/if_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}if_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_if_slider_joint" type="fixed">
+      <origin xyz="-0.072993 0.025746 -0.005722" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_if_slider_link" />
+    </joint>
+    <link name="rohand_l_if_slider_abpart_link">
+      <inertial>
+        <origin xyz="-0.00920281005416391 0.000995665827143572 0.000201300646604122" rpy="0 0 0" />
+        <mass value="0.000302366045011765" />
+        <inertia ixx="1.06902120049612E-09" ixy="2.7559619333447E-10" ixz="-1.8166567389629E-10" iyy="3.78665808543061E-09" iyz="4.84150431460263E-11" izz="4.14449798499938E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/if_slider_abpart_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}if_slider_abpart_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_if_slider_abpart_joint" type="fixed">
+      <origin xyz="-0.0265536336160361 0.00278918570178431 -0.000122523139613851" rpy="0 0 0" />
+      <parent link="rohand_l_if_slider_link" />
+      <child link="rohand_l_if_slider_abpart_link" />
+    </joint>
+    <link name="rohand_l_if_proximal_link">
+      <inertial>
+        <origin xyz="-0.0159452373092664 0.0014659073897588 -0.00260520393050003" rpy="0 0 0" />
+        <mass value="0.00205188510009486" />
+        <inertia ixx="7.68946120046756E-08" ixy="1.29760698143227E-08" ixz="1.10990330741705E-08" iyy="1.88410741307235E-07" iyz="-1.13703681420765E-10" izz="2.02063966016198E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/if_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}if_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_if_proximal_joint" type="fixed">
+      <origin xyz="-0.10701 0.030104 0.0030149" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_if_proximal_link" />
+    </joint>
+    <link name="rohand_l_if_distal_link">
+      <inertial>
+        <origin xyz="-0.0195360859287081 0.00200903142007153 -0.00436241568030448" rpy="0 0 0" />
+        <mass value="0.0037519230425627" />
+        <inertia ixx="7.16204495259565E-08" ixy="3.12601144638837E-08" ixz="-5.75229768944284E-08" iyy="4.14420934360866E-07" iyz="5.06502321378518E-09" izz="4.06039747119444E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/if_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}if_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_if_distal_joint" type="fixed">
+      <origin xyz="-0.032501413592246 0.00312131258134389 -0.000360511482104104" rpy="0 0 0" />
+      <parent link="rohand_l_if_proximal_link" />
+      <child link="rohand_l_if_distal_link" />
+    </joint>
+    <link name="rohand_l_if_connecting_link">
+      <inertial>
+        <origin xyz="-0.013998435649417 0.000921876039566862 -0.00646816899252928" rpy="0 0 0" />
+        <mass value="0.000166924761349137" />
+        <inertia ixx="2.86100545475481E-09" ixy="1.22914696166541E-09" ixz="-6.46280472852303E-09" iyy="1.9654571070246E-08" iyz="4.46138737743095E-10" izz="1.69945761233487E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/if_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}if_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_if_connecting_joint" type="fixed">
+      <origin xyz="-0.113855295097668 0.031177323718743 0.0069690029233957" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_if_connecting_link" />
+    </joint>
+    <link name="rohand_l_mf_slider_link">
+      <inertial>
+        <origin xyz="-0.0124525788633679 0.000447249285933142 -5.77059275544221E-05" rpy="0 0 0" />
+        <mass value="0.000366988392309946" />
+        <inertia ixx="2.31916751649063E-09" ixy="7.31532839383638E-10" ixz="-1.00188983192664E-10" iyy="2.26281188533281E-08" iyz="3.48501949055754E-12" izz="2.30748953113132E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/mf_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}mf_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_mf_slider_joint" type="fixed">
+      <origin xyz="-0.075833 0.010832 -0.0018554" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_mf_slider_link" />
+    </joint>
+    <link name="rohand_l_mf_slider_abpart_link">
+      <inertial>
+        <origin xyz="-0.00925202917083925 0.000330358636516365 -0.000120019270102592" rpy="0 0 0" />
+        <mass value="0.000302366045302568" />
+        <inertia ixx="1.06167863552914E-09" ixy="9.82395486296986E-11" ixz="-2.93782085075172E-10" iyy="3.80820356700058E-09" iyz="1.04305072705198E-11" izz="4.1302950845878E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/mf_slider_abpart_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}mf_slider_abpart_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_mf_slider_abpart_joint" type="fixed">
+      <origin xyz="-0.0266854788763156 0.000875659284168925 -0.000124561682256132" rpy="0 0 0" />
+      <parent link="rohand_l_mf_slider_link" />
+      <child link="rohand_l_mf_slider_abpart_link" />
+    </joint>
+    <link name="rohand_l_mf_proximal_link">
+      <inertial>
+        <origin xyz="-0.0184871231734656 0.000663994643697444 -0.00413872990479587" rpy="0 0 0" />
+        <mass value="0.00248792244521462" />
+        <inertia ixx="9.08052948331124E-08" ixy="6.95971303714442E-09" ixz="-1.44282369370051E-09" iyy="2.84098254494441E-07" iyz="7.61655816280476E-11" izz="2.9305088143575E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/mf_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}mf_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_mf_proximal_joint" type="fixed">
+      <origin xyz="-0.1104 0.011987 0.0069142" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_mf_proximal_link" />
+    </joint>
+    <link name="rohand_l_mf_distal_link">
+      <inertial>
+        <origin xyz="-0.0193184300007979 0.00116854868215256 -0.00549271986057397" rpy="0 0 0" />
+        <mass value="0.00375188378032024" />
+        <inertia ixx="7.74236750594041E-08" ixy="1.45605199018464E-08" ixz="-7.7196297768517E-08" iyy="4.16636908254626E-07" iyz="3.31158967576085E-09" izz="3.9802279586144E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/mf_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}mf_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_mf_distal_joint" type="fixed">
+      <origin xyz="-0.0374220342333107 0.00103220768332958 -0.00234460032529154" rpy="0 0 0" />
+      <parent link="rohand_l_mf_proximal_link" />
+      <child link="rohand_l_mf_distal_link" />
+    </joint>
+    <link name="rohand_l_mf_connecting_link">
+      <inertial>
+        <origin xyz="-0.0159076125569488 0.000569264470792459 -0.0075957776645832" rpy="0 0 0" />
+        <mass value="0.000182843644330639" />
+        <inertia ixx="4.14353498687123E-09" ixy="8.60769478583064E-10" ixz="-9.5558982283998E-09" iyy="2.81751347700132E-08" iyz="3.41886667052071E-10" izz="2.41126867395211E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/mf_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}mf_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_mf_connecting_joint" type="fixed">
+      <origin xyz="-0.117310785606758 0.0122334776574983 0.0108836352780683" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_mf_connecting_link" />
+    </joint>
+    <link name="rohand_l_rf_slider_link">
+      <inertial>
+        <origin xyz="-0.0124530945017921 -0.000432689254262779 -5.91425308911382E-05" rpy="0 0 0" />
+        <mass value="0.000366987924985724" />
+        <inertia ixx="2.31743148951054E-09" ixy="-7.07790402641487E-10" ixz="-9.45809205963793E-11" iyy="2.26297803674279E-08" iyz="-3.26205733838079E-12" izz="2.30749232582583E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/rf_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}rf_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_rf_slider_joint" type="fixed">
+      <origin xyz="-0.074034 -0.0050913 -0.0025252" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_rf_slider_link" />
+    </joint>
+    <link name="rohand_l_rf_slider_abpart_link">
+      <inertial>
+        <origin xyz="-0.00925110874703436 -0.000316064788788482 0.000201681208000834" rpy="0 0 0" />
+        <mass value="0.000302366044853382" />
+        <inertia ixx="1.04469636150026E-09" ixy="-9.45720026216385E-11" ixz="-1.86486589754535E-10" iyy="3.80848064745544E-09" iyz="-6.32533366057126E-12" izz="4.14700024428421E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/rf_slider_abpart_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}rf_slider_abpart_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_rf_slider_abpart_joint" type="fixed">
+      <origin xyz="-0.0266834073402385 -0.000932715217024172 -0.00012582741296854" rpy="0 0 0" />
+      <parent link="rohand_l_rf_slider_link" />
+      <child link="rohand_l_rf_slider_abpart_link" />
+    </joint>
+    <link name="rohand_l_rf_proximal_link">
+      <inertial>
+        <origin xyz="-0.0160016453932646 -0.000547850448508034 -0.00261553709408861" rpy="0 0 0" />
+        <mass value="0.00205190198130636" />
+        <inertia ixx="7.5544633696591E-08" ixy="-3.8990069756472E-09" ixz="1.10801590412442E-08" iyy="1.89670261985415E-07" iyz="3.73529073338888E-10" izz="2.02159295031919E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/rf_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}rf_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_rf_proximal_joint" type="fixed">
+      <origin xyz="-0.1083 -0.0062817 0.0062414" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_rf_proximal_link" />
+    </joint>
+    <link name="rohand_l_rf_distal_link">
+      <inertial>
+        <origin xyz="-0.0196406565528516 -0.0001994683284801 -0.00435280350091199" rpy="0 0 0" />
+        <mass value="0.00375195160064756" />
+        <inertia ixx="6.91389062744809E-08" ixy="-9.46064983228052E-09" ixz="-5.79800281362089E-08" iyy="4.17015025681852E-07" iyz="-1.57427354315599E-09" izz="4.0595251032564E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/rf_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}rf_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_rf_distal_joint" type="fixed">
+      <origin xyz="-0.0326225722305464 -0.00141340098263117 -0.000388331442014166" rpy="0 0 0" />
+      <parent link="rohand_l_rf_proximal_link" />
+      <child link="rohand_l_rf_distal_link" />
+    </joint>
+    <link name="rohand_l_rf_connecting_link">
+      <inertial>
+        <origin xyz="-0.0140090693892539 -0.000479661580578548 -0.00649300833022109" rpy="0 0 0" />
+        <mass value="0.000166924767845685" />
+        <inertia ixx="2.81044701478717E-09" ixy="-5.79655426103136E-10" ixz="-6.49482210172752E-09" iyy="1.97263345043962E-08" iyz="-2.22341548690235E-10" izz="1.69733722740681E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/rf_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}rf_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_rf_connecting_joint" type="fixed">
+      <origin xyz="-0.115216406754209 -0.00651736130223766 0.0102101953824686" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_rf_connecting_link" />
+    </joint>
+    <link name="rohand_l_lf_slider_link">
+      <inertial>
+        <origin xyz="-0.0125299564187038 -0.0012231233020938 -5.96968710590354E-05" rpy="0 0 0" />
+        <mass value="0.000362014721975395" />
+        <inertia ixx="2.41054279346643E-09" ixy="-1.40219913275423E-09" ixz="-6.68802075079931E-11" iyy="1.66398854098424E-08" iyz="-4.28662778881008E-11" izz="1.71904128859938E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/lf_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}lf_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_lf_slider_joint" type="fixed">
+      <origin xyz="-0.071046 -0.020554 -0.0048027" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_lf_slider_link" />
+    </joint>
+    <link name="rohand_l_lf_slider_abpart_link">
+      <inertial>
+        <origin xyz="-0.00921603055676377 -0.000884084349439793 -8.22243928487627E-05" rpy="0 0 0" />
+        <mass value="0.000302366045380064" />
+        <inertia ixx="1.07671943144236E-09" ixy="-2.40319922845647E-10" ixz="-2.76487531752368E-10" iyy="3.79324649578099E-09" iyz="-5.45950597224806E-11" izz="4.13021136319215E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/lf_slider_abpart_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}lf_slider_abpart_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_lf_slider_abpart_joint" type="fixed">
+      <origin xyz="-0.026577 -0.0025522 -0.00012295" rpy="0 0 0" />
+      <parent link="rohand_l_lf_slider_link" />
+      <child link="rohand_l_lf_slider_abpart_link" />
+    </joint>
+    <link name="rohand_l_lf_proximal_link">
+      <inertial>
+        <origin xyz="-0.0143163370085614 -0.00109212178501452 -0.00334433846191291" rpy="0 0 0" />
+        <mass value="0.00183698470221302" />
+        <inertia ixx="6.7470317114802E-08" ixy="-7.369984723191E-09" ixz="3.03033138336125E-09" iyy="1.40322226945588E-07" iyz="-7.62793465932293E-10" izz="1.53073490601055E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/lf_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}lf_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_lf_proximal_joint" type="fixed">
+      <origin xyz="-0.10528 -0.024621 0.0039331" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_lf_proximal_link" />
+    </joint>
+    <link name="rohand_l_lf_distal_link">
+      <inertial>
+        <origin xyz="-0.0138443565389668 -0.000506949863644773 -0.00586571567328542" rpy="0 0 0" />
+        <mass value="0.00242864721731241" />
+        <inertia ixx="4.87997724616628E-08" ixy="-5.86114323099456E-09" ixz="-3.78956192928693E-08" iyy="1.414143509501E-07" iyz="-2.25203203193812E-09" izz="1.24882462335015E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/lf_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}lf_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_lf_distal_joint" type="fixed">
+      <origin xyz="-0.0288204817146589 -0.00288592788924207 -0.00234003718657118" rpy="0 0 0" />
+      <parent link="rohand_l_lf_proximal_link" />
+      <child link="rohand_l_lf_distal_link" />
+    </joint>
+    <link name="rohand_l_lf_connecting_link">
+      <inertial>
+        <origin xyz="-0.0117585264754463 -0.000496792300847298 -0.0073230404271813" rpy="0 0 0" />
+        <mass value="0.000153788163723339" />
+        <inertia ixx="3.56590225970065E-09" ixy="-5.8339058231086E-10" ixz="-6.10659135301734E-09" iyy="1.50883232525461E-08" iyz="-2.82945506064064E-10" izz="1.16021783772453E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/lf_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}lf_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_lf_connecting_joint" type="fixed">
+      <origin xyz="-0.11213 -0.02563 0.0078874" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_lf_connecting_link" />
+    </joint>
+    <link name="rohand_l_th_root_link">
+      <inertial>
+        <origin xyz="0.00272961045751784 0.00562024348658281 -0.00109271726878865" rpy="0 0 0" />
+        <mass value="0.00195342767450248" />
+        <inertia ixx="1.78348677222898E-07" ixy="7.51634502370381E-08" ixz="-1.98603881672593E-08" iyy="1.76152581223827E-07" iyz="3.00451096675276E-08" izz="2.09270658747809E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/th_root_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}th_root_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_th_root_joint" type="fixed">
+      <origin xyz="-0.045615 0.018979 -0.020109" rpy="0 0 0" />
+      <parent link="rohand_l_base_link" />
+      <child link="rohand_l_th_root_link" />
+    </joint>
+    <link name="rohand_l_th_proximal_link">
+      <inertial>
+        <origin xyz="-0.0177884121778801 0.0114288061914938 0.00377712235914861" rpy="0 0 0" />
+        <mass value="0.0064647269386138" />
+        <inertia ixx="8.87791485297216E-07" ixy="6.59591717251942E-07" ixz="-2.8764783618932E-07" iyy="1.42470802618617E-06" iyz="1.55651422692545E-07" izz="2.06117541066069E-06" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/th_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}th_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_th_proximal_joint" type="fixed">
+      <origin xyz="-0.00361806617521004 0.0208914100398878 -0.0115003932019436" rpy="0 0 0" />
+      <parent link="rohand_l_th_root_link" />
+      <child link="rohand_l_th_proximal_link" />
+    </joint>
+    <link name="rohand_l_th_slider_link">
+      <inertial>
+        <origin xyz="0.00778491525866063 -0.00666730245243691 0.0018140115676174" rpy="0 0 0" />
+        <mass value="0.000449744359058263" />
+        <inertia ixx="3.93425307268033E-08" ixy="2.61391630698032E-08" ixz="-3.78843541154549E-09" iyy="4.42800702483248E-08" iyz="6.0061341289582E-09" izz="5.42984221073504E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/th_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}th_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_th_slider_joint" type="fixed">
+      <origin xyz="-0.0275958189834185 0.0232821329292057 0.00146785262494971" rpy="0 0 0" />
+      <parent link="rohand_l_th_proximal_link" />
+      <child link="rohand_l_th_slider_link" />
+    </joint>
+    <link name="rohand_l_th_connecting_link">
+      <inertial>
+        <origin xyz="-0.00414748385440668 0.00236522884057887 -0.000914307538516679" rpy="0 0 0" />
+        <mass value="0.000266831545079196" />
+        <inertia ixx="2.22901263400337E-09" ixy="7.30022840352929E-10" ixz="-1.50085303757287E-10" iyy="3.38277596807311E-09" iyz="1.61684186104952E-10" izz="2.83222834168937E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/th_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}th_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_th_connecting_joint" type="fixed">
+      <origin xyz="-0.0022878 0.0041796 -0.00054952" rpy="0 0 0" />
+      <parent link="rohand_l_th_slider_link" />
+      <child link="rohand_l_th_connecting_link" />
+    </joint>
+    <link name="rohand_l_th_distal_link">
+      <inertial>
+        <origin xyz="-0.00452082120291548 0.0101282286050229 -0.000840424117898739" rpy="0 0 0" />
+        <mass value="0.00460611705629173" />
+        <inertia ixx="2.25492316034121E-07" ixy="5.89091242987009E-08" ixz="-8.08049206854864E-09" iyy="2.33198919634373E-07" iyz="1.35497074787573E-08" izz="2.57284162896395E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_l/th_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_l}th_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_l_th_distal_joint" type="fixed">
+      <origin xyz="-0.0444286041423494 0.0237979030872055 -0.00260849049045741" rpy="0 0 0" />
+      <parent link="rohand_l_th_proximal_link" />
+      <child link="rohand_l_th_distal_link" />
+    </joint>
+    <link name="rohand_r_base_link">
+      <inertial>
+        <origin xyz="-0.0545222815204033 0.00285484521225937 0.000774376071271499" rpy="0 0 0" />
+        <mass value="0.036767125483042" />
+        <inertia ixx="1.38889790573648E-05" ixy="-2.06624701332099E-06" ixz="5.59506060369248E-07" iyy="1.61548453329456E-05" iyz="-1.63276101783862E-07" izz="2.47308806982349E-05" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/base_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}base_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <link name="rohand_r_if_slider_link">
+      <inertial>
+        <origin xyz="-0.0124530425745341 -0.000436239822210277 -5.78809522521623E-05" rpy="0 0 0" />
+        <mass value="0.00036698643915296" />
+        <inertia ixx="2.3176753080737E-09" ixy="-7.11675058255555E-10" ixz="-9.10432291326428E-11" iyy="2.26323784710106E-08" iyz="-3.94895501477935E-11" izz="2.30714845351554E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/if_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}if_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_if_slider_joint" type="fixed">
+      <origin xyz="-0.074613 -0.020587 -0.005722" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_if_slider_link" />
+    </joint>
+    <link name="rohand_r_if_slider_abpart_link">
+      <inertial>
+        <origin xyz="-0.0092498650934466 -0.000350689750009542 0.00020148547861952" rpy="0 0 0" />
+        <mass value="0.000302366083858827" />
+        <inertia ixx="1.04387160230758E-09" ixy="-8.36268956467088E-11" ixz="-1.84540396192816E-10" iyy="3.81180163507327E-09" iyz="-3.56109814062949E-11" izz="4.14450670534174E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/if_slider_abpart_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}if_slider_abpart_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_if_slider_abpart_joint" type="fixed">
+      <origin xyz="-0.026684 -0.00092834 -0.00012252" rpy="0 0 0" />
+      <parent link="rohand_r_if_slider_link" />
+      <child link="rohand_r_if_slider_abpart_link" />
+    </joint>
+    <link name="rohand_r_if_proximal_link">
+      <inertial>
+        <origin xyz="-0.0160094940673838 -0.000349485553492873 -0.00260441299332094" rpy="0 0 0" />
+        <mass value="0.00205196484818472" />
+        <inertia ixx="7.56275571674263E-08" ixy="-5.07338563561986E-09" ixz="1.10804593970052E-08" iyy="1.89696859852745E-07" iyz="-6.66396824862034E-10" izz="2.02083394574501E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/if_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}if_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_if_proximal_joint" type="fixed">
+      <origin xyz="-0.10885 -0.022559 0.0030149" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_if_proximal_link" />
+    </joint>
+    <link name="rohand_r_if_distal_link">
+      <inertial>
+        <origin xyz="-0.0196300817769823 -0.000640491793587189 -0.00436107710764215" rpy="0 0 0" />
+        <mass value="0.00375207700561759" />
+        <inertia ixx="6.89300054359263E-08" ixy="-7.08836639871154E-09" ixz="-5.77055497329753E-08" iyy="4.17116914523132E-07" iyz="-1.03546708341965E-09" izz="4.06060234224632E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/if_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}if_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_if_distal_joint" type="fixed">
+      <origin xyz="-0.03264 -0.00084447 -0.00035932" rpy="0 0 0" />
+      <parent link="rohand_r_if_proximal_link" />
+      <child link="rohand_r_if_distal_link" />
+    </joint>
+    <link name="rohand_r_if_connecting_link">
+      <inertial>
+        <origin xyz="-0.0140289421962829 5.77054328253224E-05 -0.00646746520640533" rpy="0 0 0" />
+        <mass value="0.000166925588454653" />
+        <inertia ixx="2.771002181587E-09" ixy="-4.75443387206387E-11" ixz="-6.47747290202885E-09" iyy="1.97439407931101E-08" iyz="6.16691852357721E-12" izz="1.69952427183925E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/if_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}if_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_if_connecting_joint" type="fixed">
+      <origin xyz="-0.11575 -0.023152 0.006969" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_if_connecting_link" />
+    </joint>
+    <link name="rohand_r_mf_slider_link">
+      <inertial>
+        <origin xyz="-0.0124534871299311 0.000423264345140034 -5.76889563803622E-05" rpy="0 0 0" />
+        <mass value="0.000366986670362037" />
+        <inertia ixx="2.31627272419319E-09" ixy="6.90224899029091E-10" ixz="-1.00221985466303E-10" iyy="2.26307120370605E-08" iyz="3.50496146706607E-12" izz="2.30745734059245E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/mf_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}mf_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_mf_slider_joint" type="fixed">
+      <origin xyz="-0.076404 -0.0055105 -0.0018554" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_mf_slider_link" />
+    </joint>
+    <link name="rohand_r_mf_slider_abpart_link">
+      <inertial>
+        <origin xyz="-0.00925251315344511 0.000316446127319014 -0.0001201917721778" rpy="0 0 0" />
+        <mass value="0.000302366084321501" />
+        <inertia ixx="1.06139421274176E-09" ixy="9.40179619696187E-11" ixz="-2.93850181956167E-10" iyy="3.80850028687833E-09" iyz="1.01094040301621E-11" izz="4.1302854722785E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/mf_slider_abpart_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}mf_slider_abpart_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_mf_slider_abpart_joint" type="fixed">
+      <origin xyz="-0.026681 0.00098972 -0.00012456" rpy="0 0 0" />
+      <parent link="rohand_r_mf_slider_link" />
+      <child link="rohand_r_mf_slider_abpart_link" />
+    </joint>
+    <link name="rohand_r_mf_proximal_link">
+      <inertial>
+        <origin xyz="-0.0184903673769418 0.000627861149851361 -0.00413935122659213" rpy="0 0 0" />
+        <mass value="0.00248820352291794" />
+        <inertia ixx="9.07785379436329E-08" ixy="6.55562272210878E-09" ixz="-1.44310845531958E-09" iyy="2.84225050641897E-07" iyz="2.3061839551177E-11" izz="2.93151289533576E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/mf_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}mf_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_mf_proximal_joint" type="fixed">
+      <origin xyz="-0.11096 -0.0042498 0.0069142" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_mf_proximal_link" />
+    </joint>
+    <link name="rohand_r_mf_distal_link">
+      <inertial>
+        <origin xyz="-0.0193532072971226 0.000182847336466785 -0.00549439170257794" rpy="0 0 0" />
+        <mass value="0.00375206640497232" />
+        <inertia ixx="7.70611590028156E-08" ixy="9.20009840293414E-09" ixz="-7.72573426173603E-08" iyy="4.1702278209215E-07" iyz="2.08725900112901E-09" izz="3.98021007000328E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/mf_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}mf_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_mf_distal_joint" type="fixed">
+      <origin xyz="-0.037403 0.0015832 -0.0023459" rpy="0 0 0" />
+      <parent link="rohand_r_mf_proximal_link" />
+      <child link="rohand_r_mf_distal_link" />
+    </joint>
+    <link name="rohand_r_mf_connecting_link">
+      <inertial>
+        <origin xyz="-0.0159081961564407 0.000542819923593424 -0.00759651005583414" rpy="0 0 0" />
+        <mass value="0.000182843437407094" />
+        <inertia ixx="4.1416606788284E-09" ixy="8.21439759639544E-10" ixz="-9.55736028363431E-09" iyy="2.81778772160108E-08" iyz="3.26193789821295E-10" izz="2.41118000015193E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/mf_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}mf_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_mf_connecting_joint" type="fixed">
+      <origin xyz="-0.11788 -0.0040127 0.010884" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_mf_connecting_link" />
+    </joint>
+    <link name="rohand_r_rf_slider_link">
+      <inertial>
+        <origin xyz="-0.0123925434678941 0.0013011832899389 -5.91653392479248E-05" rpy="0 0 0" />
+        <mass value="0.000366986915741481" />
+        <inertia ixx="2.51503225174766E-09" ixy="2.11557645383335E-09" ixz="-9.40785341302129E-11" iyy="2.24319140113772E-08" iyz="9.8396020921664E-12" izz="2.30746417184779E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/rf_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}rf_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_rf_slider_joint" type="fixed">
+      <origin xyz="-0.073497 0.010248 -0.0025252" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_rf_slider_link" />
+    </joint>
+    <link name="rohand_r_rf_slider_abpart_link">
+      <inertial>
+        <origin xyz="-0.00920645851948901 0.000961227319651661 0.000201860234294676" rpy="0 0 0" />
+        <mass value="0.00030236608370823" />
+        <inertia ixx="1.07133732553024E-09" ixy="2.86152888454119E-10" ixz="-1.85529626039528E-10" iyy="3.78183383359524E-09" iyz="1.93245269929758E-11" izz="4.14700876887805E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/rf_slider_abpart_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}rf_slider_abpart_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_rf_slider_abpart_joint" type="fixed">
+      <origin xyz="-0.026553 0.0027935 -0.00012583" rpy="0 0 0" />
+      <parent link="rohand_r_rf_slider_link" />
+      <child link="rohand_r_rf_slider_abpart_link" />
+    </joint>
+    <link name="rohand_r_rf_proximal_link">
+      <inertial>
+        <origin xyz="-0.0159252277851225 0.00166363269266015 -0.00261488799317898" rpy="0 0 0" />
+        <mass value="0.00205194161920879" />
+        <inertia ixx="7.6643328918289E-08" ixy="1.18194602082511E-08" ixz="1.10284024228161E-08" iyy="1.8858407722854E-07" iyz="-1.1514316059004E-09" izz="2.02173661506433E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/rf_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}rf_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_rf_proximal_joint" type="fixed">
+      <origin xyz="-0.1076 0.013828 0.0062414" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_rf_proximal_link" />
+    </joint>
+    <link name="rohand_r_rf_distal_link">
+      <inertial>
+        <origin xyz="-0.0195774018458887 0.0015697245114497 -0.00435152769479364" rpy="0 0 0" />
+        <mass value="0.00375142011813841" />
+        <inertia ixx="7.21390681760272E-08" ixy="3.35774254403691E-08" ixz="-5.77019591811599E-08" iyy="4.13946037850212E-07" iyz="5.61647586975859E-09" izz="4.05901790545028E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/rf_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}rf_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_rf_distal_joint" type="fixed">
+      <origin xyz="-0.032444 0.0036877 -0.00038717" rpy="0 0 0" />
+      <parent link="rohand_r_rf_proximal_link" />
+      <child link="rohand_r_rf_distal_link" />
+    </joint>
+    <link name="rohand_r_rf_connecting_link">
+      <inertial>
+        <origin xyz="-0.0139416812293712 0.00145666761808086 -0.00649232687220891" rpy="0 0 0" />
+        <mass value="0.000166925583180313" />
+        <inertia ixx="2.97303722563927E-09" ixy="1.75229428772397E-09" ixz="-6.46276437196945E-09" iyy="1.95631274561855E-08" iyz="6.75211011492413E-10" izz="1.69740206257228E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/rf_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}rf_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_rf_connecting_joint" type="fixed">
+      <origin xyz="-0.11448 0.014546 0.01021" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_rf_connecting_link" />
+    </joint>
+    <link name="rohand_r_lf_slider_link">
+      <inertial>
+        <origin xyz="-0.0124139255700257 0.00209500033316999 -5.96958420561212E-05" rpy="0 0 0" />
+        <mass value="0.000362016423224012" />
+        <inertia ixx="2.67524719530416E-09" ixy="2.3796226092674E-09" ixz="-6.37314787038461E-11" iyy="1.63751713708838E-08" iyz="4.7411032913301E-11" izz="1.71904269310953E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/lf_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}lf_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_lf_slider_joint" type="fixed">
+      <origin xyz="-0.069437 0.025465 -0.0048027" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_lf_slider_link" />
+    </joint>
+    <link name="rohand_r_lf_slider_abpart_link">
+      <inertial>
+        <origin xyz="-0.00913180934496972 0.00152541176515186 -8.22246046957992E-05" rpy="0 0 0" />
+        <mass value="0.000302366084373525" />
+        <inertia ixx="1.12344031803287E-09" ixy="4.27187555237878E-10" ixz="-2.72000390381376E-10" iyy="3.74652696066369E-09" iyz="7.37667233434935E-11" izz="4.13021270041165E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/lf_slider_abpart_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="0.752941176470588 0.752941176470588 0.752941176470588 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}lf_slider_abpart_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_lf_slider_abpart_joint" type="fixed">
+      <origin xyz="-0.026334 0.0044017 -0.00012295" rpy="0 0 0" />
+      <parent link="rohand_r_lf_slider_link" />
+      <child link="rohand_r_lf_slider_abpart_link" />
+    </joint>
+    <link name="rohand_r_lf_proximal_link">
+      <inertial>
+        <origin xyz="-0.0142052801661619 0.00208835292624018 -0.00334417355094259" rpy="0 0 0" />
+        <mass value="0.00183689354838277" />
+        <inertia ixx="6.8848935065652E-08" ixy="1.23791411455973E-08" ixz="3.07495965694504E-09" iyy="1.38925209408907E-07" iyz="5.50075119859449E-10" izz="1.53064762021108E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/lf_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}lf_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_lf_proximal_joint" type="fixed">
+      <origin xyz="-0.1033 0.031912 0.0039331" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_lf_proximal_link" />
+    </joint>
+    <link name="rohand_r_lf_distal_link">
+      <inertial>
+        <origin xyz="-0.013895422290453 0.00139953033501757 -0.00580128919808758" rpy="0 0 0" />
+        <mass value="0.0024429507148898" />
+        <inertia ixx="5.52360011008333E-08" ixy="9.09162216777631E-09" ixz="-3.45512662870528E-08" iyy="1.46710207558064E-07" iyz="7.46239468812772E-09" izz="1.31472457529192E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/lf_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}lf_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_lf_distal_joint" type="fixed">
+      <origin xyz="-0.028549 0.0048912 -0.00234" rpy="0 0 0" />
+      <parent link="rohand_r_lf_proximal_link" />
+      <child link="rohand_r_lf_distal_link" />
+    </joint>
+    <link name="rohand_r_lf_connecting_link">
+      <inertial>
+        <origin xyz="-0.0116951298240386 0.00131658590471584 -0.00732303507883983" rpy="0 0 0" />
+        <mass value="0.000153788693422294" />
+        <inertia ixx="3.70334584669705E-09" ixy="1.38026266279771E-09" ixz="-6.07193618625545E-09" iyy="1.49508927556211E-08" iyz="7.08632164204691E-10" izz="1.16021890608508E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/lf_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}lf_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_lf_connecting_joint" type="fixed">
+      <origin xyz="-0.11007 0.033397 0.0078874" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_lf_connecting_link" />
+    </joint>
+    <link name="rohand_r_th_root_link">
+      <inertial>
+        <origin xyz="0.00233052829979245 -0.00579711382161271 -0.00109271541396713" rpy="0 0 0" />
+        <mass value="0.00195342720986922" />
+        <inertia ixx="1.67867472033486E-07" ixy="-7.45835056856659E-08" ixz="-2.19099067456617E-08" iyy="1.86634118448084E-07" iyz="-2.85849532829151E-08" izz="2.09270905756794E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/th_root_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}th_root_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_th_root_joint" type="fixed">
+      <origin xyz="-0.046829 -0.015748 -0.020109" rpy="0 0 0" />
+      <parent link="rohand_r_base_link" />
+      <child link="rohand_r_th_root_link" />
+    </joint>
+    <link name="rohand_r_th_proximal_link">
+      <inertial>
+        <origin xyz="-0.0182117498020479 -0.0101707279921303 0.00231404301135597" rpy="0 0 0" />
+        <mass value="0.00646400989225721" />
+        <inertia ixx="7.98428460585965E-07" ixy="-6.15671001695266E-07" ixz="-2.97783650339316E-07" iyy="1.51379481920662E-06" iyz="-1.35176390113628E-07" izz="2.06093371296286E-06" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/th_proximal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}th_proximal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_th_proximal_joint" type="fixed">
+      <origin xyz="-0.0053995 -0.020575 -0.010038" rpy="0 0 0" />
+      <parent link="rohand_r_th_root_link" />
+      <child link="rohand_r_th_proximal_link" />
+    </joint>
+    <link name="rohand_r_th_slider_link">
+      <inertial>
+        <origin xyz="0.00741008273327237 0.00533843502395506 0.00163479233977188" rpy="0 0 0" />
+        <mass value="0.000486787384748644" />
+        <inertia ixx="3.5939478961123E-08" ixy="-2.55423156842415E-08" ixz="-4.15800734221228E-09" iyy="4.81220421675842E-08" iyz="-5.72897565395874E-09" izz="5.43431494963031E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/th_slider_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}th_slider_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_th_slider_joint" type="fixed">
+      <origin xyz="-0.028823 -0.021311 0" rpy="0 0 0" />
+      <parent link="rohand_r_th_proximal_link" />
+      <child link="rohand_r_th_slider_link" />
+    </joint>
+    <link name="rohand_r_th_connecting_link">
+      <inertial>
+        <origin xyz="-0.00506186902840118 -0.00240089797646592 -0.000769924940870123" rpy="0 0 0" />
+        <mass value="0.00022981107779302" />
+        <inertia ixx="1.92151333546619E-09" ixy="-6.42770820944338E-10" ixz="-2.01975947783555E-10" iyy="3.25801491430391E-09" iyz="-1.49267320325144E-10" izz="2.79216216263212E-09" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/th_connecting_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}th_connecting_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_th_connecting_joint" type="fixed">
+      <origin xyz="-0.0025078 -0.0040122 -0.00084209" rpy="0 0 0" />
+      <parent link="rohand_r_th_slider_link" />
+      <child link="rohand_r_th_connecting_link" />
+    </joint>
+    <link name="rohand_r_th_distal_link">
+      <inertial>
+        <origin xyz="-0.00521740963298763 -0.00978816723840009 -0.000840496545300051" rpy="0 0 0" />
+        <mass value="0.00460659233357567" />
+        <inertia ixx="2.17350071314894E-07" ixy="-5.78129756742083E-08" ixz="-9.00254190204992E-09" iyy="2.41402355455659E-07" iyz="-1.29521685085698E-08" izz="2.57313048584919E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://rohand_lites_urdf_ros2/meshes_r/th_distal_link.STL" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="${mesh_prefix_r}th_distal_link${mesh_ext}" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rohand_r_th_distal_joint" type="fixed">
+      <origin xyz="-0.04565 -0.02065 -0.0040713" rpy="0 0 0" />
+      <parent link="rohand_r_th_proximal_link" />
+      <child link="rohand_r_th_distal_link" />
+    </joint>
+  </xacro:macro>
+</robot>

@@ -1,0 +1,1991 @@
+{
+  "total_raw_triangles": 521762,
+  "total_proxy_triangles": 624,
+  "reduction_percentage": 99.88,
+  "containment_audit": {
+    "tolerance_m": 1e-05,
+    "all_strictly_enclosed": true,
+    "max_overall_penetration_m": 0.0
+  },
+  "methods_used": {
+    "bounding_convex_box": 52
+  },
+  "meshes": [
+    {
+      "name": "left/base_link.stl",
+      "raw_triangles": 70408,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.121147,
+        -0.0348,
+        -0.027624
+      ],
+      "raw_bbox_max": [
+        0.000863,
+        0.039918,
+        0.0245
+      ],
+      "proxy_bbox_min": [
+        -0.121147,
+        -0.0348,
+        -0.027624
+      ],
+      "proxy_bbox_max": [
+        0.000863,
+        0.039918,
+        0.0245
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/if_connecting_link.stl",
+      "raw_triangles": 736,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.031387,
+        -0.002861,
+        -0.013783
+      ],
+      "raw_bbox_max": [
+        0.002351,
+        0.004962,
+        0.00231
+      ],
+      "proxy_bbox_min": [
+        -0.031387,
+        -0.002861,
+        -0.013783
+      ],
+      "proxy_bbox_max": [
+        0.002351,
+        0.004962,
+        0.00231
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/if_distal_link.stl",
+      "raw_triangles": 23042,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.042143,
+        -0.006604,
+        -0.012604
+      ],
+      "raw_bbox_max": [
+        0.003958,
+        0.008486,
+        0.003842
+      ],
+      "proxy_bbox_min": [
+        -0.042143,
+        -0.006604,
+        -0.012604
+      ],
+      "proxy_bbox_max": [
+        0.003958,
+        0.008486,
+        0.003842
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/if_proximal_link.stl",
+      "raw_triangles": 10922,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.036666,
+        -0.006407,
+        -0.012624
+      ],
+      "raw_bbox_max": [
+        0.003195,
+        0.009972,
+        0.003933
+      ],
+      "proxy_bbox_min": [
+        -0.036666,
+        -0.006407,
+        -0.012624
+      ],
+      "proxy_bbox_max": [
+        0.003195,
+        0.009972,
+        0.003933
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/if_slider_abpart_link.stl",
+      "raw_triangles": 2418,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.018781,
+        -0.003199,
+        -0.002432
+      ],
+      "raw_bbox_max": [
+        0.002179,
+        0.006677,
+        0.002707
+      ],
+      "proxy_bbox_min": [
+        -0.018781,
+        -0.003199,
+        -0.002432
+      ],
+      "proxy_bbox_max": [
+        0.002179,
+        0.006677,
+        0.002707
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/if_slider_link.stl",
+      "raw_triangles": 2208,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.029332,
+        -0.002956,
+        -0.003
+      ],
+      "raw_bbox_max": [
+        0.000314,
+        0.006017,
+        0.002989
+      ],
+      "proxy_bbox_min": [
+        -0.029332,
+        -0.002956,
+        -0.003
+      ],
+      "proxy_bbox_max": [
+        0.000314,
+        0.006017,
+        0.002989
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/lf_connecting_link.stl",
+      "raw_triangles": 692,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.027207,
+        -0.004096,
+        -0.015765
+      ],
+      "raw_bbox_max": [
+        0.002302,
+        0.002846,
+        0.002293
+      ],
+      "proxy_bbox_min": [
+        -0.027207,
+        -0.004096,
+        -0.015765
+      ],
+      "proxy_bbox_max": [
+        0.002302,
+        0.002846,
+        0.002293
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/lf_distal_link.stl",
+      "raw_triangles": 23522,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.030755,
+        -0.006605,
+        -0.014744
+      ],
+      "raw_bbox_max": [
+        0.003867,
+        0.006905,
+        0.003926
+      ],
+      "proxy_bbox_min": [
+        -0.030755,
+        -0.006605,
+        -0.014744
+      ],
+      "proxy_bbox_max": [
+        0.003867,
+        0.006905,
+        0.003926
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/lf_proximal_link.stl",
+      "raw_triangles": 10784,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.032989,
+        -0.009113,
+        -0.013028
+      ],
+      "raw_bbox_max": [
+        0.003143,
+        0.006397,
+        0.00358
+      ],
+      "proxy_bbox_min": [
+        -0.032989,
+        -0.009113,
+        -0.013028
+      ],
+      "proxy_bbox_max": [
+        0.003143,
+        0.006397,
+        0.00358
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/lf_slider_abpart_link.stl",
+      "raw_triangles": 2418,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.018781,
+        -0.006475,
+        -0.002944
+      ],
+      "raw_bbox_max": [
+        0.002168,
+        0.003402,
+        0.002569
+      ],
+      "proxy_bbox_min": [
+        -0.018781,
+        -0.006475,
+        -0.002944
+      ],
+      "proxy_bbox_max": [
+        0.002168,
+        0.003402,
+        0.002569
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/lf_slider_link.stl",
+      "raw_triangles": 6438,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.029334,
+        -0.005802,
+        -0.003
+      ],
+      "raw_bbox_max": [
+        0.000292,
+        0.002958,
+        0.002989
+      ],
+      "proxy_bbox_min": [
+        -0.029334,
+        -0.005802,
+        -0.003
+      ],
+      "proxy_bbox_max": [
+        0.000292,
+        0.002958,
+        0.002989
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/mf_connecting_link.stl",
+      "raw_triangles": 544,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.035628,
+        -0.002675,
+        -0.015759
+      ],
+      "raw_bbox_max": [
+        0.002247,
+        0.003869,
+        0.002088
+      ],
+      "proxy_bbox_min": [
+        -0.035628,
+        -0.002675,
+        -0.015759
+      ],
+      "proxy_bbox_max": [
+        0.002247,
+        0.003869,
+        0.002088
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/mf_distal_link.stl",
+      "raw_triangles": 23042,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.041647,
+        -0.006595,
+        -0.014596
+      ],
+      "raw_bbox_max": [
+        0.003738,
+        0.007144,
+        0.003595
+      ],
+      "proxy_bbox_min": [
+        -0.041647,
+        -0.006595,
+        -0.014596
+      ],
+      "proxy_bbox_max": [
+        0.003738,
+        0.007144,
+        0.003595
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/mf_proximal_link.stl",
+      "raw_triangles": 12920,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.041215,
+        -0.006342,
+        -0.012828
+      ],
+      "raw_bbox_max": [
+        0.0028,
+        0.0076,
+        0.00308
+      ],
+      "proxy_bbox_min": [
+        -0.041215,
+        -0.006342,
+        -0.012828
+      ],
+      "proxy_bbox_max": [
+        0.0028,
+        0.0076,
+        0.00308
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/mf_slider_abpart_link.stl",
+      "raw_triangles": 2418,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.018689,
+        -0.004325,
+        -0.002805
+      ],
+      "raw_bbox_max": [
+        0.002063,
+        0.005512,
+        0.002373
+      ],
+      "proxy_bbox_min": [
+        -0.018689,
+        -0.004325,
+        -0.002805
+      ],
+      "proxy_bbox_max": [
+        0.002063,
+        0.005512,
+        0.002373
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/mf_slider_link.stl",
+      "raw_triangles": 2208,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.029281,
+        -0.00299,
+        -0.003006
+      ],
+      "raw_bbox_max": [
+        0.000109,
+        0.00404,
+        0.002967
+      ],
+      "proxy_bbox_min": [
+        -0.029281,
+        -0.00299,
+        -0.003006
+      ],
+      "proxy_bbox_max": [
+        0.000109,
+        0.00404,
+        0.002967
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/rf_connecting_link.stl",
+      "raw_triangles": 736,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.031256,
+        -0.003665,
+        -0.01361
+      ],
+      "raw_bbox_max": [
+        0.002175,
+        0.00267,
+        0.002093
+      ],
+      "proxy_bbox_min": [
+        -0.031256,
+        -0.003665,
+        -0.01361
+      ],
+      "proxy_bbox_max": [
+        0.002175,
+        0.00267,
+        0.002093
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/rf_distal_link.stl",
+      "raw_triangles": 23042,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.042297,
+        -0.006586,
+        -0.012622
+      ],
+      "raw_bbox_max": [
+        0.003667,
+        0.00679,
+        0.00361
+      ],
+      "proxy_bbox_min": [
+        -0.042297,
+        -0.006586,
+        -0.012622
+      ],
+      "proxy_bbox_max": [
+        0.003667,
+        0.00679,
+        0.00361
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/rf_proximal_link.stl",
+      "raw_triangles": 10922,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.03642,
+        -0.007407,
+        -0.012346
+      ],
+      "raw_bbox_max": [
+        0.002793,
+        0.006276,
+        0.003912
+      ],
+      "proxy_bbox_min": [
+        -0.03642,
+        -0.007407,
+        -0.012346
+      ],
+      "proxy_bbox_max": [
+        0.002793,
+        0.006276,
+        0.003912
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/rf_slider_abpart_link.stl",
+      "raw_triangles": 2418,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.018712,
+        -0.005486,
+        -0.002225
+      ],
+      "raw_bbox_max": [
+        0.002055,
+        0.00435,
+        0.0026
+      ],
+      "proxy_bbox_min": [
+        -0.018712,
+        -0.005486,
+        -0.002225
+      ],
+      "proxy_bbox_max": [
+        0.002055,
+        0.00435,
+        0.0026
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/rf_slider_link.stl",
+      "raw_triangles": 2208,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.029279,
+        -0.004007,
+        -0.002972
+      ],
+      "raw_bbox_max": [
+        0.000105,
+        0.00299,
+        0.003
+      ],
+      "proxy_bbox_min": [
+        -0.029279,
+        -0.004007,
+        -0.002972
+      ],
+      "proxy_bbox_max": [
+        0.000105,
+        0.00299,
+        0.003
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/th_connecting_link.stl",
+      "raw_triangles": 1838,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.010994,
+        -0.002471,
+        -0.00862
+      ],
+      "raw_bbox_max": [
+        0.003072,
+        0.006451,
+        0.004888
+      ],
+      "proxy_bbox_min": [
+        -0.010994,
+        -0.002471,
+        -0.00862
+      ],
+      "proxy_bbox_max": [
+        0.003072,
+        0.006451,
+        0.004888
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/th_distal_link.stl",
+      "raw_triangles": 12412,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.015679,
+        -0.00312,
+        -0.010377
+      ],
+      "raw_bbox_max": [
+        0.010925,
+        0.022633,
+        0.010084
+      ],
+      "proxy_bbox_min": [
+        -0.015679,
+        -0.00312,
+        -0.010377
+      ],
+      "proxy_bbox_max": [
+        0.010925,
+        0.022633,
+        0.010084
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/th_proximal_link.stl",
+      "raw_triangles": 10404,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.047896,
+        -0.012518,
+        -0.010122
+      ],
+      "raw_bbox_max": [
+        0.01122,
+        0.033751,
+        0.019792
+      ],
+      "proxy_bbox_min": [
+        -0.047896,
+        -0.012518,
+        -0.010122
+      ],
+      "proxy_bbox_max": [
+        0.01122,
+        0.033751,
+        0.019792
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/th_root_link.stl",
+      "raw_triangles": 1490,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.017533,
+        -0.007912,
+        -0.013795
+      ],
+      "raw_bbox_max": [
+        0.021271,
+        0.023467,
+        0.009286
+      ],
+      "proxy_bbox_min": [
+        -0.017533,
+        -0.007912,
+        -0.013795
+      ],
+      "proxy_bbox_max": [
+        0.021271,
+        0.023467,
+        0.009286
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "left/th_slider_link.stl",
+      "raw_triangles": 940,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.00515,
+        -0.020558,
+        -0.007544
+      ],
+      "raw_bbox_max": [
+        0.024616,
+        0.006784,
+        0.012789
+      ],
+      "proxy_bbox_min": [
+        -0.00515,
+        -0.020558,
+        -0.007544
+      ],
+      "proxy_bbox_max": [
+        0.024616,
+        0.006784,
+        0.012789
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/base_link.stl",
+      "raw_triangles": 72406,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.121714,
+        -0.033394,
+        -0.027624
+      ],
+      "raw_bbox_max": [
+        0.000863,
+        0.041299,
+        0.0245
+      ],
+      "proxy_bbox_min": [
+        -0.121714,
+        -0.033394,
+        -0.027624
+      ],
+      "proxy_bbox_max": [
+        0.000863,
+        0.041299,
+        0.0245
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/if_connecting_link.stl",
+      "raw_triangles": 736,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.031294,
+        -0.002859,
+        -0.013781
+      ],
+      "raw_bbox_max": [
+        0.00218,
+        0.002887,
+        0.00231
+      ],
+      "proxy_bbox_min": [
+        -0.031294,
+        -0.002859,
+        -0.013781
+      ],
+      "proxy_bbox_max": [
+        0.00218,
+        0.002887,
+        0.00231
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/if_distal_link.stl",
+      "raw_triangles": 22988,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.042295,
+        -0.006874,
+        -0.012601
+      ],
+      "raw_bbox_max": [
+        0.003719,
+        0.006607,
+        0.003842
+      ],
+      "proxy_bbox_min": [
+        -0.042295,
+        -0.006874,
+        -0.012601
+      ],
+      "proxy_bbox_max": [
+        0.003719,
+        0.006607,
+        0.003842
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/if_proximal_link.stl",
+      "raw_triangles": 10968,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.036437,
+        -0.007579,
+        -0.012623
+      ],
+      "raw_bbox_max": [
+        0.002802,
+        0.006587,
+        0.003933
+      ],
+      "proxy_bbox_min": [
+        -0.036437,
+        -0.007579,
+        -0.012623
+      ],
+      "proxy_bbox_max": [
+        0.002802,
+        0.006587,
+        0.003933
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/if_slider_abpart_link.stl",
+      "raw_triangles": 2394,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.018716,
+        -0.005515,
+        -0.002432
+      ],
+      "raw_bbox_max": [
+        0.002058,
+        0.004356,
+        0.002707
+      ],
+      "proxy_bbox_min": [
+        -0.018716,
+        -0.005515,
+        -0.002432
+      ],
+      "proxy_bbox_max": [
+        0.002058,
+        0.004356,
+        0.002707
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/if_slider_link.stl",
+      "raw_triangles": 2210,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.02928,
+        -0.004009,
+        -0.002994
+      ],
+      "raw_bbox_max": [
+        0.000106,
+        0.002998,
+        0.002994
+      ],
+      "proxy_bbox_min": [
+        -0.02928,
+        -0.004009,
+        -0.002994
+      ],
+      "proxy_bbox_max": [
+        0.000106,
+        0.002998,
+        0.002994
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/lf_connecting_link.stl",
+      "raw_triangles": 692,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.027221,
+        -0.002942,
+        -0.015765
+      ],
+      "raw_bbox_max": [
+        0.002465,
+        0.005927,
+        0.002293
+      ],
+      "proxy_bbox_min": [
+        -0.027221,
+        -0.002942,
+        -0.015765
+      ],
+      "proxy_bbox_max": [
+        0.002465,
+        0.005927,
+        0.002293
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/lf_distal_link.stl",
+      "raw_triangles": 21110,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.030596,
+        -0.006938,
+        -0.014746
+      ],
+      "raw_bbox_max": [
+        0.00405,
+        0.007465,
+        0.003926
+      ],
+      "proxy_bbox_min": [
+        -0.030596,
+        -0.006938,
+        -0.014746
+      ],
+      "proxy_bbox_max": [
+        0.00405,
+        0.007465,
+        0.003926
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/lf_proximal_link.stl",
+      "raw_triangles": 10778,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.03311,
+        -0.006475,
+        -0.013028
+      ],
+      "raw_bbox_max": [
+        0.003528,
+        0.011252,
+        0.00358
+      ],
+      "proxy_bbox_min": [
+        -0.03311,
+        -0.006475,
+        -0.013028
+      ],
+      "proxy_bbox_max": [
+        0.003528,
+        0.011252,
+        0.00358
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/lf_slider_abpart_link.stl",
+      "raw_triangles": 2394,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.018778,
+        -0.00224,
+        -0.002944
+      ],
+      "raw_bbox_max": [
+        0.00228,
+        0.007617,
+        0.002569
+      ],
+      "proxy_bbox_min": [
+        -0.018778,
+        -0.00224,
+        -0.002944
+      ],
+      "proxy_bbox_max": [
+        0.00228,
+        0.007617,
+        0.002569
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/lf_slider_link.stl",
+      "raw_triangles": 6456,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.029258,
+        -0.002958,
+        -0.002994
+      ],
+      "raw_bbox_max": [
+        0.000495,
+        0.007779,
+        0.002994
+      ],
+      "proxy_bbox_min": [
+        -0.029258,
+        -0.002958,
+        -0.002994
+      ],
+      "proxy_bbox_max": [
+        0.000495,
+        0.007779,
+        0.002994
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/mf_connecting_link.stl",
+      "raw_triangles": 544,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.035625,
+        -0.002672,
+        -0.015761
+      ],
+      "raw_bbox_max": [
+        0.002244,
+        0.003812,
+        0.002088
+      ],
+      "proxy_bbox_min": [
+        -0.035625,
+        -0.002672,
+        -0.015761
+      ],
+      "proxy_bbox_max": [
+        0.002244,
+        0.003812,
+        0.002088
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/mf_distal_link.stl",
+      "raw_triangles": 22988,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.041693,
+        -0.00679,
+        -0.014599
+      ],
+      "raw_bbox_max": [
+        0.003662,
+        0.006586,
+        0.003594
+      ],
+      "proxy_bbox_min": [
+        -0.041693,
+        -0.00679,
+        -0.014599
+      ],
+      "proxy_bbox_max": [
+        0.003662,
+        0.006586,
+        0.003594
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/mf_proximal_link.stl",
+      "raw_triangles": 12966,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.041208,
+        -0.006353,
+        -0.012828
+      ],
+      "raw_bbox_max": [
+        0.002792,
+        0.007538,
+        0.003079
+      ],
+      "proxy_bbox_min": [
+        -0.041208,
+        -0.006353,
+        -0.012828
+      ],
+      "proxy_bbox_max": [
+        0.002792,
+        0.007538,
+        0.003079
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/mf_slider_abpart_link.stl",
+      "raw_triangles": 2394,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.018687,
+        -0.00435,
+        -0.002805
+      ],
+      "raw_bbox_max": [
+        0.002061,
+        0.005486,
+        0.002373
+      ],
+      "proxy_bbox_min": [
+        -0.018687,
+        -0.00435,
+        -0.002805
+      ],
+      "proxy_bbox_max": [
+        0.002061,
+        0.005486,
+        0.002373
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/mf_slider_link.stl",
+      "raw_triangles": 2210,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.029278,
+        -0.00299,
+        -0.002972
+      ],
+      "raw_bbox_max": [
+        0.000102,
+        0.003982,
+        0.003
+      ],
+      "proxy_bbox_min": [
+        -0.029278,
+        -0.00299,
+        -0.002972
+      ],
+      "proxy_bbox_max": [
+        0.000102,
+        0.003982,
+        0.003
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/rf_connecting_link.stl",
+      "raw_triangles": 736,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.031287,
+        -0.002803,
+        -0.013609
+      ],
+      "raw_bbox_max": [
+        0.002347,
+        0.005826,
+        0.002093
+      ],
+      "proxy_bbox_min": [
+        -0.031287,
+        -0.002803,
+        -0.013609
+      ],
+      "proxy_bbox_max": [
+        0.002347,
+        0.005826,
+        0.002093
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/rf_distal_link.stl",
+      "raw_triangles": 22988,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.042153,
+        -0.006875,
+        -0.01262
+      ],
+      "raw_bbox_max": [
+        0.003869,
+        0.008162,
+        0.00361
+      ],
+      "proxy_bbox_min": [
+        -0.042153,
+        -0.006875,
+        -0.01262
+      ],
+      "proxy_bbox_max": [
+        0.003869,
+        0.008162,
+        0.00361
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/rf_proximal_link.stl",
+      "raw_triangles": 10968,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.036653,
+        -0.006356,
+        -0.012346
+      ],
+      "raw_bbox_max": [
+        0.003188,
+        0.009856,
+        0.003913
+      ],
+      "proxy_bbox_min": [
+        -0.036653,
+        -0.006356,
+        -0.012346
+      ],
+      "proxy_bbox_max": [
+        0.003188,
+        0.009856,
+        0.003913
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/rf_slider_abpart_link.stl",
+      "raw_triangles": 2394,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.018782,
+        -0.003209,
+        -0.002225
+      ],
+      "raw_bbox_max": [
+        0.002178,
+        0.006665,
+        0.0026
+      ],
+      "proxy_bbox_min": [
+        -0.018782,
+        -0.003209,
+        -0.002225
+      ],
+      "proxy_bbox_max": [
+        0.002178,
+        0.006665,
+        0.0026
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/rf_slider_link.stl",
+      "raw_triangles": 2210,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.029332,
+        -0.002975,
+        -0.003006
+      ],
+      "raw_bbox_max": [
+        0.000314,
+        0.006013,
+        0.002967
+      ],
+      "proxy_bbox_min": [
+        -0.029332,
+        -0.002975,
+        -0.003006
+      ],
+      "proxy_bbox_max": [
+        0.000314,
+        0.006013,
+        0.002967
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/th_connecting_link.stl",
+      "raw_triangles": 1290,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.011323,
+        -0.005881,
+        -0.008328
+      ],
+      "raw_bbox_max": [
+        0.003003,
+        0.00247,
+        0.005181
+      ],
+      "proxy_bbox_min": [
+        -0.011323,
+        -0.005881,
+        -0.008328
+      ],
+      "proxy_bbox_max": [
+        0.003003,
+        0.00247,
+        0.005181
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/th_distal_link.stl",
+      "raw_triangles": 12478,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.016871,
+        -0.021875,
+        -0.010377
+      ],
+      "raw_bbox_max": [
+        0.010374,
+        0.003122,
+        0.010083
+      ],
+      "proxy_bbox_min": [
+        -0.016871,
+        -0.021875,
+        -0.010377
+      ],
+      "proxy_bbox_max": [
+        0.010374,
+        0.003122,
+        0.010083
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/th_proximal_link.stl",
+      "raw_triangles": 10314,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.049134,
+        -0.031573,
+        -0.011585
+      ],
+      "raw_bbox_max": [
+        0.011495,
+        0.013352,
+        0.018329
+      ],
+      "proxy_bbox_min": [
+        -0.049134,
+        -0.031573,
+        -0.011585
+      ],
+      "proxy_bbox_max": [
+        0.011495,
+        0.013352,
+        0.018329
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/th_root_link.stl",
+      "raw_triangles": 1492,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.018565,
+        -0.023056,
+        -0.013795
+      ],
+      "raw_bbox_max": [
+        0.021277,
+        0.00758,
+        0.009288
+      ],
+      "proxy_bbox_min": [
+        -0.018565,
+        -0.023056,
+        -0.013795
+      ],
+      "proxy_bbox_max": [
+        0.021277,
+        0.00758,
+        0.009288
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    },
+    {
+      "name": "right/th_slider_link.stl",
+      "raw_triangles": 1528,
+      "proxy_triangles": 12,
+      "method": "bounding_convex_box",
+      "raw_bbox_min": [
+        -0.00544,
+        -0.006597,
+        -0.007544
+      ],
+      "raw_bbox_max": [
+        0.025805,
+        0.01906,
+        0.012789
+      ],
+      "proxy_bbox_min": [
+        -0.00544,
+        -0.006597,
+        -0.007544
+      ],
+      "proxy_bbox_max": [
+        0.025805,
+        0.01906,
+        0.012789
+      ],
+      "delta_bbox_min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_bbox_max": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_penetration_m": 0.0,
+      "strictly_encloses_1e5": true
+    }
+  ]
+}

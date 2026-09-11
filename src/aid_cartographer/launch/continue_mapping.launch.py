@@ -16,6 +16,12 @@ def generate_launch_description():
     cartographer_configuration_dir = os.path.join(
         get_package_prefix('cartographer_ros'), 'share', 'cartographer',
         'configuration_files')
+    if not os.path.isdir(cartographer_configuration_dir):
+        # isolated install: cartographer configuration files live under the
+        # cartographer package's own prefix, not cartographer_ros's
+        cartographer_configuration_dir = os.path.join(
+            os.path.dirname(get_package_prefix('cartographer_ros')),
+            'cartographer', 'share', 'cartographer', 'configuration_files')
     cartographer_config_dir = LaunchConfiguration('cartographer_config_dir', default=os.path.join(
                                                   aid_cartographer_prefix, 'config'))
     configuration_basename = LaunchConfiguration('configuration_basename',
@@ -58,6 +64,7 @@ def generate_launch_description():
                        '-configuration_basename', configuration_basename,
                        '-load_state_filename', [load_state_filename, '.pbstream'],
                        '-load_frozen_state' , 'false',
+                       '-start_trajectory_with_default_topics=false',
                        '--ros-args', '--log-level', 'WARN'],
             remappings=[('scan', 'scan_undistortion'),
                         ('imu', 'imu1/data'),

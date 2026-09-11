@@ -113,7 +113,7 @@ bt_navigator_navigate_to_pose_rclcpp_node:
 
 controller_server:
   ros__parameters:
-    controller_frequency: 15.0
+    controller_frequency: 10.0
     use_sim_time: true
     current_goal_checker: "general_goal_checker"
     min_x_velocity_threshold: 0.01
@@ -132,157 +132,160 @@ controller_server:
     general_goal_checker:
       stateful: true
       plugin: "nav2_controller::SimpleGoalChecker"
-      xy_goal_tolerance: 0.08
-      yaw_goal_tolerance: 0.15
+      # [短距离目标优化] MPPI 噪声采样下 0.08/0.15 过紧，易在目标附近反复重试
+      xy_goal_tolerance: 0.10
+      yaw_goal_tolerance: 0.25
 
     FollowPath:
-      plugin: "nav2_rotation_shim_controller::RotationShimController"
-      angular_dist_threshold: 0.785
-      forward_sampling_distance: 0.5
-      rotate_to_heading_angular_vel: 1.8
-      max_angular_accel: 3.2
-      max_cost_threshold: 254.0
-      simulate_ahead_time: 1.0
-      primary_controller: "teb_local_planner::TebLocalPlannerROS"
-      teb_autosize: 1.0
-      dt_ref: 0.25
-      dt_hysteresis: 0.1
-      max_samples: 150
-      global_plan_overwrite_orientation: False
-      allow_init_with_backwards_motion: False
-      max_global_plan_lookahead_dist: 2.5
-      global_plan_viapoint_sep: 0.25
-      global_plan_prune_distance: 1.0
-      exact_arc_length: False
-      feasibility_check_no_poses: 2
-      publish_feedback: False
-      transform_tolerance: 0.5
-      closed_loop: true
-      cmd_angle_instead_rotvel: false
-      angular_disengage_threshold: 0.785
-      control_look_ahead_poses: 2
-      divergence_detection_enable: false
-      divergence_detection_max_chi_squared: 10
-      feasibility_check_lookahead_distance: -1.0
-      force_reinit_new_goal_angular: 1.5707963267948966
-      force_reinit_new_goal_dist: 1.0
-      length_start_orientation_vector: 0.4
-      min_resolution_collision_check_angular: 3.141592653589793
-      min_samples: 3
-      rotate_to_goal_heading: false
-      simple_exploration: false
-      via_points_ordered: false
-            
-      # Robot
-                
-      max_vel_x: 0.35
-      max_vel_x_backwards: 0.05
-      max_vel_theta: 0.7 
-      acc_lim_x: 2.5
-      acc_lim_theta: 2.0
-      acc_lim_y: 0.5
-      max_vel_y: 0.0
-      min_turning_radius: 0.0
-      is_footprint_dynamic: false
-      wheelbase: 1.0
+      # [短距离目标优化] PurePursuitShimController 包装 MPPI：
+      # 距目标 > goal_distance_threshold 用 MPPI 长距离跟线；
+      # 进入 goal_distance_threshold 内切换内置纯跟踪控制（含减速停车曲线+前向碰撞检查）；
+      # 进入 goal checker 的 xy_goal_tolerance 后原地旋转对准目标朝向；
+      # TF 失败或预测碰撞时逐周期回退到 primary_controller。
+      plugin: "aid_pure_pursuit_shim_controller::PurePursuitShimController"
+      #plugin: "nav2_mppi_controller::MPPIController"
+      primary_controller: "nav2_mppi_controller::MPPIController"
+      goal_distance_threshold: 0.6
 
-      footprint_model: # types: "point", "circular", "two_circles", "line", "polygon"
-        type: "circular"
-        radius: 0.225 # for type "circular"
+      pp_desired_linear_vel: 0.35        # 纯跟踪期望线速度（短距离低速接近）
+      pp_min_lookahead_dist: 0.35       # 最小前视距离
+      pp_lookahead_gain: 2.0            # 前视距离 = max(min_lookahead, gain*当前速度)
+      pp_max_angular_vel: 1.0           # 与 MPPI wz_max 一致
+      pp_max_linear_accel: 0.5          # 与 velocity_smoother max_accel 一致
+      pp_max_angular_accel: 1.0         # 与 velocity_smoother max_accel[2] 一致
+      pp_deceleration: 0.5              # 到点减速曲线 v = sqrt(2*a*d)，与 velocity_smoother max_decel 一致，过大会冲过目标点
+      pp_min_approach_linear_vel: 0.05  # 接近阶段最低线速度，避免停滞
+      pp_rotate_to_goal_angular_vel: 1.0
+      pp_simulate_ahead_time: 1.0
+      # [防碰撞语义修正] 用 LETHAL(254) 而不是 INSCRIBED_INFLATED(253)：
+      # 253 时"足迹外沿压到膨胀区"即判碰撞，足迹半径0.225 + 内切膨胀0.225 => 有效禁行半径约0.45m，
+      # 目标点离障碍物<0.45m时（如充电桩附近）永远判"预测碰撞"，shim与MPPI互相踢皮球直至 Failed to make progress。
+      # 254 + pp_collision_margin 表示"外扩后的足迹真实压到致命障碍"才算碰撞。
+      pp_max_cost_threshold: 254.0      # LETHAL_OBSTACLE
+      pp_collision_margin: 0.05         # 足迹外扩安全裕量(m)，有效禁行半径=0.225+0.05=0.275m；需更贴近可降到0.02~0.03
+      # 沿当前速度圆弧预测首次碰撞距离，同时作用于 MPPI 和纯跟踪输出
+      pp_obstacle_slowdown_enabled: false
+      pp_obstacle_slowdown_distance: 1.0
+      pp_obstacle_stop_distance: 0.05
+      pp_align_angle_threshold: 1.5708  # 目标在身后(>90°)先原地转向对准再前进，避免绕大圈
 
-      # GoalTolerance
-                
-      free_goal_vel: False
-            
-      # Obstacles
-            
-      min_obstacle_dist: 0.03
-      inflation_dist: 0.45
-      include_costmap_obstacles: True
-      costmap_obstacles_behind_robot_dist: 0.5
-      obstacle_poses_affected: 10
-      costmap_model:
-        scale: 1.0
-        sum_scores: false
-      legacy_obstacle_association: false
-      obstacle_association_cutoff_factor: 5.0
-      obstacle_association_force_inclusion_factor: 1.5
-      obstacle_keypoint_offset: 0.1
-      obstacle_proximity_lower_bound: 0.0
-      obstacle_proximity_ratio_max_vel: 1.0
-      obstacle_proximity_upper_bound: 0.5
+      # 以下为 MPPI (primary_controller) 参数，与本插件同命名空间
+      time_steps: 30
+      model_dt: 0.1
 
-      dynamic_obstacle_inflation_dist: 0.6
-      include_dynamic_obstacles: True 
+      batch_size: 5000
+      iteration_count: 1
 
-      costmap_converter_plugin: "costmap_converter::CostmapToPolygonsDBSMCCH"
-      costmap_converter_spin_thread: True
-      costmap_converter_rate: 5
+      temperature: 0.30
+      gamma: 0.015
 
-      # Optimization
-            
-      no_inner_iterations: 3
-      no_outer_iterations: 2
-      optimization_activate: True
-      optimization_verbose: False
-      penalty_epsilon: 0.03
-      obstacle_cost_exponent: 4.0
-      weight_max_vel_x: 0.5
-      weight_max_vel_theta: 0.5
-      weight_acc_lim_x: 0.5
-      weight_acc_lim_y: 1.0
-      weight_acc_lim_theta: 10.5
-      weight_prefer_rotdir: 50.0
-      weight_velocity_obstacle_ratio: 0.0
-      weight_kinematics_nh: 1000.0
-      weight_kinematics_forward_drive: 10000.0
-      weight_kinematics_turning_radius: 1.0
-      weight_optimaltime: 1.0 # must be > 0
-      weight_shortest_path: 0.0
-      weight_obstacle: 120.0
-      weight_inflation: 0.3
-      weight_dynamic_obstacle: 60.0 
-      weight_dynamic_obstacle_inflation: 0.3
-      weight_viapoint: 10.0
-      weight_adapt_factor: 2.0
+      motion_model: "DiffDrive"
 
-      # Homotopy Class Planner
+      vx_max: 0.60
+      vx_min: 0.0
 
-      enable_homotopy_class_planning: False
-      enable_multithreading: False
-      max_number_classes: 4
-      selection_cost_hysteresis: 5.0
-      selection_prefer_initial_plan: 0.95
-      selection_obst_cost_scale: 1.0
-      selection_alternative_time_cost: True
-      selection_dropping_probability: 0.0
-      selection_viapoint_cost_scale: 1.0
-      detours_orientation_tolerance: 1.5707963267948966
+      vy_max: 0.0
+      vy_min: 0.0
 
-      roadmap_graph_no_samples: 15
-      roadmap_graph_samples: 15
-      roadmap_graph_area_width: 5.0
-      roadmap_graph_area_length_scale: 1.0
-      h_signature_prescaler: 0.5
-      h_signature_threshold: 0.1
-      obstacle_heading_threshold: 0.45
-      switching_blocking_period: 0.0
-      viapoints_all_candidates: True
-      delete_detours_backwards: True
-      max_ratio_detours_duration_best_duration: 3.0
-      visualize_hc_graph: False
-      visualize_with_time_as_z_axis_scale: 0.0
+      wz_max: 1.0
 
-      # Recovery
-        
-      shrink_horizon_backup: True
-      shrink_horizon_min_duration: 10.0
-      oscillation_recovery: True
-      oscillation_v_eps: 0.1
-      oscillation_omega_eps: 0.1
-      oscillation_recovery_min_duration: 10.0
-      oscillation_filter_duration: 10.0
-        
+      ax_max: 0.5
+      ax_min: -0.5
+
+      ay_max: 0.0
+      ay_min: 0.0
+
+      az_max: 1.0
+      az_min: -1.0
+
+      vx_std: 0.15
+      vy_std: 0.0
+      wz_std: 0.40
+
+      prune_distance: 1.5
+      transform_tolerance: 0.2
+      visualize: true
+      reset_period: 1.0
+
+      critics:
+        - ConstraintCritic
+        - ObstaclesCritic
+        - CostCritic
+        - PathAlignCritic
+        - PathFollowCritic
+        - PathAngleCritic
+        - GoalCritic
+        - GoalAngleCritic
+        - PreferForwardCritic
+
+      ConstraintCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 4.0
+
+      ObstaclesCritic:
+        enabled: true
+        collision_cost: 100000.0
+        critical_weight: 18.0
+        repulsion_weight: 1.5
+        inflation_radius: 0.50
+        # 必须与本地膨胀层一致
+        cost_scaling_factor: 8.0
+
+        consider_footprint: false
+
+        collision_margin_distance: 0.05
+        cost_power: 1
+
+      CostCritic:
+        enabled: true
+        cost_weight: 3.8
+        cost_power: 1
+        critical_cost: 180.0
+
+      PathAlignCritic:
+        enabled: true
+        cost_weight: 3.5
+        cost_power: 1
+        offset_from_furthest: 20
+        # [短距离目标优化] 1.0m 内关闭，与 GoalCritic 切换半径统一，避免与跟点打架
+        threshold_to_consider: 0.5
+        max_path_occupancy_ratio: 0.05
+
+      PathFollowCritic:
+        enabled: true
+        # 保持窄道内的前向进度，避免低速滞留在膨胀区
+        cost_weight: 5.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+        offset_from_furthest: 5
+
+      PathAngleCritic:
+        enabled: true
+        cost_weight: 2.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+        max_angle_to_furthest: 1.0
+
+      GoalCritic:
+        enabled: true
+        cost_weight: 10.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+
+      GoalAngleCritic:
+        enabled: true
+        cost_weight: 5.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+
+      PreferForwardCritic:
+        enabled: true
+        cost_weight: 5.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+
+
 local_costmap:
   local_costmap:
     ros__parameters:
@@ -302,11 +305,11 @@ local_costmap:
 
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 3.0
-        inflation_radius: 0.6   # 建议略大于半径 + 安全距离
+        cost_scaling_factor: 8.0
+        inflation_radius: 0.5   # 建议略大于半径 + 安全距离
       range_sensor_layer:
         plugin: "aid_costmap_plugin/RangeSensorLayer"
-        enabled: false
+        enabled: true
         topics: ["/ultrasonic/range"]
         phi: 0.35
         inflate_cone: 0.5
@@ -329,7 +332,7 @@ local_costmap:
         combination_method: 1
         robot_base_frame: "base_footprint"
         scan:
-          topic: /scan
+          topic: /scan_undistortion
           obstacle_max_range: 5.0
           obstacle_min_range: 0.0
           raytrace_max_range: 5.0
@@ -419,7 +422,7 @@ local_costmap:
       stvl_voxel_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
         enabled:                  true
-        voxel_decay:              50.0  # seconds if linear, e^n if exponential
+        voxel_decay:              3.0   # [防碰撞优化] 动态障碍快速衰减，减少幽灵障碍
         decay_model:              0     # 0=linear, 1=exponential, -1=persistent
         voxel_size:               0.05  # meters
         track_unknown_space:      true  # default space is known
@@ -530,7 +533,7 @@ global_costmap:
         combination_method: 1     # 1=max，不会覆盖static_layer的未知区域
         footprint_clearing_enabled: true
         scan:
-          topic: /scan
+          topic: /scan_undistortion
           max_obstacle_height: 1.3
           clearing: true
           marking: true
@@ -690,8 +693,8 @@ global_costmap:
 
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 3.0
-        inflation_radius: 0.55
+        cost_scaling_factor: 6.0
+        inflation_radius: 0.5
       always_send_full_costmap: true
       
 
@@ -733,7 +736,7 @@ planner_server:
       max_iterations: 1000000               # maximum total iterations to search for before failing (in case unreachable), set to -1 to disable
       max_on_approach_iterations: 1000      # maximum number of iterations to attempt to reach goal once in tolerance
       max_planning_time: 2.0                # max time in s for planner to plan, smooth
-      cost_travel_multiplier: 2.0           # Cost multiplier to apply to search to steer away from high cost areas. Larger values will place in the center of aisles more exactly (if non-`FREE` cost potential field exists) but take slightly longer to compute. To optimize for speed, a value of 1.0 is reasonable. A reasonable tradeoff value is 2.0. A value of 0.0 effective disables steering away from obstacles and acts like a naive binary search A*.
+      cost_travel_multiplier: 3.0           # 空旷区优先生成远离障碍的路径，窄道无替代路线时仍可通过
       use_final_approach_orientation: false # Whether to set the final path pose at the goal's orientation to the requested orientation (false) or in line with the approach angle so the robot doesn't rotate to heading (true)
       smoother:
         max_iterations: 1000
@@ -805,10 +808,10 @@ velocity_smoother:
     smoothing_frequency: 20.0
     scale_velocities: false
     feedback: "OPEN_LOOP"
-    max_velocity: [0.5, 0.0, 1.0]
-    min_velocity: [0.0, 0.0, -1.0]
+    max_velocity: [0.6, 0.0, 1.0]  # [防碰撞优化] 与 TEB 最大速度一致
+    min_velocity: [0.0, 0.0, -1.0]  # [防碰撞优化] 与 TEB 最大角速度一致
     max_accel: [0.5, 0.0, 1.0]
-    max_decel: [-0.5, 0.0, -1.0]
+    max_decel: [-0.8, 0.0, -1.0]
     odom_topic: "odom"
     odom_duration: 0.1
     deadband_velocity: [0.0065, 0.0, 0.035]

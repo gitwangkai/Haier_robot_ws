@@ -4,7 +4,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, TimerAction, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, ThisLaunchFileDir
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -18,10 +18,13 @@ def sensor_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
         ),
     ]
 def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
+    robot_bringup_launch_dir = os.path.join(
+        get_package_share_directory('robot_bringup'), 'launch')
     sequence += [
 
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/collision_monitor.launch.py']),
+            PythonLaunchDescriptionSource(
+                [robot_bringup_launch_dir, '/collision_monitor.launch.py']),
             launch_arguments={
                 'use_sim_time': use_sim_time,
                 'params_file': os.path.join(
@@ -32,11 +35,15 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
             }.items()
         ),
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/robot_state_publisher.launch.py'])
+            PythonLaunchDescriptionSource(
+                [robot_bringup_launch_dir, '/robot_state_publisher.launch.py'])
         ),
 
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/robot_docking_with_apriltag_real.launch.py"])
+            PythonLaunchDescriptionSource([
+                robot_bringup_launch_dir,
+                "/robot_docking_with_apriltag_real.launch.py"
+            ])
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
@@ -122,6 +129,11 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
         Node(
+            package='aid_robot_py',
+            executable='tracker',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}]),
+        Node(
             prefix=["taskset -c 3-7"],
             package='hair_arm_control',
             executable='handle_fixing_operation',
@@ -139,6 +151,8 @@ def generate_launch_description():
 
     use_sim_time = LaunchConfiguration('use_sim_time')
     prefix = ["taskset -c 3-7"]
+    robot_bringup_launch_dir = os.path.join(
+        get_package_share_directory('robot_bringup'), 'launch')
 
 
     sensor_sequence = []
@@ -160,7 +174,10 @@ def generate_launch_description():
             period=0.5,
             actions=[
                 IncludeLaunchDescription(
-                    PythonLaunchDescriptionSource([ThisLaunchFileDir(), "/rosbridge_websocket_launch.py"])
+                    PythonLaunchDescriptionSource([
+                        robot_bringup_launch_dir,
+                        "/rosbridge_websocket_launch.py"
+                    ])
                 )
             ]
         )

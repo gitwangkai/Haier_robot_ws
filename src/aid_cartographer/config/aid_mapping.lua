@@ -52,14 +52,14 @@ TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.rotation_delta_cost_wei
 
 -- Ceres扫描匹配器参数（利用高精度odom/IMU）
 TRAJECTORY_BUILDER_2D.ceres_scan_matcher.occupied_space_weight = 10.0  -- 降低权重应对抖动
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.translation_weight = 20.0  -- 明显提高odom平移先验权重
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.rotation_weight = 20.0  -- 依赖odom航向，抑制180度翻转
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.translation_weight = 40.0  -- 明显提高odom平移先验权重
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.rotation_weight = 80.0  -- 依赖odom航向，抑制180度翻转
 TRAJECTORY_BUILDER_2D.ceres_scan_matcher.ceres_solver_options.max_num_iterations = 10  -- 降低迭代次数节省CPU
 
 -- 运动滤波配置，平衡精度与计算量
 TRAJECTORY_BUILDER_2D.motion_filter.max_time_seconds = 0.2  -- 10Hz对应0.1s，设0.2s合理
 TRAJECTORY_BUILDER_2D.motion_filter.max_distance_meters = 0.05  -- 保留更多细节
-TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(1.0)  -- 略大于抖动幅度
+TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(0.5)  -- 略大于抖动幅度
 
 -- 子图配置
 TRAJECTORY_BUILDER_2D.submaps.grid_options_2d.grid_type = "PROBABILITY_GRID"
@@ -69,17 +69,17 @@ TRAJECTORY_BUILDER_2D.submaps.grid_options_2d.resolution = 0.05
 POSE_GRAPH.optimization_problem.huber_scale = 5e1  -- 降低以减少异常值影响（抖动）
 POSE_GRAPH.optimize_every_n_nodes = 30  -- 进一步增加优化间隔节省CPU
 POSE_GRAPH.constraint_builder.min_score = 0.72  -- 提高门槛，拒绝长走廊中的假回环
-POSE_GRAPH.constraint_builder.global_localization_min_score = 0.75  -- 避免误触发身后重定位
+POSE_GRAPH.constraint_builder.global_localization_min_score = 0.8  -- 避免误触发身后重定位
 POSE_GRAPH.global_constraint_search_after_n_seconds = 45.0  -- 延后全局重定位搜索，先依赖局部SLAM稳定建图
 
 -- 约束构建器参数
 POSE_GRAPH.constraint_builder.sampling_ratio = 0.15  -- 略降候选约束数量，减少重复走廊误匹配机会
-POSE_GRAPH.constraint_builder.max_constraint_distance = 6.0  -- 只接受更近的候选子图，降低远端走廊串线概率
+POSE_GRAPH.constraint_builder.max_constraint_distance = 0.5  -- 只接受更近的候选子图，降低远端走廊串线概率
 POSE_GRAPH.constraint_builder.min_score = 0.65  -- 与上面保持一致
 
 -- 优化问题参数（充分信任高精度传感器）
-POSE_GRAPH.optimization_problem.odometry_translation_weight = 1e3  -- 显著提高，全局优化更服从odom
-POSE_GRAPH.optimization_problem.odometry_rotation_weight = 1e3  -- 显著提高，优先保持odom航向连续
+POSE_GRAPH.optimization_problem.odometry_translation_weight = 2e3  -- 显著提高，全局优化更服从odom
+POSE_GRAPH.optimization_problem.odometry_rotation_weight = 5e3  -- 显著提高，优先保持odom航向连续
 POSE_GRAPH.optimization_problem.local_slam_pose_translation_weight = 2e3  -- 进一步降低雷达局部位姿对全局图的拉拽
 POSE_GRAPH.optimization_problem.local_slam_pose_rotation_weight = 2e3  -- 进一步降低走廊对称场景的姿态翻转风险
 

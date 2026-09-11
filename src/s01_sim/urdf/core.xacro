@@ -1,0 +1,458 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="s01_core" params="">
+    <link name="base_footprint" />
+    <joint name="base_footprint_joint" type="fixed">
+      <origin xyz="0 0 0.065" rpy="0 0 0" />
+      <parent link="base_footprint" />
+      <child link="base_link" />
+    </joint>
+    <link name="base_link">
+      <inertial>
+        <origin xyz="-0.00610225531395237 5.73349134552741E-05 0.137773326892066" rpy="0 0 0" />
+        <mass value="19.5185642026135" />
+        <inertia ixx="0.310560640738115" ixy="0.00027575309899676" ixz="-0.000475026402421166" iyy="0.480109116377285" iyz="-4.47391964158643E-05" izz="0.438488841319465" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/base_link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/base_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <link name="chaosheng_Link">
+      <inertial>
+        <origin xyz="-0.00226802250578484 -0.00426256471167246 0.000235078288909951" rpy="0 0 0" />
+        <mass value="0.00786446036665478" />
+        <inertia ixx="1.29033045048724E-06" ixy="4.42179616882177E-11" ixz="1.03567551616833E-08" iyy="4.2214918112427E-07" iyz="-5.63456776984241E-12" izz="1.11889882850964E-06" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/chaosheng_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.525490196078431 0.525490196078431 0.525490196078431 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/chaosheng_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="chaosheng_joint" type="fixed">
+      <origin xyz="0.215552094862894 0.00425863006253085 0.0216519554827311" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="chaosheng_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="hongwai_Link">
+      <inertial>
+        <origin xyz="-0.00481046368300522 0.00165537511120321 -0.000737015241161446" rpy="0 0 0" />
+        <mass value="0.000695942716833824" />
+        <inertia ixx="3.0900359999785E-08" ixy="-4.43781297751022E-11" ixz="-9.92677302567819E-10" iyy="8.24874116951866E-09" iyz="-2.44087316570949E-09" izz="2.65967572474598E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/hongwai_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/hongwai_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="hongwai_joint" type="fixed">
+      <origin xyz="-0.219175432321533 0 0.0324882403988932" rpy="0 0 3.14159265358979" />
+      <parent link="base_link" />
+      <child link="hongwai_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="camer2_Link">
+      <inertial>
+        <origin xyz="0 0 2.77555756156289E-17" rpy="0 0 0" />
+        <mass value="1.55894492212264E-05" />
+        <inertia ixx="5.79263037831127E-11" ixy="2.6409469822564E-27" ixz="1.67528426153068E-12" iyy="3.42188267839182E-11" iyz="9.77072235926344E-28" izz="3.43372104211575E-11" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/camer2_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/camer2_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="camer2_joint" type="fixed">
+      <origin xyz="0.199080366026141 0 0.054044237204051" rpy="0 -1.0471975511966 0" />
+      <parent link="base_link" />
+      <child link="camer2_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="imu_link">
+      <inertial>
+        <origin xyz="-0.00220715593655552 -6.0926839904038E-05 -0.00114611745125015" rpy="0 0 0" />
+        <mass value="0.00185241188654564" />
+        <inertia ixx="8.54205750375543E-08" ixy="8.68456868054164E-12" ixz="3.73802797927058E-10" iyy="1.40034421384375E-07" iyz="3.60835163467341E-12" izz="2.23550033578278E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/IMU_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/imu_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="IMU_joint" type="fixed">
+      <origin xyz="0.0186828557713353 0.0174497800285629 0.854134315022162" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="imu_link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="wheel_left_link">
+      <inertial>
+        <origin xyz="-6.3135E-05 -0.0022226 -3.5182E-05" rpy="0 0 0" />
+        <mass value="0.59649" />
+        <inertia ixx="0.00065266" ixy="-4.8142E-08" ixz="-3.4608E-08" iyy="0.0010016" iyz="-3.0893E-08" izz="0.00065271" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/left_wheel_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.79216 0.81961 0.93333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/wheel_left_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="wheel_left_joint" type="continuous">
+      <origin xyz="-0.00918782716196094 0.180746002887637 -0.00413491742443731" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="wheel_left_link" />
+      <axis xyz="0 1 0" />
+      <dynamics damping="0.2" />
+    </joint>
+    <link name="wheel_right_link">
+      <inertial>
+        <origin xyz="-6.68406610105053E-05 0.0022306417409784 -2.74973467574435E-05" rpy="0 0 0" />
+        <mass value="0.596488530548554" />
+        <inertia ixx="0.000652658171756231" ixy="5.4149524038571E-08" ixz="-3.53792245983491E-08" iyy="0.00100158221862475" iyz="1.84364131347829E-08" izz="0.000652712891574002" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/right_wheel_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/wheel_right_link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="wheel_right_joint" type="continuous">
+      <origin xyz="-0.00918782716197569 -0.180753997112363 -0.00413491742443729" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="wheel_right_link" />
+      <axis xyz="0 1 0" />
+      <dynamics damping="0.2" />
+    </joint>
+    <link name="xuanya1_Link">
+      <inertial>
+        <origin xyz="0.0042694 0.00032303 -0.00051415" rpy="0 0 0" />
+        <mass value="0.0025055" />
+        <inertia ixx="1.6162E-07" ixy="3.6754E-09" ixz="-5.0975E-09" iyy="1.5754E-07" iyz="1.4334E-08" izz="4.9894E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/xuanya1_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.64314 0.61569 0.6 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/xuanya1_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="xuanya1_joint" type="fixed">
+      <origin xyz="0.194867230799845 0.0422171237817761 -0.0340000000000003" rpy="0 1.5707963267949 0" />
+      <parent link="base_link" />
+      <child link="xuanya1_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="xuanya2_Link">
+      <inertial>
+        <origin xyz="0.00426943416270222 0.000323032683364234 -0.000514151535674967" rpy="0 0 0" />
+        <mass value="0.0025055192625433" />
+        <inertia ixx="1.61617880288873E-07" ixy="3.67544297318431E-09" ixz="-5.0974878834627E-09" iyy="1.57537615353748E-07" iyz="1.43338369598993E-08" izz="4.98944906305432E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/xuanya2_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.643137254901961 0.615686274509804 0.6 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/xuanya2_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="xuanya2_joint" type="fixed">
+      <origin xyz="0.19486723079984 -0.0422171237825964 -0.0340000000000003" rpy="0 1.5707963267949 0" />
+      <parent link="base_link" />
+      <child link="xuanya2_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="xuanya3_Link">
+      <inertial>
+        <origin xyz="0.0042694 -0.00032303 0.00051415" rpy="0 0 0" />
+        <mass value="0.0025055" />
+        <inertia ixx="1.6162E-07" ixy="-3.6754E-09" ixz="5.0975E-09" iyy="1.5754E-07" iyz="1.4334E-08" izz="4.9894E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/xuanya3_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.64314 0.61569 0.6 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/xuanya3_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="xuanya3_joint" type="fixed">
+      <origin xyz="-0.194867230799844 0.0422171237817449 -0.0340000000000003" rpy="0 1.5707963267949 0" />
+      <parent link="base_link" />
+      <child link="xuanya3_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="xuanya4_Link">
+      <inertial>
+        <origin xyz="0.0042694341627022 -0.000323032683364192 0.00051415153567505" rpy="0 0 0" />
+        <mass value="0.00250551926254331" />
+        <inertia ixx="1.61617880288873E-07" ixy="-3.67544297318389E-09" ixz="5.09748788346387E-09" iyy="1.57537615353752E-07" iyz="1.43338369598879E-08" izz="4.98944906305403E-08" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/xuanya4_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.643137254901961 0.615686274509804 0.6 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/xuanya4_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="xuanya4_joint" type="fixed">
+      <origin xyz="-0.194867230799844 -0.042217123782609 -0.0340000000000003" rpy="0 1.5707963267949 0" />
+      <parent link="base_link" />
+      <child link="xuanya4_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="bozi_Link">
+      <inertial>
+        <origin xyz="0.00394761548398116 0.00188977208162237 0.0298114896920134" rpy="0 0 0" />
+        <mass value="0.464522942161903" />
+        <inertia ixx="0.000422840558682844" ixy="-8.91819537941658E-06" ixz="-1.24894155422444E-05" iyy="0.000441663062857513" iyz="-4.12405446155104E-05" izz="0.000574097898786048" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/bozi_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.407843137254902 0.419607843137255 0.431372549019608 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/bozi_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="bozi_joint" type="revolute">
+      <origin xyz="0.00896814522607086 -0.00725868015567837 0.948493255526402" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="bozi_Link" />
+      <axis xyz="0 -1 0" />
+      <limit lower="-0.17453292519943295" upper="0.5235987755982988" effort="30" velocity="1.5" />
+    </joint>
+    <link name="pingmu_Link">
+      <inertial>
+        <origin xyz="0.021743 -7.7597E-05 0.060403" rpy="0 0 0" />
+        <mass value="0.76008" />
+        <inertia ixx="0.009727" ixy="4.3459E-06" ixz="0.00099973" iyy="0.003493" iyz="-1.5197E-06" izz="0.0070662" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/pingmu_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="0.69804 0.69804 0.69804 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/pingmu_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="pingmu_joint" type="fixed">
+      <origin xyz="0.0206933975680446 0.00751340127202499 0.0682776506208591" rpy="0 0 0" />
+      <parent link="bozi_Link" />
+      <child link="pingmu_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="head_camer_Link">
+      <inertial>
+        <origin xyz="-0.0046086 0.0042884 0.00045656" rpy="0 0 0" />
+        <mass value="0.0013901" />
+        <inertia ixx="3.5807E-07" ixy="-7.1246E-10" ixz="-8.0931E-10" iyy="1.9154E-08" iyz="-1.3139E-08" izz="3.4564E-07" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://haier_robot_urdf/meshes/head_camer_Link.stl" />
+        </geometry>
+        <material name="">
+          <color rgba="1 1 1 1" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://s01_sim/meshes/collision/head_camer_Link_0.stl" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="head_camer_joint" type="fixed">
+      <origin xyz="0.00142537291830244 0.000322755736207762 0.157045953620506" rpy="0 -0.331612557878923 0" />
+      <parent link="pingmu_Link" />
+      <child link="head_camer_Link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="front_caster_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="0.15" />
+        <inertia ixx="2.4E-05" ixy="0" ixz="0" iyy="2.4E-05" iyz="0" izz="2.4E-05" />
+      </inertial>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <sphere radius="0.03" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="front_caster_joint" type="fixed">
+      <origin xyz="0.20 0.0 -0.035" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="front_caster_link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <link name="rear_caster_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="0.15" />
+        <inertia ixx="2.4E-05" ixy="0" ixz="0" iyy="2.4E-05" iyz="0" izz="2.4E-05" />
+      </inertial>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <sphere radius="0.03" />
+        </geometry>
+      </collision>
+    </link>
+    <joint name="rear_caster_joint" type="fixed">
+      <origin xyz="-0.20 0.0 -0.035" rpy="0 0 0" />
+      <parent link="base_link" />
+      <child link="rear_caster_link" />
+      <axis xyz="0 0 0" />
+    </joint>
+    <gazebo reference="wheel_left_link">
+      <mu1>1.0</mu1>
+      <mu2>1.0</mu2>
+      <kp>10000000.0</kp>
+      <kd>1.0</kd>
+    </gazebo>
+    <gazebo reference="wheel_right_link">
+      <mu1>1.0</mu1>
+      <mu2>1.0</mu2>
+      <kp>10000000.0</kp>
+      <kd>1.0</kd>
+    </gazebo>
+    <gazebo reference="front_caster_link">
+      <mu1>0.01</mu1>
+      <mu2>0.01</mu2>
+    </gazebo>
+    <gazebo reference="rear_caster_link">
+      <mu1>0.01</mu1>
+      <mu2>0.01</mu2>
+    </gazebo>
+  </xacro:macro>
+</robot>
