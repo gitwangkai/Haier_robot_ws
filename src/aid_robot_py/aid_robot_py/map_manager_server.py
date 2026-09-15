@@ -23,8 +23,10 @@ from aid_robot_msgs.srv import GetCurrentForbidden
 from aid_robot_msgs.msg import StartToEndPoint as ForbiddenLine
 from aid_robot_msgs.srv import GetDockPose, SetDockPose
 from aid_robot_msgs.msg import AidPoses,AidPose
+from aid_robot_msgs.msg import PathRecord
 from aid_robot_msgs.srv import PointGet
 from aid_robot_msgs.srv import ForbiddenSet
+from aid_robot_msgs.srv import PathSave, PathGet, PathList, PathDelete
 
 from geometry_msgs.msg import Pose, Point, Quaternion, PoseStamped
 from nav_msgs.msg import OccupancyGrid, Path, MapMetaData
@@ -44,6 +46,7 @@ class MapManagerNode(Node):
             print(f"create dir {sql_file_dir}")
 
         self.conn = SQLite(db_file_path)
+        self._ensure_path_table()
         # self.declare_parameter("map_manager_server")
         # self.map_path = self.get_parameter("map_path").get_parameter_value().string_array_value
 
@@ -70,6 +73,12 @@ class MapManagerNode(Node):
         self.create_service(OperationUpdate, "update_point", self.update_point_callback)
         self.create_service(MapLinkedDataList, "get_map_point_list", self.get_data_list_callback)
 
+        # 录制路径操作
+        self.create_service(PathSave, "save_path", self.save_path_callback)
+        self.create_service(PathGet, "get_path", self.get_path_callback)
+        self.create_service(PathList, "get_path_list", self.get_path_list_callback)
+        self.create_service(PathDelete, "delete_path", self.delete_path_callback)
+
         # 禁行线操作
         self.create_service(ForbiddenGet, "get_forbidden", self.get_forbidden_callback)
         self.create_service(ForbiddenSet, "set_forbidden", self.set_forbidden_callback)
@@ -78,6 +87,19 @@ class MapManagerNode(Node):
 
         self.add_service = self.create_service(SetDockPose, 'set_dock_pose', self.set_dock_pose_callback)
         self.get_service = self.create_service(GetDockPose, 'get_dock_pose', self.get_dock_pose_callback)
+
+    def _ensure_path_table(self):
+        self.conn.execSQL(
+            "CREATE TABLE IF NOT EXISTS path("
+            "id integer primary key autoincrement,"
+            "map_id integer,"
+            "name text,"
+            "point_list text,"
+            "frame_id text,"
+            "create_timestamp int,"
+            "edit_timestamp int,"
+            "creator_id int)"
+        )
 
     def is_map_id_exist(self, map_id: int) -> bool:
         """
@@ -316,7 +338,7 @@ class MapManagerNode(Node):
         #print("get_map_list in") # debug print
         # 查询地图列表
         try:
-            sql_query_map_list = "select id, name, create_timestamp from map where creator_id=0"
+            sql_query_map_list = "select id, name, file_path, create_timestamp from map where creator_id=0"
             result = self.conn.execSQL(sql_query_map_list)
 
             response.success = True
@@ -362,6 +384,135 @@ class MapManagerNode(Node):
 
         return response
 
+    def save_path_callback(self, request, response):
+        if not self.is_map_id_exist(request.map_id):
+            response.success = False
+            response.message = f"Map ID {request.map_id} does not exist"
+            return response
+        if len(request.path.poses) < 2:
+            response.success = False
+            response.message = "Path must contain at least 2 poses"
+            return response
+
+        name = request.name.strip() or time.strftime("path_%Y%m%d_%H%M%S")
+        frame_id = request.path.header.frame_id or "map"
+        point_list = json.dumps(self.__path_to_point_list(request.path))
+        now = int(time.time())
+        try:
+            self.conn.execSQL(
+                "insert into path(map_id, name, point_list, frame_id, "
+                "create_timestamp, edit_timestamp, creator_id) "
+                "values (?, ?, ?, ?, ?, ?, ?)",
+                (request.map_id, name, point_list, frame_id, now, now, 0)
+            )
+            result = self.conn.execSQL("select last_insert_rowid() as id")
+            response.id = int(result[0]["id"])
+            response.success = True
+            response.message = name
+        except Exception as e:
+            response.success = False
+            response.message = f"Save path failed: {e}"
+            self.get_logger().error(response.message)
+        return response
+
+    def get_path_callback(self, request, response):
+        try:
+            if request.id > 0:
+                if request.map_id > 0:
+                    result = self.conn.execSQL(
+                        "select id, name, frame_id, point_list from path "
+                        "where id=? and map_id=?", (request.id, request.map_id))
+                else:
+                    result = self.conn.execSQL(
+                        "select id, name, frame_id, point_list from path where id=?",
+                        (request.id,))
+            elif request.name.strip():
+                result = self.conn.execSQL(
+                    "select id, name, frame_id, point_list from path "
+                    "where map_id=? and name=? order by id desc limit 1",
+                    (request.map_id, request.name.strip()))
+            else:
+                result = self.conn.execSQL(
+                    "select id, name, frame_id, point_list from path "
+                    "where map_id=? order by id desc limit 1", (request.map_id,))
+
+            if not result:
+                response.success = False
+                response.message = "Path not found"
+                return response
+
+            item = result[0]
+            response.id = int(item["id"])
+            response.name = item["name"] or ""
+            response.path = self.__point_list_to_path(
+                item["frame_id"] or "map", json.loads(item["point_list"]))
+            response.success = True
+            response.message = "ok"
+        except Exception as e:
+            response.success = False
+            response.message = f"Get path failed: {e}"
+            self.get_logger().error(response.message)
+        return response
+
+    def delete_path_callback(self, request, response):
+        try:
+            path_id = request.id
+            if path_id == 0:
+                if not request.name.strip():
+                    response.success = False
+                    response.message = "Path id or name is required"
+                    return response
+                result = self.conn.execSQL(
+                    "select id from path where map_id=? and name=? "
+                    "order by id desc limit 1",
+                    (request.map_id, request.name.strip()))
+                if not result:
+                    response.success = False
+                    response.message = "Path not found"
+                    return response
+                path_id = int(result[0]["id"])
+
+            if request.map_id > 0:
+                result = self.conn.execSQL(
+                    "select 1 from path where id=? and map_id=?",
+                    (path_id, request.map_id))
+            else:
+                result = self.conn.execSQL(
+                    "select 1 from path where id=?", (path_id,))
+            if not result:
+                response.success = False
+                response.message = "Path not found"
+                return response
+
+            self.conn.execSQL("delete from path where id=?", (path_id,))
+            response.success = True
+            response.message = f"Deleted path {path_id}"
+        except Exception as e:
+            response.success = False
+            response.message = f"Delete path failed: {e}"
+            self.get_logger().error(response.message)
+        return response
+
+    def get_path_list_callback(self, request, response):
+        try:
+            sql_get_path_list = "select id, map_id, name, frame_id, point_list from path where map_id=? order by id"
+            result = self.conn.execSQL(sql_get_path_list, (request.map_id,))
+            response.success = True
+            for item in result:
+                record = PathRecord()
+                record.id = int(item["id"])
+                record.name = item["name"] or ""
+                record.map_id = int(item["map_id"])
+                record.path = self.__point_list_to_path(
+                    item["frame_id"] or "map", json.loads(item["point_list"]))
+                response.path_list.append(record)
+            response.message = "ok" if len(result) > 0 else "no path"
+        except Exception as e:
+            print(e)
+            response.success = False
+            response.message = f"Get path list failed: {e}"
+        return response
+
     def add_data_callback(self, request, response):
         # print("add_data in") # debug print
         map_id = request.map_id
@@ -401,7 +552,11 @@ class MapManagerNode(Node):
 
                     sql_delete_point = "delete from waypoint_node where map_id=?"
                     self.conn.execSQL(sql_delete_point, data_id)
-                    
+
+                    # 删除地图对应的录制路径记录
+                    sql_delete_path = "delete from path where map_id=?"
+                    self.conn.execSQL(sql_delete_path, data_id)
+
                     #print("delete_data 1") # debug print
                     # 删除地图对应的禁行线记录
                     sql_delete_forbidden = "delete from forbidden where map_id=?"
@@ -704,6 +859,8 @@ class MapManagerNode(Node):
         msg.header.stamp = self.get_clock().now().to_msg()
         for point in point_list:
             pose = PoseStamped()
+            pose.header.frame_id = frame_id
+            pose.header.stamp = msg.header.stamp
             position = point["position"]
             pose.pose.position.x = float(position["x"])
             pose.pose.position.y = float(position["y"])

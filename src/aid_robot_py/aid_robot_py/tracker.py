@@ -4,8 +4,10 @@
 import json
 import math
 import os
+import re
+import subprocess
 import time
-from threading import Thread
+from threading import Thread, current_thread
 
 import cv2
 import numpy as np
@@ -19,6 +21,7 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.duration import Duration
 from rclpy.node import Node
 from tf2_ros import Buffer, TransformListener
+from AidLux import Aashmem
 
 from aid_robot_msgs.srv import AICmd
 
@@ -66,7 +69,7 @@ class BodyTracker(Node):
         # PoseStamped 发布器（按你的要求的话题名）
         # self.nav_pose_pub = self.create_publisher(PoseStamped, "/nav_to_pose", 10)
 
-        # 旋转控制参数（不在中心时用 cmd_vel 原地转向）
+        # 旋转控制参数（不在中心时用 cmd_vel_remote_ctrl 原地转向）
         self.declare_parameter("turn_kp", 1.5)  # 像素误差归一化后的比例增益
         self.declare_parameter("turn_speed_max", 0.8)  # 最大角速度 rad/s
         self.turn_kp = float(self.get_parameter("turn_kp").value)
@@ -109,8 +112,8 @@ class BodyTracker(Node):
         self._searching = False
         self._search_accum_angle = 0.0
 
-        # cmd_vel 发布器（用于转向/紧急停）
-        self.control_publisher = self.create_publisher(Twist, "/cmd_vel", 1)
+        # cmd_vel_remote_ctrl 发布器（用于转向/紧急停）
+        self.control_publisher = self.create_publisher(Twist, "/cmd_vel_remote_ctrl", 1)
 
         # costmap 订阅 + TF
         self.costmap_meta = None  # (frame_id, res, W, H, ox, oy, oyaw)
@@ -119,7 +122,7 @@ class BodyTracker(Node):
         self.tfbuf = Buffer()
         self.tfl = TransformListener(self.tfbuf, self)
 
-        # 防止频繁下发目标（冷却时间）——当前逻辑使用 cmd_vel 跟随，仅保留参数占位
+        # 防止频繁下发目标（冷却时间）——当前逻辑使用 cmd_vel_remote_ctrl 跟随，仅保留参数占位
         self.declare_parameter("goal_cooldown", 0.0)
         self._last_goal_ts = 0.0
         self._goal_cooldown = float(self.get_parameter("goal_cooldown").value)
@@ -142,42 +145,15 @@ class BodyTracker(Node):
             iou_threshold=0.45,
             show_time=True,  # 只有在开启调试打印时才计算耗时
         )
+        self.image_kv = None
+        self._last_aashmem_log_time = 0.0
 
-        self.cap = cv2.VideoCapture(self.device_index)
-        if not self.cap.isOpened():
-            self.get_logger().error(
-                f"Failed to open camera {self.device_index}"
-            )
-        else:
-            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.img_w)
-            # 缩小缓冲区，减少延迟
-            self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-            ret, frame = self.cap.read()
-            if not ret or frame is None:
-                self.get_logger().warn("Failed to read first frame from camera")
-                self.frame_h = 400  # fallback
-            else:
-                self.frame_h = frame.shape[0]
-            self.video_writer = None
-            if self.debug_mode:
-                fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-                from datetime import datetime
-
-                out_path = rf"/home/aidlux/{datetime.now()}.mp4"
-                # 录制 fps 取相机实际 fps（若不可用则用配置值），避免回放过快
-                out_fps = float(self.cap.get(cv2.CAP_PROP_FPS))
-                if out_fps <= 1.0:
-                    out_fps = self.fps
-                self.video_writer = cv2.VideoWriter(
-                    out_path, fourcc, out_fps, (self.img_w, self.frame_h)
-                )
-                if not self.video_writer.isOpened():
-                    self.get_logger().warn(f"Failed to open VideoWriter for {out_path}")
-
-            self.get_logger().info(
-                f"Camera {self.device_index} opened, "
-                f"size=({self.img_w}x{self.frame_h}), fps={self.fps}"
-            )
+        # Keep the node alive without opening the camera. The V4L2 device is
+        # opened only by cam_start so an idle tracker does not reserve USB bandwidth.
+        self.cap = None
+        self.frame_w = self.img_w
+        self.frame_h = 400
+        self.video_writer = None
 
     def run(self):
         try:
@@ -188,8 +164,14 @@ class BodyTracker(Node):
             rclpy.shutdown()
 
     def cam_stop(self, request, response):
-        # todo: 停止算法
         self.cam_on_flag = False
+        if (
+            self._worker_thread is not None
+            and self._worker_thread.is_alive()
+            and self._worker_thread is not current_thread()
+        ):
+            self._worker_thread.join(timeout=1.0)
+        self._release_camera()
         # 停止运动
         self.publish_cmd(0.0, 0.0)
 
@@ -198,6 +180,11 @@ class BodyTracker(Node):
         return response
 
     def cam_start(self, request, response):
+        if self.cap is None or not self.cap.isOpened():
+            if not self._open_camera():
+                response.success = False
+                response.message = f"Failed to open camera {self.device_index}"
+                return response
         self.cam_on_flag = True
         if self._worker_thread is None or not self._worker_thread.is_alive():
             self._worker_thread = Thread(target=self.process_frame, daemon=True)
@@ -207,6 +194,198 @@ class BodyTracker(Node):
             {"w": self.img_w, "h": getattr(self, "frame_h", 400)}
         )
         return response
+
+    def _open_camera(self):
+        self.cap = cv2.VideoCapture(self.device_index, cv2.CAP_V4L2)
+        if not self.cap.isOpened():
+            self.get_logger().error(f"Failed to open camera {self.device_index}")
+            self.cap.release()
+            self.cap = None
+            return False
+
+        requested = (
+            (cv2.CAP_PROP_FRAME_WIDTH, self.img_w, "width"),
+            (cv2.CAP_PROP_FRAME_HEIGHT, 480, "height"),
+            (cv2.CAP_PROP_FPS, self.fps, "fps"),
+            (cv2.CAP_PROP_BUFFERSIZE, 1, "buffer size"),
+        )
+        for prop, value, label in requested:
+            if not self.cap.set(prop, value):
+                self.get_logger().warning(
+                    f"Camera rejected requested {label}={value}; using negotiated value"
+                )
+
+        frame, initial_mean = self._read_camera_warmup(15)
+        if frame is None:
+            self.get_logger().error("Failed to read first frame from camera")
+            self._release_camera()
+            return False
+
+        # Some UVC devices retain picture controls written by Android/HAL across
+        # close/open. Only recover when the live image is actually very dark, and
+        # use this device's advertised defaults instead of model-specific values.
+        if initial_mean < 25.0:
+            controls = self._query_v4l2_controls()
+            originals = self._restore_safe_control_defaults(controls)
+            if originals:
+                recovered_frame, recovered_mean = self._read_camera_warmup(20)
+                if recovered_frame is not None and recovered_mean >= max(
+                    initial_mean + 5.0, initial_mean * 1.15
+                ):
+                    frame = recovered_frame
+                    self.get_logger().warning(
+                        "Recovered underexposed camera using its advertised V4L2 "
+                        f"defaults: mean_luma={initial_mean:.1f}->{recovered_mean:.1f}"
+                    )
+                else:
+                    self._set_v4l2_controls(originals)
+                    self.get_logger().warning(
+                        "V4L2 defaults did not improve the image; restored original "
+                        f"controls (mean_luma={initial_mean:.1f}, "
+                        f"retry={recovered_mean:.1f})"
+                    )
+
+        self.frame_w = frame.shape[1]
+        self.frame_h = frame.shape[0]
+        actual_fps = float(self.cap.get(cv2.CAP_PROP_FPS))
+        if actual_fps > 1.0:
+            self.fps = actual_fps
+        self.video_writer = None
+        if self.debug_mode:
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+            from datetime import datetime
+
+            out_path = rf"/home/aidlux/{datetime.now()}.mp4"
+            out_fps = float(self.cap.get(cv2.CAP_PROP_FPS))
+            if out_fps <= 1.0:
+                out_fps = self.fps
+            self.video_writer = cv2.VideoWriter(
+                out_path, fourcc, out_fps, (self.frame_w, self.frame_h)
+            )
+            if not self.video_writer.isOpened():
+                self.get_logger().warning(f"Failed to open VideoWriter for {out_path}")
+                self.video_writer.release()
+                self.video_writer = None
+
+        self.get_logger().info(
+            f"Camera {self.device_index} opened, "
+            f"size=({self.frame_w}x{self.frame_h}), fps={self.fps:.2f}, "
+            f"fourcc={self._capture_fourcc()}"
+        )
+        return True
+
+    def _read_camera_warmup(self, count):
+        """Drain stale frames and return the newest frame plus mean luminance."""
+        newest = None
+        means = []
+        for _ in range(count):
+            ok, frame = self.cap.read()
+            if not ok or frame is None:
+                continue
+            newest = frame
+            means.append(float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean()))
+        if newest is None:
+            return None, 0.0
+        recent = means[-min(5, len(means)) :]
+        return newest, float(sum(recent) / len(recent))
+
+    def _capture_fourcc(self):
+        value = int(self.cap.get(cv2.CAP_PROP_FOURCC))
+        return "".join(chr((value >> (8 * index)) & 0xFF) for index in range(4))
+
+    def _query_v4l2_controls(self):
+        """Return active integer/bool controls and their device defaults."""
+        try:
+            result = subprocess.run(
+                ["v4l2-ctl", "-d", self.device_index, "--list-ctrls"],
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.get_logger().warning(f"Unable to query V4L2 controls: {exc}")
+            return {}
+        if result.returncode != 0:
+            self.get_logger().warning(
+                f"Unable to query V4L2 controls: {result.stderr.strip()}"
+            )
+            return {}
+
+        controls = {}
+        pattern = re.compile(
+            r"^\s*([a-zA-Z0-9_]+)\s+0x[0-9a-fA-F]+\s+\([^)]+\)\s*:\s*(.*)$"
+        )
+        for line in result.stdout.splitlines():
+            match = pattern.match(line)
+            if not match or "inactive" in match.group(2):
+                continue
+            values = {
+                key: int(value)
+                for key, value in re.findall(
+                    r"\b(min|max|default|value)=(-?\d+)", match.group(2)
+                )
+            }
+            if "default" in values and "value" in values:
+                controls[match.group(1)] = values
+        return controls
+
+    def _restore_safe_control_defaults(self, controls):
+        """Recover only portable picture/3A controls; return original values."""
+        safe_names = {
+            "brightness",
+            "contrast",
+            "saturation",
+            "hue",
+            "gamma",
+            "sharpness",
+            "backlight_compensation",
+            "white_balance_automatic",
+            "auto_white_balance",
+            "auto_exposure",
+            "exposure_auto",
+        }
+        defaults = {
+            name: info["default"]
+            for name, info in controls.items()
+            if name in safe_names and info["value"] != info["default"]
+        }
+        originals = {name: controls[name]["value"] for name in defaults}
+        if defaults and self._set_v4l2_controls(defaults):
+            return originals
+        return {}
+
+    def _set_v4l2_controls(self, values):
+        if not values:
+            return False
+        assignments = ",".join(f"{name}={value}" for name, value in values.items())
+        try:
+            result = subprocess.run(
+                ["v4l2-ctl", "-d", self.device_index, "-c", assignments],
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.get_logger().warning(f"Unable to set V4L2 controls: {exc}")
+            return False
+        if result.returncode != 0:
+            self.get_logger().warning(
+                f"Unable to set V4L2 controls: {result.stderr.strip()}"
+            )
+            return False
+        self.get_logger().info(f"Applied V4L2 controls: {assignments}")
+        return True
+
+    def _release_camera(self):
+        if self.video_writer is not None:
+            self.video_writer.release()
+            self.video_writer = None
+        if self.cap is not None:
+            self.cap.release()
+            self.cap = None
+            self.get_logger().info("Camera released")
 
     def cb_costmap(self, msg: OccupancyGrid):
         oyaw = yaw_from_quat(msg.info.origin.orientation)
@@ -317,8 +496,6 @@ class BodyTracker(Node):
         text_color=(0, 255, 0),
     ):
         """Debug 打印与视频落盘：统一绘制中心带、目标框、中心点和状态文字。"""
-        if not self.debug_mode or self.video_writer is None:
-            return
         debug_frame = frame.copy()
         band_color = (0, 215, 255)  # gold
         cv2.rectangle(
@@ -345,7 +522,29 @@ class BodyTracker(Node):
             text_color,
             2,
         )
-        self.video_writer.write(debug_frame)
+        rgb_frame = debug_frame[:, :, ::-1].copy()
+        image_bytes = rgb_frame.tobytes()
+        try:
+            if self.image_kv is None:
+                self.image_kv = Aashmem("/tmp/mmkv/tmp_ipc_display_0")
+            self.image_kv.set_bytes(image_bytes, len(image_bytes), 8)
+            now = time.monotonic()
+            if now - self._last_aashmem_log_time >= 5.0:
+                self.get_logger().info(
+                    f"Aashmem write ok: path=/tmp/mmkv/tmp_ipc_display_0 slot=8 bytes={len(image_bytes)}"
+                )
+                self._last_aashmem_log_time = now
+        except Exception as exc:
+            self.image_kv = None
+            now = time.monotonic()
+            if now - self._last_aashmem_log_time >= 5.0:
+                self.get_logger().warning(
+                    f"Aashmem write unavailable: path=/tmp/mmkv/tmp_ipc_display_0 slot=8 "
+                    f"bytes={len(image_bytes)} error={exc}"
+                )
+                self._last_aashmem_log_time = now
+        if self.debug_mode and self.video_writer is not None:
+            self.video_writer.write(debug_frame)
 
     def process_frame(self):
         """主循环：读帧 -> 检测 -> 转向/避障 -> 下发目标。"""
@@ -496,12 +695,7 @@ class BodyTracker(Node):
         ):
             self._worker_thread.join(timeout=1.0)
 
-        if getattr(self, "video_writer", None) is not None:
-            self.video_writer.release()
-
-        if self.cap is not None and self.cap.isOpened():
-            self.cap.release()
-            self.get_logger().info("Camera released")
+        self._release_camera()
 
         super().destroy_node()
 

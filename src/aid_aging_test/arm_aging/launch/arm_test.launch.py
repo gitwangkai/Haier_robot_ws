@@ -25,7 +25,7 @@ def generate_launch_description():
             package='arm_action_test',
             executable='arm_test_node',
             name='arm_test_node',
-            output='screen',
+            output='both',
             parameters=[{
                 'server_url': LaunchConfiguration('server_url'),
                 'timeout': LaunchConfiguration('timeout'),

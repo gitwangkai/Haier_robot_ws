@@ -1,0 +1,9 @@
+uint32 map_id
+uint32 id
+string name
+---
+bool success
+uint32 id
+string name
+nav_msgs/Path path
+string message

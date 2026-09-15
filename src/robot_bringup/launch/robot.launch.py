@@ -140,6 +140,13 @@ def generate_launch_description():
             executable='waypoint_manage_node',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
+        # 相对运动原语: 精确旋转/前进/后退, 服务 /relative_move
+        Node(
+            prefix=["taskset -c 3-7"],
+            package='aid_robot_py',
+            executable='relative_motion_node',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}]),
         Node(
             prefix=["taskset -c 3-7"],
             package='servo_body_arm_control',

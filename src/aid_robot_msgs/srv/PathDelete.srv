@@ -1,0 +1,6 @@
+uint32 map_id
+uint32 id
+string name
+---
+bool success
+string message

@@ -1,0 +1,26 @@
+# 相对运动原语: 精确旋转 / 前进 / 后退 / 取消
+#
+# 反馈源: /odom (nav_msgs/Odometry, odom -> base_footprint) 闭环控制
+# 执行通道: /cmd_vel_remote_ctrl -> collision_monitor -> /cmd_vel_remote_ctrl_safe -> 底盘
+#
+# 示例(注意: rosidl 注释中不能出现反斜杠续行, 故示例写成单行):
+#   左转 90 度:   ros2 service call /relative_move aid_robot_msgs/srv/RelativeMove "{mode: 0, value: 90.0, blocking: true}"
+#   前进 1.0 米:  ros2 service call /relative_move aid_robot_msgs/srv/RelativeMove "{mode: 1, value: 1.0, blocking: true}"
+#   后退 0.5 米:  ros2 service call /relative_move aid_robot_msgs/srv/RelativeMove "{mode: 2, value: 0.5, blocking: false}"
+#   取消当前动作: ros2 service call /relative_move aid_robot_msgs/srv/RelativeMove "{mode: 3}"
+
+uint8 ROTATE = 0     # 原地旋转, value 单位: 度, 正 = 逆时针(左转), 负 = 顺时针(右转)
+uint8 FORWARD = 1    # 前进,     value 单位: 米
+uint8 BACKWARD = 2   # 后退,     value 单位: 米
+uint8 CANCEL = 3     # 取消当前运动, value 忽略
+
+uint8 mode           # ROTATE / FORWARD / BACKWARD / CANCEL
+float64 value        # mode=ROTATE: 角度(度); mode=FORWARD/BACKWARD: 距离(米); mode=CANCEL: 忽略
+float64 max_speed    # 可选, <=0 使用节点默认 (ROTATE: rad/s, FORWARD/BACKWARD: m/s)
+float64 tolerance    # 可选, <=0 使用节点默认 (ROTATE: 度, FORWARD/BACKWARD: 米)
+float64 timeout      # 可选, <=0 使用节点默认, 单位: 秒
+bool blocking        # true: 阻塞直到完成/失败/超时; false: 立即返回, 通过 /relative_motion_status 查询
+---
+bool success
+float64 error        # 实际残留误差 (ROTATE: 度, FORWARD/BACKWARD: 米), 失败时为 nan
+string message

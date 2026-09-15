@@ -1,0 +1,5 @@
+uint32 map_id
+---
+bool success
+aid_robot_msgs/PathRecord[] path_list
+string message
