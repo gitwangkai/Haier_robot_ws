@@ -60,6 +60,62 @@
 
 ---
 
+## [v1.0.48] - 2026-09-15
+
+### 1. 版本概述
+
+本次 OTA（commit `bac112a6`）由 v1.0.46 升级至 v1.0.48，核心是新增两类运动接口能力：**相对运动原语**与**路径记录回放**，并对多路传感器/底盘驱动做现场参数调优。
+
+> 说明：厂商同样只下发 `install` 产物、未同步 `src`。本条目为从 install 反推还原后的源码层变更记录；C++ 实现（`tcp_pose_publisher`、zlac 电流保护、IMU 外参处理）源码仍缺失。
+
+### 2. 新增功能
+
+#### 2.1 相对运动原语 `RelativeMove`
+
+- 新增服务 `aid_robot_msgs/srv/RelativeMove`：支持原地旋转（度）、前进（米）、后退（米）、取消四种原语，基于 `/odom` 闭环控制，返回实际到位误差。
+  - 执行通道：`/cmd_vel_remote_ctrl` → `collision_monitor` → `cmd_vel_remote_ctrl_safe` → 底盘（带避障保护）
+  - 新增节点 `relative_motion_server.py`、`odom_to_tf.py`，并在 `robot.launch.py` 中接入 `relative_motion_node`
+- 与导航互斥：执行期间及结束约 2 秒内屏蔽导航 `/cmd_vel`。
+
+#### 2.2 路径记录回放（Path 服务族）
+
+- 新增消息 `aid_robot_msgs/msg/PathRecord` 与四个服务：`PathSave` / `PathGet` / `PathList` / `PathDelete`，实现录制路径的存取与回放。
+- 对应运行库 `path` 表（schema 就绪，`/root/maps/db.sqlite`）。
+
+#### 2.3 `tcp_pose_publisher` 回归
+
+- 机械臂 TCP 位姿发布可执行在 v1.0.46 中缺失，本版本恢复为可执行文件（对应源码仍缺，见"源码缺口"）。
+
+### 3. 驱动与传感器调优
+
+| 包/文件 | 变更 |
+|---|---|
+| `zlac8015d_ros2/chassis_driver_config.yaml` | 新增电流保护：`driver_rated_current: 5.0A`、`driver_max_current: 8.0A`、`driver_overload_protection_time: 10.0s` |
+| `hipnuc_imu/hipnuc_config.yaml` | 新增安装外参 `extrinsic_yaw_deg: 180.0`（roll/pitch 0） |
+| `ultrasonics_can/ultrasonics.yaml` | `max_range` 5.0m → **0.3m**（收紧超声有效距离） |
+| `bluesea2/udp_lidar.yaml` | `ntp_ip` 调整；新增 `time_mode: 0`（主机接收时间）、`scan_time_offset_ms: 16.0`（激光时间戳补偿） |
+| `deptrum aurora930` 两个 launch | 相机 USB 端口动态探测绑定 |
+| `aid_robot_py/tracker.py` | 控制话题 `/cmd_vel` → `/cmd_vel_remote_ctrl`（改走安全链）；新增 AidLux `Aashmem` 共享内存图像传输 |
+
+### 4. 其他变更
+
+- `restart_tf_loader.sh` 由 `robot_bringup/script/` 迁移至 `rgbd_calibration`。
+- `robot_bringup/config/can_sensor.yaml` 恢复（v1.0.46 原版缺失该配置）。
+- 厂商移除 5 自由度手型 `haier_robot_5dof_hand.urdf` 与 `display_5dof.launch.py`（**我方团队选择保留，未随版本删除**）。
+- `aid_cartographer` 新增 `cartographer_bag.launch.py`（离线 bag 建图）。
+
+### 5. 源码缺口（待厂商补齐）
+
+| 项 | 说明 |
+|---|---|
+| `haier_opt_driver/tcp_pose_publisher` | C++ 实现源码缺失（v1.0.46 起即缺） |
+| `zlac8015d_ros2` 电流保护 `.cpp` 实现 | 仅头文件 + config 可还原 |
+| `hipnuc_imu` 外参变换 `.cpp` 实现 | `extrinsic_rpy_deg` 处理逻辑缺失 |
+
+> 索取锚点：v1.0.48 源码 commit `bac112a6e529903538ad0c8270cedf197aef7fdc`。
+
+---
+
 ## [v1.0.46-full] - 2026-09-11
 
 ### 1. 版本概述
