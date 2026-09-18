@@ -1,4 +1,5 @@
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from aid_robot_msgs.srv import AICmd
 
@@ -110,8 +111,12 @@ class AiManagerNode(Node):
             rclpy.spin(self)
         except KeyboardInterrupt:
             pass
+        except ExternalShutdownException:
+            # 外部(进程组/launch)已触发 shutdown，属正常退出
+            pass
         finally:
-            rclpy.shutdown()
+            if rclpy.ok():
+                rclpy.shutdown()
 
     def cam_status(self, request, response):
         # todo: 查询当前状态

@@ -169,6 +169,14 @@ controller_server:
       pp_obstacle_stop_distance: 0.05
       pp_align_angle_threshold: 1.5708  # 目标在身后(>90°)先原地转向对准再前进，避免绕大圈
 
+      # [急停联动] 订阅底盘急停状态（can_sensor_node 的 /e_stop，std_msgs/Int32，非 0=按下）：
+      # 按下急停时本控制器输出（线速度/角速度全 0），不区分 MPPI 阶段还是纯跟踪阶段；
+      # 松开后内部速度种子清零，从静止重新评估接管/加速，避免恢复瞬间速度阶跃。
+      # 底盘驱动仍会自行刹车 disable，此处是导航侧叠加的“不再输出速度”保护。
+      estop_enabled: true
+      estop_topic: "e_stop"          # 相对名，controller_server 无命名空间 => /e_stop；可改为 chassis_stop（含有线充电）
+      estop_transient_local: true    # 与 can_sensor_node 的 KeepLast(1)+RELIABLE+TRANSIENT_LOCAL 锁存发布匹配
+
       # 以下为 MPPI (primary_controller) 参数，与本插件同命名空间
       time_steps: 30
       model_dt: 0.1

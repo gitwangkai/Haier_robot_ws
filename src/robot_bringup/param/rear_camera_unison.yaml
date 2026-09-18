@@ -1,0 +1,108 @@
+# Rear camera - Unison Technology "RGB Cam" (USB 1bca:207a)
+#
+# Auto-loaded by camera_rear.launch.py when a 1bca:207a camera is on the bus
+# (see CAMERA_CONFIGS in launch/camera_rear.launch.py).
+#
+# ---------------------------------------------------------------------------
+# HOW THE DRIVER APPLIES THESE VALUES (read before editing!)
+# ---------------------------------------------------------------------------
+# UsbCamNode::set_v4l2_params() (src/aid-ros-driver/src/usb_cam/src/usb_cam_node.cpp)
+# does NOT validate anything - for every parameter it just shells out to
+#
+#     v4l2-ctl --device=/dev/video_rear -c <name>=<value>
+#
+# so an out-of-range value is sent straight to the camera. This unit's firmware
+# reacts badly to that: it stops answering UVC control requests entirely and the
+# device stays dead until the USB cable is physically replugged.
+#
+# Therefore: EVERY value below must sit inside the range measured on the device.
+# Measured with `v4l2-ctl -d /dev/video_rear --list-ctrls`:
+#
+#     brightness                0 - 255   (default 74)
+#     contrast                  0 - 255   (default 67)
+#     saturation                0 - 100   (default 64)
+#     hue                     -64 - 64    (default 0)
+#     gamma                    90 - 150   (default 120)
+#     gain                     16 - 63    (default 20)
+#     sharpness                 0 - 7     (default 2)
+#     backlight_compensation    0 - 2     (default 0)
+#     power_line_frequency      0 - 2     (default 2 = 60Hz)
+#     white_balance_temperature 2800 - 6500 (default 4000)
+#     exposure_time_absolute   10 - 2500  (default 92)
+#     auto_exposure             menu 0 - 3 (3 = aperture priority)
+#
+# This device has NO focus control and NO "exposure_dynamic_framerate" control.
+#
+# ---------------------------------------------------------------------------
+# SKIPPING A CONTROL:  the driver tests each parameter with a crude lower bound
+# before writing it, so a "sentinel" value makes it leave the camera alone:
+#     brightness  ->  anything <= -65   (guard is ">= -64")
+#     hue         ->  anything <= -41   (guard is ">= -40")
+#     everything else -> -1             (guard is ">= 0")
+# Fewer writes means fewer chances to lock the firmware up, so prefer -1
+# whenever a control is not actually needed.
+# ---------------------------------------------------------------------------
+
+rear_camera/usb_cam_node:
+    ros__parameters:
+      video_device: "/dev/video_rear"
+      framerate: 25.0   # this camera tops out at 25 fps for 640x480 MJPG
+      io_method: "mmap"
+      frame_id: "rear_camera"
+      pixel_format: "raw_mjpeg"  # publish CompressedImage directly, skip CPU-heavy decode
+      av_device_format: "YUV422P"
+      use_opencl_color_convert: false
+      image_width: 640
+      image_height: 480
+      camera_name: "rear_camera"
+      camera_info_url: "package://robot_bringup/param/camera_info.yaml"
+
+      # =====================================================================
+      #  WRITE BUDGET - READ THIS BEFORE ADDING ANY PARAMETER
+      # =====================================================================
+      # The driver sends one `v4l2-ctl -c NAME=VALUE` call per parameter, and
+      # this camera's firmware stops answering UVC requests after roughly ten of
+      # them. Once that happens the device stays enumerated but dead until the
+      # USB cable is physically replugged. Measured lock-up points:
+      #
+      #   write #7  : `gamma=80`   (old config; out of range)
+      #   write #11 : `contrast=60` (all values in range)
+      #   write #11 : `saturation=0` (contrast removed - the failure simply moved
+      #                              to the next control, so it is the WRITE
+      #                              COUNT that matters, not which control)
+      #
+      # The only reliable protection is to write as few controls as possible.
+      # The current config uses 5 of the ~10 available writes.
+      # =====================================================================
+
+      # --- unavoidable: set_v4l2_params() calls these unconditionally -------
+      auto_white_balance: true     # write 1: white_balance_automatic=1
+      autoexposure: true           # write 2: auto_exposure=3 (aperture priority)
+      # write 3 = focus_auto, write 4 = exposure_dynamic_framerate. This camera
+      # has neither control ("unknown control 'focus_auto'"), but they are sent
+      # no matter what and cannot be suppressed from the YAML.
+
+      # --- the one write worth spending budget on ---------------------------
+      power_line_frequency: 1      # write 5: 50Hz mains - avoids indoor banding
+
+      # --- deliberately NOT written: sentinel = "leave the camera alone" ----
+      # Budget table: brightness <= -65 (guard is ">= -64"), hue <= -41
+      # (guard is ">= -40"), every other control uses -1 (guard is ">= 0").
+      #
+      # Manual white balance / exposure would each cost two extra writes, so the
+      # camera runs fully automatic instead. That also fixes the very dark image
+      # the old config produced (brightness 0 + exposure 10 gave ~23/255 mean).
+      white_balance: -1
+      exposure: -1
+      brightness: -65
+      contrast: -1
+      saturation: -1
+      hue: -41
+      gamma: -1
+      gain: -1
+      sharpness: -1
+      backlight_compensation: -1   # note: always answers EIO on this unit
+      autofocus: false
+      focus: -1
+
+      exposure_dynamic_framerate: false

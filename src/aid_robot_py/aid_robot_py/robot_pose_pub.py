@@ -1,4 +1,5 @@
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from tf2_ros import TransformListener
 from tf2_ros.buffer import Buffer
@@ -56,9 +57,13 @@ def main(args=None):
         rclpy.spin(transform_publisher)
     except KeyboardInterrupt:
         pass
+    except ExternalShutdownException:
+        # 外部(进程组/launch)已触发 shutdown，属正常退出
+        pass
     finally:
         transform_publisher.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 if __name__ == '__main__':
     main()

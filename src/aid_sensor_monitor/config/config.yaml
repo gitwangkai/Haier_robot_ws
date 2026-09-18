@@ -69,15 +69,15 @@ aid_sensor_monitor_node:
           desc: "二维码检测节点"
           switch: true
       "1": 
-          node: can0_bridge_node
-          desc: "can0转发节点"
+          node: can2_bridge_node
+          desc: "can2转发节点"
           switch: true
       "2": 
-          node: can1_bridge_node
-          desc: "can1转发节点"
+          node: chassis_can_bridge_node
+          desc: "底盘can转发节点"
           switch: true
       "3": 
-          node: damiao_motor_control
+          node: dm_motor_node
           desc: "头部电机控制节点"
           switch: true
       "4": 
@@ -85,7 +85,7 @@ aid_sensor_monitor_node:
           desc: "底盘电机控制节点"
           switch: true
       "5": 
-          node: dm_imu1_can_node
+          node: IMU_publisher
           desc: "陀螺仪驱动节点"
           switch: true
       "6": 
@@ -105,7 +105,7 @@ aid_sensor_monitor_node:
           desc: "websocket数据节点"
           switch: true
       "10": 
-          node: ultrasonic_can_node
+          node: uart_ultrasonics_node
           desc: "超声波数据节点"
           switch: true
       "11": 

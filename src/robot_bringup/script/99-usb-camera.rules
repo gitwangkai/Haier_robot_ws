@@ -1,2 +1,3 @@
 ATTR{index}=="0", SUBSYSTEM=="video4linux", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="6366", SYMLINK+="video_rear"
 ATTR{index}=="0", SUBSYSTEM=="video4linux", ATTRS{idVendor}=="32e6", ATTRS{idProduct}=="9005", SYMLINK+="video_rear"
+ATTR{index}=="0", SUBSYSTEM=="video4linux", ATTRS{idVendor}=="1bca", ATTRS{idProduct}=="207a", SYMLINK+="video_rear"

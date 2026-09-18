@@ -1,4 +1,5 @@
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.action import ActionClient
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
@@ -1135,6 +1136,10 @@ def main(args=None):
     except KeyboardInterrupt:
         executor.shutdown()
         node.get_logger().info("KeyboardInterrupt received, shutting down...")
+        node.destroy_node()
+    except ExternalShutdownException:
+        # 外部(进程组/launch)已触发 shutdown，属正常退出
+        executor.shutdown()
         node.destroy_node()
 
 if __name__ == "__main__":

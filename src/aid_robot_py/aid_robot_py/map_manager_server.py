@@ -5,6 +5,7 @@ import math
 import numpy as np
 import os
 import rclpy
+from rclpy.executors import ExternalShutdownException
 import time
 import yaml
 from ament_index_python.packages import get_package_prefix
@@ -26,6 +27,7 @@ from aid_robot_msgs.msg import AidPoses,AidPose
 from aid_robot_msgs.msg import PathRecord
 from aid_robot_msgs.srv import PointGet
 from aid_robot_msgs.srv import ForbiddenSet
+from aid_robot_msgs.srv import MapDataInherit
 from aid_robot_msgs.srv import PathSave, PathGet, PathList, PathDelete
 
 from geometry_msgs.msg import Pose, Point, Quaternion, PoseStamped
@@ -47,6 +49,7 @@ class MapManagerNode(Node):
 
         self.conn = SQLite(db_file_path)
         self._ensure_path_table()
+        self._ensure_forbidden_unique()
         # self.declare_parameter("map_manager_server")
         # self.map_path = self.get_parameter("map_path").get_parameter_value().string_array_value
 
@@ -82,11 +85,18 @@ class MapManagerNode(Node):
         # 禁行线操作
         self.create_service(ForbiddenGet, "get_forbidden", self.get_forbidden_callback)
         self.create_service(ForbiddenSet, "set_forbidden", self.set_forbidden_callback)
+        # 前端使用 add_forbidden / update_forbidden 两个名字(见 test_set_forbidden_client.py)，
+        # 之前只注册了 set_forbidden，导致前端画完禁行线保存时服务不存在、数据从未落库
+        self.create_service(ForbiddenSet, "add_forbidden", self.add_forbidden_callback)
+        self.create_service(ForbiddenSet, "update_forbidden", self.update_forbidden_callback)
         self.create_service(OperationDelete, "delete_forbidden", self.delete_data_callback)
         self.create_service(GetCurrentForbidden, "get_current_forbidden", self.get_current_forbidden)
 
         self.add_service = self.create_service(SetDockPose, 'set_dock_pose', self.set_dock_pose_callback)
         self.get_service = self.create_service(GetDockPose, 'get_dock_pose', self.get_dock_pose_callback)
+
+        # 地图数据继承：继续建图生成的新地图继承源地图的导航点位/巡逻点位/禁行线/路径/桩位姿
+        self.create_service(MapDataInherit, "inherit_map_data", self.inherit_map_data_callback)
 
     def _ensure_path_table(self):
         self.conn.execSQL(
@@ -101,6 +111,22 @@ class MapManagerNode(Node):
             "creator_id int)"
         )
 
+    def _ensure_forbidden_unique(self):
+        """保证一张地图只有一条禁行线记录
+
+        历史版本/多实例同时运行时可能写入重复行，这里清理重复行并加唯一索引
+        （重复行会导致前端读到旧数据、继承时复制多余记录）。
+        """
+        try:
+            self.conn.execSQL(
+                "delete from forbidden where id not in "
+                "(select min(id) from forbidden group by map_id)")
+            self.conn.execSQL(
+                "create unique index if not exists idx_forbidden_map_id "
+                "on forbidden(map_id)")
+        except Exception as e:
+            self.get_logger().warning(f"ensure forbidden unique failed: {e}")
+
     def is_map_id_exist(self, map_id: int) -> bool:
         """
         Check if a map_id exists in the map table
@@ -109,11 +135,84 @@ class MapManagerNode(Node):
         result = self.conn.execSQL(sql_check_map_id, (map_id,))
         return len(result) > 0
 
-    def set_forbidden_callback(self, request, response):
-        """
-        Handle service requests to add forbidden lines
-        """
+    def _forbidden_request_points(self, request):
+        """把请求里的 lines 归一化成 JSON 可序列化的点对列表"""
+        if (hasattr(request, 'lines') and isinstance(request.lines, list)
+                and len(request.lines) > 0):
+            first = request.lines[0]
+            if hasattr(first, 'start') and hasattr(first, 'end'):
+                return self.__forbiddenlines_to_point_list(request.lines)
+            return list(request.lines)
+        return []
 
+    def _stored_forbidden_points(self, map_id: int):
+        """读取已保存的禁行线，兼容历史空字符串/坏 JSON"""
+        result = self.conn.execSQL(
+            "select point_list from forbidden where map_id=?", (map_id,))
+        if not result:
+            return []
+        raw = result[0].get("point_list") or ""
+        if not raw.strip():
+            return []
+        try:
+            points = json.loads(raw)
+        except Exception as e:
+            self.get_logger().warning(
+                f"forbidden point_list of map {map_id} is invalid json: {e}")
+            return []
+        return points if isinstance(points, list) else []
+
+    def _write_forbidden(self, map_id: int, frame_id: str, point_list) -> None:
+        """一张地图只保留一条禁行线记录：存在则更新，不存在则插入"""
+        existing = self.conn.execSQL(
+            "select id from forbidden where map_id=?", (map_id,))
+        now = int(time.time())
+        if len(existing) > 0:
+            self.conn.execSQL(
+                "update forbidden set frame_id=?, point_list=?, edit_timestamp=? "
+                "where map_id=?",
+                (frame_id, json.dumps(point_list), now, map_id))
+        else:
+            self.conn.execSQL(
+                "insert into forbidden(map_id, frame_id, point_list, create_timestamp, "
+                "edit_timestamp, creator_id) values(?, ?, ?, ?, ?, ?)",
+                (map_id, frame_id, json.dumps(point_list), now, now, 0))
+
+    @staticmethod
+    def _forbidden_segments_equal(a, b, tol: float = 1e-3) -> bool:
+        """判断两条线段是否相同（忽略起终点顺序），用于追加时去重"""
+        def same_point(p, q):
+            try:
+                return (abs(float(p.get("x", 0.0)) - float(q.get("x", 0.0))) <= tol
+                        and abs(float(p.get("y", 0.0)) - float(q.get("y", 0.0))) <= tol)
+            except Exception:
+                return False
+
+        if not isinstance(a, dict) or not isinstance(b, dict):
+            return False
+        if "start" not in a or "end" not in a or "start" not in b or "end" not in b:
+            return False
+        return ((same_point(a["start"], b["start"]) and same_point(a["end"], b["end"]))
+                or (same_point(a["start"], b["end"]) and same_point(a["end"], b["start"])))
+
+    def set_forbidden_callback(self, request, response):
+        """整张地图的禁行线整体覆盖保存"""
+        return self._save_forbidden(request, response, mode="replace")
+
+    def update_forbidden_callback(self, request, response):
+        """前端接口：整体覆盖保存禁行线，lines 为空表示清空该地图的禁行线"""
+        return self._save_forbidden(request, response, mode="replace")
+
+    def add_forbidden_callback(self, request, response):
+        """前端接口：追加禁行线（与已保存的线段去重，避免重复下发整表时重复添加）"""
+        return self._save_forbidden(request, response, mode="append")
+
+    def _save_forbidden(self, request, response, mode: str = "replace"):
+        """禁行线保存的公共实现
+
+        mode="replace": 用请求中的线段整体覆盖（前端 update_forbidden/set_forbidden）
+        mode="append":  在已保存线段后追加并去重（前端 add_forbidden）
+        """
         if not self.is_map_id_exist(request.map_id):
             response.success = False
             response.message = f"Map ID {request.map_id} does not exist."
@@ -121,32 +220,25 @@ class MapManagerNode(Node):
             return response
 
         try:
-            # Normalize incoming lines to a JSON-serializable list
-            if hasattr(request, 'lines') and isinstance(request.lines, list) and len(request.lines) > 0:
-                first = request.lines[0]
-                if hasattr(first, 'start') and hasattr(first, 'end'):
-                    point_list = self.__forbiddenlines_to_point_list(request.lines)
-                else:
-                    point_list = request.lines
+            new_points = self._forbidden_request_points(request)
+            if mode == "append":
+                point_list = self._stored_forbidden_points(request.map_id)
+                for item in new_points:
+                    if not any(self._forbidden_segments_equal(item, exist)
+                               for exist in point_list):
+                        point_list.append(item)
             else:
-                point_list = []
+                point_list = new_points
 
-            # Enforce one forbidden entry per map_id: update if exists, otherwise insert
-            sql_check = "select id from forbidden where map_id=?"
-            existing = self.conn.execSQL(sql_check, (request.map_id,))
-            now = int(time.time())
-            if len(existing) > 0:
-                sql_update = "update forbidden set frame_id=?, point_list=?, edit_timestamp=? where map_id=?"
-                self.conn.execSQL(sql_update, (request.frame_id, json.dumps(point_list), now, request.map_id))
-            else:
-                sql_insert = "insert into forbidden(map_id, frame_id, point_list, create_timestamp, edit_timestamp, creator_id) values(?, ?, ?, ?, ?, ?)"
-                self.conn.execSQL(sql_insert, (request.map_id, request.frame_id, json.dumps(point_list), now, now, 0))
+            self._write_forbidden(request.map_id, request.frame_id, point_list)
             response.success = True
-            response.message = f"Successfully added forbidden lines: {request.map_id}"
+            action = "added" if mode == "append" else "updated"
+            response.message = (f"Successfully {action} forbidden lines: "
+                                f"{request.map_id}, total {len(point_list)}")
             self.get_logger().info(response.message)
         except Exception as e:
             response.success = False
-            response.message = f"Failed to add forbidden lines: {str(e)}"
+            response.message = f"Failed to save forbidden lines: {str(e)}"
             self.get_logger().error(response.message)
 
         return response
@@ -200,6 +292,196 @@ class MapManagerNode(Node):
         except Exception as e:
             response.success = False
             response.message = f"Failed to get dock pose: {str(e)}"
+            self.get_logger().error(response.message)
+
+        return response
+
+    # 继承的关联数据表: (表名, 是否有 name 字段)
+    MAP_INHERIT_TABLES = (
+        ("waypoint", False),       # 导航/巡逻点位
+        ("waypoint_node", False),  # 单点
+        ("forbidden", False),      # 禁行线
+        ("path", True),            # 录制路径
+    )
+
+    def _get_current_map_id_from_db(self) -> int:
+        result = self.conn.execSQL("select id from current_map")
+        if not result:
+            return 0
+        return int(result[0].get("id", 0))
+
+    def _table_has_data(self, table: str, map_id: int) -> bool:
+        """判断目标地图在该表是否已有"有效"数据，有效才跳过继承
+
+        前端在切换地图时会先把空数据写进新地图（例如 forbidden 的 point_list='[]'），
+        这类占位记录不算已有数据，否则继续建图的继承会被整表跳过。
+        """
+        if table == "dock_poses":
+            result = self.conn.execSQL(
+                "select 1 from dock_poses where map_id=? limit 1", (map_id,))
+            return len(result) > 0
+
+        rows = self.conn.execSQL(
+            f"select point_list from {table} where map_id=?", (map_id,))
+        for row in rows:
+            raw = row.get("point_list") or ""
+            if not raw.strip():
+                continue
+            try:
+                points = json.loads(raw)
+            except Exception:
+                # 内容不是合法 JSON 时按"有数据"处理，避免误删
+                return True
+            if isinstance(points, list) and len(points) == 0:
+                continue
+            return True
+        return False
+
+    def _copy_map_table(self, table: str, source_map_id: int, target_map_id: int,
+                        has_name: bool = False) -> int:
+        """把源地图在 table 中的数据复制给目标地图，目标地图已有有效数据时不覆盖"""
+        if self._table_has_data(table, target_map_id):
+            self.get_logger().info(
+                f"inherit map data: {table} of map {target_map_id} is not empty, skip")
+            return 0
+
+        columns = ["map_id", "point_list", "frame_id", "create_timestamp",
+                   "edit_timestamp", "creator_id"]
+        if has_name:
+            columns.insert(2, "name")
+        select_columns = [column for column in columns if column != "map_id"]
+
+        rows = self.conn.execSQL(
+            f"select {', '.join(select_columns)} from {table} where map_id=?",
+            (source_map_id,))
+        if not rows:
+            return 0
+
+        # 目标地图此前可能只有空的占位记录，先清掉再写入继承数据
+        self.conn.execSQL(f"delete from {table} where map_id=?", (target_map_id,))
+
+        if table == "forbidden":
+            # 禁行线一张地图只保留一条记录，复用 _write_forbidden 保证幂等
+            frame_id = rows[0]["frame_id"] or "map"
+            points = []
+            for row in rows:
+                raw = row["point_list"] or ""
+                if not raw.strip():
+                    continue
+                try:
+                    loaded = json.loads(raw)
+                except Exception:
+                    continue
+                if isinstance(loaded, list):
+                    points.extend(loaded)
+            self._write_forbidden(target_map_id, frame_id, points)
+            self.get_logger().info(
+                f"inherit map data: copied {len(rows)} rows of {table} "
+                f"from map {source_map_id} to map {target_map_id} "
+                f"({len(points)} lines)")
+            return len(rows)
+
+        now = int(time.time())
+        placeholders = ", ".join(["?"] * len(columns))
+        insert_sql = (f"insert into {table}({', '.join(columns)}) "
+                      f"values({placeholders})")
+        for row in rows:
+            values = [target_map_id]
+            for column in select_columns:
+                # 新建记录的编辑时间取当前时间，其余字段保持与源地图一致
+                values.append(now if column == "edit_timestamp" else row[column])
+            self.conn.execSQL(insert_sql, tuple(values))
+
+        self.get_logger().info(
+            f"inherit map data: copied {len(rows)} rows of {table} "
+            f"from map {source_map_id} to map {target_map_id}")
+        return len(rows)
+
+    def _copy_dock_pose(self, source_map_id: int, target_map_id: int) -> int:
+        """目标地图没有桩位姿时才继承源地图的桩位姿，避免覆盖新地图上已标定的桩位姿"""
+        columns = ["position_x", "position_y", "position_z", "orientation_x",
+                   "orientation_y", "orientation_z", "orientation_w"]
+        if self._table_has_data("dock_poses", target_map_id):
+            self.get_logger().info(
+                f"inherit map data: dock pose of map {target_map_id} already exists, skip")
+            return 0
+
+        result = self.conn.execSQL(
+            f"select {', '.join(columns)} from dock_poses where map_id=?",
+            (source_map_id,))
+        if not result:
+            return 0
+
+        row = result[0]
+        values = [target_map_id] + [row[column] for column in columns]
+        placeholders = ", ".join(["?"] * len(values))
+        self.conn.execSQL(
+            f"INSERT OR REPLACE INTO dock_poses (map_id, {', '.join(columns)}) "
+            f"VALUES ({placeholders})", tuple(values))
+        self.get_logger().info(
+            f"inherit map data: copied dock pose from map {source_map_id} "
+            f"to map {target_map_id}")
+        return 1
+
+    def inherit_map_data_callback(self, request, response):
+        """把源地图的导航点位/巡逻点位/禁行线/录制路径/桩位姿继承给目标地图
+
+        继续建图（continue_mapping）时新地图是在原地图的基础上扩建的，坐标系一致，
+        因此原地图的点位、禁行线、录制路径可以直接复用。
+        """
+        response.target_map_id = 0
+        response.copied_records = 0
+        source_map_id = int(request.source_map_id)
+        target_map_id = int(request.target_map_id)
+
+        try:
+            if source_map_id == 0:
+                response.success = False
+                response.message = "source_map_id is required"
+                self.get_logger().error(response.message)
+                return response
+
+            if target_map_id == 0:
+                target_map_id = self._get_current_map_id_from_db()
+                if target_map_id == 0:
+                    response.success = False
+                    response.message = "no current map, target_map_id is required"
+                    self.get_logger().error(response.message)
+                    return response
+            response.target_map_id = target_map_id
+
+            if source_map_id == target_map_id:
+                # 继续建图后覆盖保存到同一张地图，数据本来就在，无需继承
+                response.success = True
+                response.message = (f"source map {source_map_id} is the target map, "
+                                    f"skip inherit")
+                return response
+
+            if not self.is_map_id_exist(source_map_id):
+                response.success = False
+                response.message = f"Map ID {source_map_id} does not exist."
+                self.get_logger().error(response.message)
+                return response
+            if not self.is_map_id_exist(target_map_id):
+                response.success = False
+                response.message = f"Map ID {target_map_id} does not exist."
+                self.get_logger().error(response.message)
+                return response
+
+            copied_records = 0
+            for table, has_name in self.MAP_INHERIT_TABLES:
+                copied_records += self._copy_map_table(
+                    table, source_map_id, target_map_id, has_name)
+            copied_records += self._copy_dock_pose(source_map_id, target_map_id)
+
+            response.success = True
+            response.copied_records = copied_records
+            response.message = (f"inherit map data from map {source_map_id} to map "
+                                f"{target_map_id} done, {copied_records} records copied")
+            self.get_logger().info(response.message)
+        except Exception as e:
+            response.success = False
+            response.message = f"inherit map data failed: {str(e)}"
             self.get_logger().error(response.message)
 
         return response
@@ -789,8 +1071,12 @@ class MapManagerNode(Node):
             rclpy.spin(self)
         except KeyboardInterrupt:
             pass
+        except ExternalShutdownException:
+            # 外部(进程组/launch)已触发 shutdown，属正常退出
+            pass
         finally:
-            rclpy.shutdown()
+            if rclpy.ok():
+                rclpy.shutdown()
 
     def __map_pgm_to_grid(self, map_file_path: str, msg: OccupancyGrid):
         with open(map_file_path, "r", encoding="utf-8") as f:

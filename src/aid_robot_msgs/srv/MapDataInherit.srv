@@ -1,0 +1,10 @@
+# 继承源地图的关联数据（导航点位/巡逻点位/禁行线/录制路径/充电桩位姿）
+# source_map_id: 源地图 id（必须存在）
+# target_map_id: 目标地图 id，传 0 表示当前地图
+uint32 source_map_id
+uint32 target_map_id
+---
+bool success
+string message
+uint32 target_map_id
+uint32 copied_records

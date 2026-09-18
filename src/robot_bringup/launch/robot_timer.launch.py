@@ -103,10 +103,6 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
              executable='editor_map_node', output='screen',
              parameters=[{'use_sim_time': use_sim_time}]),
 
-        Node(prefix=prefix, package='aid_robot_py',
-             executable='map_manager_node', output='screen',
-             parameters=[{'use_sim_time': use_sim_time}]),
-
         Node(prefix=prefix, package='robot_bringup',
              executable='robot_status_manager_node', output='screen',
              parameters=[{'use_sim_time': use_sim_time}]),
@@ -139,6 +135,12 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
             executable='handle_fixing_operation',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
+        Node(
+            prefix=["taskset -c 3-7"],
+            package='aid_robot_py',
+            executable='relative_motion_node',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 os.path.join(get_package_share_directory('hair_arm_control'), 'launch'),
@@ -164,7 +166,12 @@ def generate_launch_description():
             actions=[
                 Node(prefix=prefix, package='aid_sensor_monitor',
                     executable='system_init_manager.py', output='screen',
-                    parameters=[{'use_sim_time': use_sim_time}])
+                    parameters=[{'use_sim_time': use_sim_time}]),
+                # 前端在 rosbridge 起来后会立即查询当前地图/地图列表，map_manager
+                # 必须先于 rosbridge 启动，否则前端会收到 service does not exist
+                Node(prefix=prefix, package='aid_robot_py',
+                    executable='map_manager_node', output='screen',
+                    parameters=[{'use_sim_time': use_sim_time}]),
             ]
         )
     )

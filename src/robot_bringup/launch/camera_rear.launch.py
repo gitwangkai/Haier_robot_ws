@@ -32,6 +32,7 @@
 
 import argparse
 import os
+import re
 import subprocess
 from pathlib import Path  # noqa: E402
 import sys
@@ -45,25 +46,34 @@ from launch.actions import GroupAction  # noqa: E402
 from launch_ros.actions import Node  # noqa: E402
 
 
-def detect_icspring_camera():
-    """Detect if icSpring camera (32e6:9005) is connected."""
+# USB VID:PID -> parameter file for the rear camera. The parameter files are NOT
+# interchangeable: every camera has different control ranges and writing an
+# out-of-range value can lock the device up until it is physically replugged.
+CAMERA_CONFIGS = (
+    ('1bca:207a', 'rear_camera_unison.yaml'),     # Unison Technology RGB Cam
+    ('32e6:9005', 'rear_camera_icspring.yaml'),   # icSpring
+)
+
+# Used when no known rear camera is on the bus (e.g. 0c45:6366).
+DEFAULT_CAMERA_CONFIG = 'rear_camera.yaml'
+
+
+def detect_camera_config():
+    """Return the parameter file matching the rear camera that is plugged in."""
     try:
         result = subprocess.run(['lsusb'], capture_output=True, text=True, timeout=5)
-        return '32e6:9005' in result.stdout
+        present = {usb_id.lower() for usb_id in
+                   re.findall(r'\b[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\b', result.stdout)}
     except Exception:
-        return False
+        present = set()
+
+    filename = next((f for usb_id, f in CAMERA_CONFIGS if usb_id in present),
+                    DEFAULT_CAMERA_CONFIG)
+    return os.path.join(get_package_share_directory('robot_bringup'), 'param', filename)
 
 
-if detect_icspring_camera():
-    camera_config = os.path.join(get_package_share_directory('robot_bringup'),
-        'param',
-        'rear_camera_icspring.yaml'
-    )
-else:
-    camera_config = os.path.join(get_package_share_directory('robot_bringup'),
-        'param',
-        'rear_camera.yaml'
-    )
+camera_config = detect_camera_config()
+print('[camera_rear.launch] using rear camera parameters: {}'.format(camera_config))
 
 
 def generate_launch_description():

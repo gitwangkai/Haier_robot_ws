@@ -5,6 +5,7 @@ import subprocess
 import threading
 import time
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from aid_robot_msgs.srv import ControlLaunch, QueryLaunchStatus
 
@@ -423,9 +424,13 @@ class LaunchManagerNode(Node):
             rclpy.spin(self)
         except KeyboardInterrupt:
             pass
+        except ExternalShutdownException:
+            # 外部(进程组/launch)已触发 shutdown，属正常退出
+            pass
         finally:
             self.shutdown_callback()
-            rclpy.shutdown()
+            if rclpy.ok():
+                rclpy.shutdown()
 
 
 def main():
