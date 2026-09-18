@@ -4,6 +4,62 @@
 
 ---
 
+## [v1.0.50] - 2026-09-18
+
+### 1. 版本概述
+
+本次 OTA（commit `0b2ac938`）由 v1.0.48 升级至 v1.0.50，聚焦两项现场问题修复与一项新能力：
+① 修复急停瞬间车体"翘头"；② 修复相对运动原语节点未自启导致接口不可用；③ 新增地图数据继承接口。
+
+> 说明：厂商本次仍只下发 `install` 编译产物、未同步 `src` 源码。本条目为从 install 反推还原后的源码层变更记录；涉及 C++ 实现（`aid_pure_pursuit_shim_controller`、zlac 速度环）的源码仍缺失，详见文末"源码缺口"。
+
+### 2. 核心修复
+
+#### 2.1 急停翘头修复（两层协同）
+
+急停瞬间电机突然减速、惯性导致车体前倾翘头，本次从底盘与导航两层同时缓解：
+
+- **底盘驱动层**（`zlac8015d_ros2`）：
+  - `config/chassis_driver_config.yaml` 新增速度环 PI+前馈增益：
+    `driver_left/right_velocity_kp: 300`、`driver_left/right_velocity_ki: 1200`、`driver_left/right_velocity_kf: 1000`
+  - `include/zlac8015d_sdk.hpp` 新增速度环寄存器 `0x201D/0x201E/0x201F`（VELOCITY_KP/KI/KF）及 `set_velocity_loop_gains()` 接口
+  - 作用：让急停减速过程更平滑、受控，抑制速度阶跃导致的翘头。
+- **导航层**（`aid_navigation2/param/nav2_params.yaml`，PurePursuitShimController）：
+  - 新增急停联动参数：`estop_enabled: true`、`estop_topic: "e_stop"`、`estop_transient_local: true`
+  - 语义：急停按下 → 控制器输出零速度（不区分 MPPI 阶段还是纯跟踪阶段）；松开 → 内部速度种子清零、从静止重新评估接管/加速，避免恢复瞬间的速度跳变。
+
+#### 2.2 相对运动节点自启修复
+
+- `robot_bringup/launch/robot_timer.launch.py`：将 `relative_motion_node`（相对运动原语服务）加入实际启动链——此前它只登记在 `robot.launch.py`，未被 `robot_timer` 拉起，导致 `/relative_move` 服务始终不存在。
+- 同步调整 `map_manager_node` 启动顺序：移至 `system_init_manager.py` 之后、与 rosbridge 同组，保证前端 rosbridge 起来后查询地图时 `map_manager` 已就绪，消除 "service does not exist" 报错。
+
+### 3. 新增功能
+
+#### 3.1 地图数据继承接口 `MapDataInherit.srv`
+
+- 新增服务 `aid_robot_msgs/srv/MapDataInherit`：将源地图的关联数据（导航点位、巡逻点位、禁行线、录制路径、充电桩位姿）复制到目标地图。
+  - 请求：`source_map_id`（源地图 id，必须存在）、`target_map_id`（目标地图 id，0 表示当前地图）
+  - 响应：`success`、`message`、`target_map_id`、`copied_records`（成功复制的记录数）
+- 核心实现：`aid_robot_py/map_manager_server.py`（+334 行）。
+
+### 4. 其他变更
+
+- **后置相机支持**（`robot_bringup`）：新增 `launch/camera_rear.launch.py`、`param/rear_camera.yaml` 与 `param/rear_camera_unison.yaml`，并更新 `script/99-usb-camera.rules`。
+- **传感器监控节点名修正**（`aid_sensor_monitor/config/config.yaml`）：`can0_bridge_node` → `can2_bridge_node`、`can1_bridge_node` → `chassis_can_bridge_node`、`damiao_motor_control` → `dm_motor_node`，与真实桥接节点名对齐。
+- **业务层微调**（`aid_robot_py`）：`tracker.py`、`map_transform.py`、`robot_pose_pub.py`、`launch_manager.py`、`follow_waypionts_transform.py`、`ai_manager_server.py`、`waypoint_manage.py` 等随急停联动/地图继承的配套调整。
+
+### 5. 源码缺口（待厂商补齐）
+
+| 项 | 说明 |
+|---|---|
+| `aid_pure_pursuit_shim_controller` 整个包源码 | 急停联动核心所在的控制器包，厂商只下发 install 的 `.hpp + .so + plugin xml`，`src` 中从未存在 |
+| `zlac8015d_ros2` 速度环 PID 的 `.cpp` 实现 | `set_velocity_loop_gains()` 的 C++ 实现缺失 |
+| `haier_opt_driver/tcp_pose_publisher` | 自 v1.0.46 延续至今的缺失 |
+
+> 索取锚点：v1.0.50 源码 commit `0b2ac938b26603f9b84b659beda9c24a0f6a1d86`。
+
+---
+
 ## [v1.0.46-full] - 2026-09-11
 
 ### 1. 版本概述
