@@ -55,6 +55,7 @@
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/trigger.hpp"
+#include "std_srvs/srv/set_bool.hpp"
 #include "robot_bringup/map_utils.hpp"
 
 #include "glog/logging.h"
@@ -69,6 +70,7 @@ class StatusManagerNode : public rclcpp::Node {
     std::string continue_mapping_launch_file;
   std::string localization_launch_file;
   std::string navigation_launch_file;
+  std::string rrt_launch_file_;
     std::string active_mapping_launch_file_;
   std::string map_filepath_;
   std::shared_ptr<rclcpp::Node> nh_;
@@ -79,6 +81,10 @@ class StatusManagerNode : public rclcpp::Node {
   std::string slam_status_;
   std::string map_filename_;
   bool use_sim_time_;
+  bool autonomous_mapping_active_ = false;
+  bool autonomous_mapping_launch_running_ = false;
+  bool rrt_running_ = false;
+  bool navigation_exploration_profile_ = false;
 
   rclcpp::executors::SingleThreadedExecutor::SharedPtr callback_group_executor_;
   rclcpp::CallbackGroup::SharedPtr callback_group_;
@@ -121,6 +127,8 @@ class StatusManagerNode : public rclcpp::Node {
       lifecycle_navigation_is_active_client_;
   rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedPtr
       motor_mode_client_;
+  rclcpp::Client<std_srvs::srv::SetBool>::SharedPtr
+      exploration_enable_client_;
 
   std::string ResolveLaunchFile(const std::string & package_name,
                                 const std::string & launch_file) {
@@ -566,10 +574,27 @@ class StatusManagerNode : public rclcpp::Node {
   // and the "set as current" step is performed by the map manager (Python)
   // when the frontend calls add_map.
 
+  bool StopActiveMappingLaunch() {
+    if (autonomous_mapping_active_ && !autonomous_mapping_launch_running_) {
+      return true;
+    }
+    const bool stopped = StopLaunch(active_mapping_launch_file_);
+    if (stopped && autonomous_mapping_active_) {
+      autonomous_mapping_launch_running_ = false;
+    }
+    return stopped;
+  }
+
   void SaveMapCallback(
       const std::shared_ptr<aid_robot_msgs::srv::MapOperation::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::MapOperation::Response> response) {
     if (slam_status_ == "mapping") {
+
+      if (autonomous_mapping_active_ && !StopAutonomousExploration()) {
+        response->success = false;
+        response->message = "could not stop autonomous exploration safely";
+        return;
+      }
 
       // Capture current localization pose before tearing down mapping nodes,
       // so it can be reused as the initial pose when switching to localization.
@@ -591,8 +616,12 @@ class StatusManagerNode : public rclcpp::Node {
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            response->message);
         response->success = false;
-        StopLaunch(active_mapping_launch_file_);
-        slam_status_ = "idle";
+        StopActiveMappingLaunch();
+        if (autonomous_mapping_active_) {
+          ModeSet("localization");
+        } else {
+          slam_status_ = "idle";
+        }
         return;
       }
 
@@ -600,9 +629,13 @@ class StatusManagerNode : public rclcpp::Node {
         response->message = "cartographer save map file name failed";
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            response->message);
-        StopLaunch(active_mapping_launch_file_);
+        StopActiveMappingLaunch();
         response->success = false;
-        slam_status_ = "idle";
+        if (autonomous_mapping_active_) {
+          ModeSet("localization");
+        } else {
+          slam_status_ = "idle";
+        }
         return;
       }
       std::string pbstream_file =
@@ -619,15 +652,23 @@ class StatusManagerNode : public rclcpp::Node {
                    "delete pbstream file failed");
         }
 
-        StopLaunch(active_mapping_launch_file_);
+        StopActiveMappingLaunch();
         // Mapping done, restore motor to velocity mode
         SetMotorMode("velocity");
         response->success = false;
-        slam_status_ = "idle";
+        if (autonomous_mapping_active_) {
+          ModeSet("localization");
+        } else {
+          slam_status_ = "idle";
+        }
         return;
       }
 
-      StopLaunch(active_mapping_launch_file_);
+      if (!StopActiveMappingLaunch() && autonomous_mapping_active_) {
+        response->success = false;
+        response->message = "could not stop mapping launch after save";
+        return;
+      }
       // Mapping done, restore motor to velocity mode
       if (SetMotorMode("velocity")) {
         RCLCPP_INFO(node_->get_logger(), "Motor mode restored to velocity after mapping");
@@ -643,16 +684,17 @@ class StatusManagerNode : public rclcpp::Node {
       map_filename_ = std::getenv("HOME") + request->map_file_name;
       // Keep slam_status_ as "mapping" so ModeSet("localization") detects the
       // mapping->localization transition and republishes the saved initial pose.
-      response->success = true;
-
       // 保存完地图后自动切换到定位模式
       if (ModeSet("localization")) {
+        response->success = true;
+        response->message = "map saved and localization restored";
         RCLCPP_INFO(node_->get_logger(),
                     "Auto switched to localization after saving map");
       } else {
+        response->success = false;
+        response->message = "map saved, but localization/navigation restore failed";
         RCLCPP_ERROR(node_->get_logger(),
                      "Failed to auto switch to localization after saving map");
-        slam_status_ = "idle";
       }
       return;
     }
@@ -662,6 +704,170 @@ class StatusManagerNode : public rclcpp::Node {
                        response->message);
     response->success = false;
   }
+  bool WaitForNavigationActive() {
+    for (int attempt = 0; attempt < 12 && rclcpp::ok(); ++attempt) {
+      if (IsNavigationActive()) {
+        return true;
+      }
+      rclcpp::sleep_for(std::chrono::seconds(1));
+    }
+    RCLCPP_ERROR(get_logger(), "Navigation lifecycle did not become active");
+    return false;
+  }
+
+  bool StopAutonomousExploration() {
+    if (!autonomous_mapping_active_ && !rrt_running_) {
+      return true;
+    }
+    if (rrt_running_ &&
+        exploration_enable_client_->wait_for_service(std::chrono::seconds(2))) {
+      auto request = std::make_shared<std_srvs::srv::SetBool::Request>();
+      request->data = false;
+      auto future = exploration_enable_client_->async_send_request(request);
+      if (callback_group_executor_->spin_until_future_complete(
+            future, std::chrono::seconds(3)) != rclcpp::FutureReturnCode::SUCCESS ||
+          !future.get()->success)
+      {
+        RCLCPP_WARN(get_logger(), "RRT goal cancellation was not acknowledged");
+      }
+    }
+    if (navigation_exploration_profile_ && IsNavigationActive() &&
+        !PauseNavigation()) {
+      RCLCPP_ERROR(get_logger(), "Could not pause exploration navigation");
+      return false;
+    }
+    if (!rrt_running_) {
+      return true;
+    }
+    if (!StopLaunch(rrt_launch_file_)) {
+      RCLCPP_ERROR(get_logger(), "RRT launch could not be stopped cleanly");
+      return false;
+    }
+    rrt_running_ = false;
+    return true;
+  }
+
+  bool StartAutonomousMapping(bool continue_existing_map) {
+    if (autonomous_mapping_active_ || slam_status_ != "localization") {
+      RCLCPP_ERROR(get_logger(),
+                   "Autonomous mapping requires the current localization mode");
+      return false;
+    }
+    try {
+      rrt_launch_file_ = ResolveLaunchFile(
+          "wheeltec_robot_rrt", "rrt_mapping.launch.py");
+    } catch (const std::exception & ex) {
+      RCLCPP_ERROR(get_logger(), "RRT overlay is unavailable: %s", ex.what());
+      return false;
+    }
+
+    if (continue_existing_map &&
+        (!GetCurrentMap(map_filename_) ||
+         !std::filesystem::exists(map_filename_ + ".pbstream"))) {
+      RCLCPP_ERROR(get_logger(), "No saved pbstream is available for continued mapping");
+      return false;
+    }
+
+    const auto previous_control_mode = control_model_;
+    const auto previous_pose = latest_robot_pose_;
+    const bool use_current_pose = continue_existing_map && has_latest_robot_pose_;
+    const auto mapping_launch = continue_existing_map ?
+        continue_mapping_launch_file : maping_launch_file;
+    bool mapping_started = false;
+    bool exploration_navigation_started = false;
+    bool rrt_started = false;
+
+    auto rollback = [&]() {
+      if (rrt_started) {
+        StopLaunch(rrt_launch_file_);
+      }
+      if (exploration_navigation_started) {
+        StopLaunch(navigation_launch_file);
+      }
+      if (mapping_started) {
+        StopLaunch(mapping_launch);
+      }
+      const bool localization_restored = StartLaunch(
+          localization_launch_file, "load_state_filename:=" + map_filename_);
+      const bool navigation_restored = StartLaunch(
+          navigation_launch_file, "map:=" + map_filename_ + ".yaml");
+      const bool rollback_ok = localization_restored && navigation_restored &&
+        WaitForNavigationActive();
+      if (!rollback_ok) {
+        RCLCPP_ERROR(get_logger(),
+                     "Autonomous mapping rollback incomplete; robot requires inspection");
+      }
+      slam_status_ = rollback_ok ? "localization" : "idle";
+      control_model_ = rollback_ok ? previous_control_mode : "idle";
+      autonomous_mapping_active_ = false;
+      autonomous_mapping_launch_running_ = false;
+      navigation_exploration_profile_ = false;
+      rrt_running_ = false;
+    };
+
+    if (IsNavigationActive() && !PauseNavigation()) {
+      return false;
+    }
+    if (!StopLaunch(navigation_launch_file)) {
+      RCLCPP_ERROR(get_logger(), "Could not stop the original navigation launch");
+      return false;
+    }
+    if (!StopLaunch(localization_launch_file)) {
+      if (!StartLaunch(navigation_launch_file, "map:=" + map_filename_ + ".yaml") ||
+          !WaitForNavigationActive()) {
+        slam_status_ = "idle";
+        control_model_ = "idle";
+      }
+      return false;
+    }
+
+    std::string mapping_parameters = "occupancy_grid_topic:=/mapping_map";
+    if (continue_existing_map) {
+      mapping_parameters += " load_state_filename:=" + map_filename_;
+    }
+    if (!StartLaunch(mapping_launch, mapping_parameters)) {
+      rollback();
+      return false;
+    }
+    mapping_started = true;
+    if (use_current_pose) {
+      PublishInitialPose(previous_pose);
+    }
+
+    if (!StartLaunch(navigation_launch_file,
+        "map:=" + map_filename_ + ".yaml mapping_map_topic:=/mapping_map "
+        "mapping_map_transient_local:=false")) {
+      rollback();
+      return false;
+    }
+    exploration_navigation_started = true;
+    if (!WaitForNavigationActive()) {
+      rollback();
+      return false;
+    }
+
+    if (!StartLaunch(rrt_launch_file_,
+        "start_grid_renderer:=false navigation_enabled:=false")) {
+      rollback();
+      return false;
+    }
+    rrt_started = true;
+    if (!exploration_enable_client_->wait_for_service(std::chrono::seconds(10))) {
+      RCLCPP_ERROR(get_logger(), "RRT enable service did not appear");
+      rollback();
+      return false;
+    }
+
+    active_mapping_launch_file_ = mapping_launch;
+    slam_status_ = "mapping";
+    control_model_ = "autonomous_mapping";
+    autonomous_mapping_active_ = true;
+    autonomous_mapping_launch_running_ = true;
+    navigation_exploration_profile_ = true;
+    rrt_running_ = true;
+    return true;
+  }
+
   /**
    * @brief Set the robot working mode
    *
@@ -669,12 +875,42 @@ class StatusManagerNode : public rclcpp::Node {
    * stops the corresponding services.
    *
    * @param status Mode string, one of "mapping", "continue_mapping",
-   * "localization", "patrol", "remote_control", "idle"
+   * "autonomous_mapping", "autonomous_continue_mapping", "localization",
+   * "patrol", "remote_control", "idle"
    * @return true if the mode was set successfully; false otherwise
    */
   bool ModeSet(std::string status) {
     bool run_status = false;
     set_status_ = status;
+    if (set_status_ == "autonomous_mapping" ||
+        set_status_ == "autonomous_continue_mapping") {
+      return StartAutonomousMapping(
+          set_status_ == "autonomous_continue_mapping");
+    }
+    if (autonomous_mapping_active_ && set_status_ == "idle") {
+      if (!ModeSet("localization")) {
+        return false;
+      }
+      if (IsNavigationActive() && !PauseNavigation()) {
+        return false;
+      }
+      set_status_ = "idle";
+      control_model_ = "idle";
+      return true;
+    }
+    if (autonomous_mapping_active_ && set_status_ == "remote_control") {
+      if (!ModeSet("localization")) {
+        return false;
+      }
+      set_status_ = "remote_control";
+      control_model_ = set_status_;
+      return true;
+    }
+    if (autonomous_mapping_active_ && set_status_ != "localization") {
+      RCLCPP_ERROR(get_logger(),
+                   "Leave autonomous mapping through map save or localization first");
+      return false;
+    }
     if (set_status_ == "mapping") {
       if (slam_status_ == "localization") {
         StopLaunch(localization_launch_file);
@@ -744,9 +980,27 @@ class StatusManagerNode : public rclcpp::Node {
       }
 
     } else if (set_status_ == "localization") {
+      const bool was_autonomous = autonomous_mapping_active_;
+      if (was_autonomous) {
+        if (!StopAutonomousExploration()) {
+          return false;
+        }
+        if (navigation_exploration_profile_) {
+          if (!StopLaunch(navigation_launch_file)) {
+            return false;
+          }
+          navigation_exploration_profile_ = false;
+        }
+      }
       const bool was_mapping = (slam_status_ == "mapping");
       if (slam_status_ == "mapping") {
-        StopLaunch(active_mapping_launch_file_);
+        if (was_autonomous) {
+          if (!StopActiveMappingLaunch()) {
+            return false;
+          }
+        } else {
+          StopLaunch(active_mapping_launch_file_);
+        }
       } else {
         StopLaunch(localization_launch_file);
       }
@@ -754,7 +1008,7 @@ class StatusManagerNode : public rclcpp::Node {
       // When switching from mapping to localization, map_filename_ has
       // already been set to the just-saved map; do not query the DB
       // because the frontend may not have called add_map yet.
-      if (!was_mapping) {
+      if (!was_mapping && !was_autonomous) {
         if (GetCurrentMap(map_filename_)==false) {
           RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                              "Get current map failed, use default map");
@@ -769,6 +1023,22 @@ class StatusManagerNode : public rclcpp::Node {
         // captured during mapping as the localization initial pose.
         if (was_mapping && has_saved_localization_pose_) {
           PublishInitialPose(saved_localization_pose_);
+        }
+        if (was_autonomous) {
+          run_status = StartLaunch(
+              navigation_launch_file, "map:=" + map_filename_ + ".yaml");
+          if (run_status) {
+            run_status = WaitForNavigationActive();
+          }
+          if (run_status) {
+            autonomous_mapping_active_ = false;
+          } else {
+            RCLCPP_ERROR(get_logger(),
+                         "Localization resumed, but standard navigation did not");
+          }
+        }
+        if (run_status) {
+          control_model_ = "localization";
         }
       }
       
@@ -921,7 +1191,9 @@ class StatusManagerNode : public rclcpp::Node {
     change_map_client_ =
         node_->create_client<nav2_msgs::srv::LoadMap>("/map_server/load_map");
     motor_mode_client_ =
-        node_->create_client<aid_robot_msgs::srv::SetString>("set_motor_mode");
+      node_->create_client<aid_robot_msgs::srv::SetString>("set_motor_mode");
+    exploration_enable_client_ = node_->create_client<std_srvs::srv::SetBool>(
+      "/exploration_enable", rmw_qos_profile_services_default, callback_group_);
     slam_status_ = "idle";
     
 
@@ -1016,12 +1288,13 @@ class StatusManagerNode : public rclcpp::Node {
       RCLCPP_INFO_STREAM(rclcpp::get_logger("stop_launch_client"),
                          "message:" << result.get()->message);
       rclcpp::sleep_for(std::chrono::seconds(1));
+      return result.get()->success;
     } else {
       RCLCPP_ERROR(rclcpp::get_logger("stop_launch_client"),
                    "Failed to call service stop_launch");
       return false;
     }
-    return true;
+    return false;
   }
 };
 

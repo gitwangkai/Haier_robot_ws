@@ -41,6 +41,8 @@ def generate_launch_description():
     use_respawn = LaunchConfiguration('use_respawn')
     log_level = LaunchConfiguration('log_level')
     map_file = LaunchConfiguration('map')
+    mapping_map_topic = LaunchConfiguration('mapping_map_topic')
+    mapping_map_transient_local = LaunchConfiguration('mapping_map_transient_local')
 
     lifecycle_nodes = ['map_server',
                        'controller_server',
@@ -65,7 +67,9 @@ def generate_launch_description():
     # Create our own temporary YAML files that include substitutions
     param_substitutions = {
         'use_sim_time': use_sim_time,
-        'autostart': autostart}
+        'autostart': autostart,
+        'map_topic': mapping_map_topic,
+        'map_subscribe_transient_local': mapping_map_transient_local}
 
     configured_params = ParameterFile(
         RewrittenYaml(
@@ -117,6 +121,16 @@ def generate_launch_description():
         'map',
         default_value='',
         description='Full path to map yaml file to load')
+
+    declare_mapping_map_topic_cmd = DeclareLaunchArgument(
+        'mapping_map_topic',
+        default_value='/map',
+        description='OccupancyGrid topic for the global costmap static layer')
+
+    declare_mapping_map_transient_local_cmd = DeclareLaunchArgument(
+        'mapping_map_transient_local',
+        default_value='true',
+        description='Require transient-local map publisher for the global static layer')
     
     # start_costmap_filter_info_server_cmd = Node(
     #         package='nav2_map_server',
@@ -361,6 +375,8 @@ def generate_launch_description():
     ld.add_action(declare_use_respawn_cmd)
     ld.add_action(declare_log_level_cmd)
     ld.add_action(declare_map_cmd)
+    ld.add_action(declare_mapping_map_topic_cmd)
+    ld.add_action(declare_mapping_map_transient_local_cmd)
     # ld.add_action(start_costmap_filter_info_server_cmd)
     # Add the actions to launch all of the navigation nodes
     ld.add_action(load_nodes)

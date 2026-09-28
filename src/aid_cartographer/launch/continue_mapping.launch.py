@@ -31,6 +31,7 @@ def generate_launch_description():
 
     resolution = LaunchConfiguration('resolution', default='0.05')
     publish_period_sec = LaunchConfiguration('publish_period_sec', default='1.0')
+    occupancy_grid_topic = LaunchConfiguration('occupancy_grid_topic', default='map')
 
     return LaunchDescription([
         SetEnvironmentVariable(
@@ -80,9 +81,15 @@ def generate_launch_description():
             default_value=publish_period_sec,
             description='OccupancyGrid publishing period'),
 
+        DeclareLaunchArgument(
+            'occupancy_grid_topic',
+            default_value=occupancy_grid_topic,
+            description='OccupancyGrid topic used by the map renderer'),
+
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([ThisLaunchFileDir(), '/occupancy_grid.launch.py']),
             launch_arguments={'use_sim_time': use_sim_time, 'resolution': resolution,
+                              'occupancy_grid_topic': occupancy_grid_topic,
                               'publish_period_sec': publish_period_sec}.items(),
         ),
 

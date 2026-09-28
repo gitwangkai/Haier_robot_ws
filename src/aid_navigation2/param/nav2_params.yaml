@@ -693,7 +693,7 @@ global_costmap:
         trinary_costmap: false      # false时unknown_cost_value才生效
         unknown_cost_value: 254     # 254(INSCRIBED_INFLATED_OBSTACLE)表示未知区域不可通行
         lethal_cost_threshold: 100
-        # map_topic: "/map"
+        map_topic: "/map"          # 探索启动时由 navigation2.launch.py 改写为 /mapping_map
       keepout_layer:
         plugin: "aid_costmap_plugin/KeepoutLayer"
         enabled: true

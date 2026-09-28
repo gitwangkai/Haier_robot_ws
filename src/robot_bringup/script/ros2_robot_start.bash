@@ -212,6 +212,13 @@ if [ -f ${ENVFILE} ] ; then
   echo "Loading robot env..."
   source /opt/ros/${ROS_DISTRO}/setup.bash
   source ${ENVFILE}
+  RRT_ENVFILE=/home/aidlux/RRT_ws/install/setup.bash
+  if [ -f "${RRT_ENVFILE}" ]; then
+    echo "Loading independent RRT workspace..."
+    source "${RRT_ENVFILE}"
+  else
+    echo "RRT workspace not installed; standard robot modes remain available"
+  fi
   export PYTHONPATH=/usr/local/lib:$PYTHONPATH
  PYTHON_SITE_PACKAGES=$(python3 -c "import site; print(site.getsitepackages()[0])")
 # 合并自定义路径 + 系统路径（确保root能识别）

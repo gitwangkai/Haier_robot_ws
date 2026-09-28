@@ -109,9 +109,11 @@ class LaunchManagerNode(Node):
 
             self.get_logger().info(
                 f"Started process for {launch_file} {params}, pid={process.pid}")
+            return process
         except Exception as e:
             self.get_logger().error(
                 f"Failed to start {launch_file} {params}: {e}")
+            return None
 
     def _cleanup_process_pipes(self, process):
         for stream in (process.stdout, process.stderr):
@@ -358,9 +360,12 @@ class LaunchManagerNode(Node):
                 response.message = f"{launch_file} is already running."
                 return response
 
-        self._start_process(launch_file, params)
-        response.success = True
-        response.message = f"Started {launch_file}."
+        process = self._start_process(launch_file, params)
+        if process is not None:
+            time.sleep(1.0)
+        response.success = process is not None and process.poll() is None
+        response.message = (f"Started {launch_file}." if response.success
+                            else f"Launch failed or exited early: {launch_file}.")
         return response
 
     def stop_launch_callback(self, request, response):
