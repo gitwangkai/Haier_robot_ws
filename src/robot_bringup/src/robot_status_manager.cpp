@@ -865,6 +865,7 @@ class StatusManagerNode : public rclcpp::Node {
     autonomous_mapping_launch_running_ = true;
     navigation_exploration_profile_ = true;
     rrt_running_ = true;
+    TimerCallback();
     return true;
   }
 
@@ -896,6 +897,7 @@ class StatusManagerNode : public rclcpp::Node {
       }
       set_status_ = "idle";
       control_model_ = "idle";
+      TimerCallback();
       return true;
     }
     if (autonomous_mapping_active_ && set_status_ == "remote_control") {
@@ -904,6 +906,7 @@ class StatusManagerNode : public rclcpp::Node {
       }
       set_status_ = "remote_control";
       control_model_ = set_status_;
+      TimerCallback();
       return true;
     }
     if (autonomous_mapping_active_ && set_status_ != "localization") {
@@ -981,6 +984,11 @@ class StatusManagerNode : public rclcpp::Node {
 
     } else if (set_status_ == "localization") {
       const bool was_autonomous = autonomous_mapping_active_;
+      const bool resume_standard_navigation = !was_autonomous &&
+        control_model_ != "localization" && IsNavigationActive();
+      if (resume_standard_navigation && !PauseNavigation()) {
+        return false;
+      }
       if (was_autonomous) {
         if (!StopAutonomousExploration()) {
           return false;
@@ -1036,6 +1044,11 @@ class StatusManagerNode : public rclcpp::Node {
             RCLCPP_ERROR(get_logger(),
                          "Localization resumed, but standard navigation did not");
           }
+        } else if (resume_standard_navigation) {
+          run_status = ResumeNavigation();
+          if (run_status) {
+            run_status = WaitForNavigationActive();
+          }
         }
         if (run_status) {
           control_model_ = "localization";
@@ -1069,6 +1082,9 @@ class StatusManagerNode : public rclcpp::Node {
       StopLaunch(active_mapping_launch_file_);
       control_model_ = set_status_;
       run_status = true;
+    }
+    if (run_status) {
+      TimerCallback();
     }
     return run_status;
   }
