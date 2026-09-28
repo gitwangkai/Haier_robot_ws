@@ -83,7 +83,8 @@ def generate_launch_description():
             package='rgbd_calibration',
             executable='dual_depth_calibrator_node',
             output='screen',
-            parameters=[{'use_sim_time': use_sim_time}]),
+            parameters=[os.path.join(get_package_share_directory('rgbd_calibration'), 'config', 'dual_depth_calibrator.yaml'),
+                        {'use_sim_time': use_sim_time}]),
         Node(
             prefix=["taskset -c 3-7"],
             package='robot_bringup',

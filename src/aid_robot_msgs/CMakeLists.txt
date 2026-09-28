@@ -19,6 +19,7 @@ set(msg_files
   "msg/AidTaskStatus.msg"
   "msg/BoolSensor.msg"
   "msg/LocalizationConfidence.msg"
+  "msg/PathRecord.msg"
   "msg/PowerBoardTelemetry.msg"
 )
 
@@ -56,6 +57,12 @@ set(srv_files
   "srv/SensorDiagnostics.srv"
   "srv/StartCalibration.srv"
   "srv/EndCalibration.srv"
+  "srv/MapDataInherit.srv"
+  "srv/PathDelete.srv"
+  "srv/PathGet.srv"
+  "srv/PathList.srv"
+  "srv/PathSave.srv"
+  "srv/RelativeMove.srv"
 )
 
 rosidl_generate_interfaces(${PROJECT_NAME}

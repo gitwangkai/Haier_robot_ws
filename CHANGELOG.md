@@ -4,6 +4,21 @@
 
 ---
 
+## [v1.0.52] - 2026-09-28
+
+### 标定下深度相机 yaw 精度优化
+
+- 根据机器人当前安装产物恢复 `dual_depth_calibrator` 参数、ROS 服务边界和 launch 参数接线；服务仍为 `calibrate_down_rgbd` (`std_srvs/Trigger`)，输入为两路深度点云。
+- 新增栅格轮廓提取、RANSAC 边线拟合、V 角筛选/求交与角点周围圆形 ICP 裁剪，排除 V 边后再做局部配准。
+- 标定流程加入多帧聚合、逐轮收紧 ICP 对应距离、迭代收敛日志与角点不可用时的全点云回退。
+- 将机器人实测的 10 帧累积、ICP 收敛、V 角阈值、点云裁剪及标定输出路径整理到 `rgbd_calibration/config/dual_depth_calibrator.yaml`。
+- 修复 `rgbd_calibration` 构建/安装清单，包含角点模块、头文件及 YAML；三个机器人启动入口统一加载该参数文件。
+- 同步修复 `aid_robot_msgs/CMakeLists.txt` 未注册仓库内现有 Path、RelativeMove、MapDataInherit 接口的问题。
+
+> 源码边界：厂商未提供 v1.0.52 原始 C++ 源码。本次基于机器人参数转储、节点接口、安装二进制符号和日志字符串进行行为重建，不能视为原厂源码逐行恢复。完整证据、流程及不确定项见 `v1.0.52_src_restore_report.md`。本地未在机器人上编译或部署本次重建代码。
+
+---
+
 ## [v1.0.50] - 2026-09-18
 
 ### 1. 版本概述

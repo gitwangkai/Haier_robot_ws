@@ -93,7 +93,8 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
 
         Node(prefix=prefix, package='rgbd_calibration',
              executable='dual_depth_calibrator_node', output='screen',
-             parameters=[{'use_sim_time': use_sim_time}]),
+             parameters=[os.path.join(get_package_share_directory('rgbd_calibration'), 'config', 'dual_depth_calibrator.yaml'),
+                         {'use_sim_time': use_sim_time}]),
 
         Node(prefix=prefix, package='robot_bringup',
              executable='robot_pose_pub_node', output='screen',

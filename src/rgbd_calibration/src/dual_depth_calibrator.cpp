@@ -16,12 +16,25 @@
 #include <pcl/filters/passthrough.h>
 #include <pcl/filters/voxel_grid.h>
 #include <pcl/registration/icp.h>
+#include <pcl/common/transforms.h>
+#include "rgbd_calibration/v_corner_locator.hpp"
 
 #include <Eigen/Dense>
 #include <mutex>
 #include <optional>
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <utility>
 #include <yaml-cpp/yaml.h> 
 #include <filesystem>
+#include <chrono>
+#include <thread>
+#include <vector>
+#include <limits>
+#include <cstdint>
 
 class DualDepthCalibrator : public rclcpp::Node {
 public:
@@ -42,6 +55,28 @@ public:
     max_corr_dist_     = this->declare_parameter<double>("icp_max_corr", 0.01);
     icp_iter_          = this->declare_parameter<int>("icp_iter", 100);
     fitness_threshold_ = this->declare_parameter<double>("fitness_threshold", 0.02); // m^2
+    accumulation_frames_ = this->declare_parameter<int>("icp_accumulation_frames", 10);
+    coarse_max_corr_ = this->declare_parameter<double>("icp_coarse_max_corr", 0.15);
+    refine_iterations_ = this->declare_parameter<int>("icp_refine_iterations", 6);
+    convergence_translation_ = this->declare_parameter<double>("icp_convergence_translation", 0.002);
+    convergence_rotation_deg_ = this->declare_parameter<double>("icp_convergence_rotation_deg", 0.2);
+    inner_epsilon_ = this->declare_parameter<double>("icp_inner_epsilon", 1e-8);
+    v_circle_crop_ = this->declare_parameter<bool>("icp_v_circle_crop", true);
+    v_circle_radius_ = this->declare_parameter<double>("icp_v_circle_radius", 0.4);
+    yaw_params_.expected_corner_angle_deg = this->declare_parameter<double>("yaw_expected_corner_deg", 90.0);
+    yaw_params_.corner_tolerance_deg = this->declare_parameter<double>("yaw_corner_tolerance_deg", 12.0);
+    yaw_params_.line_inlier_distance = this->declare_parameter<double>("yaw_line_inlier_dist", 0.02);
+    yaw_params_.grid_cell = this->declare_parameter<double>("yaw_grid_cell", 0.02);
+    yaw_params_.min_cell_points = static_cast<std::size_t>(this->declare_parameter<int>("yaw_min_cell_points", 2));
+    yaw_params_.end_trim = this->declare_parameter<double>("yaw_end_trim", 0.02);
+    yaw_params_.max_lines = this->declare_parameter<int>("yaw_max_lines", 4);
+    yaw_params_.ransac_iterations = this->declare_parameter<int>("yaw_ransac_iterations", 300);
+    yaw_params_.min_line_inliers = static_cast<std::size_t>(this->declare_parameter<int>("yaw_min_line_inliers", 15));
+    yaw_params_.min_total_inliers = static_cast<std::size_t>(this->declare_parameter<int>("yaw_min_total_inliers", 25));
+    yaw_params_.min_line_length = this->declare_parameter<double>("yaw_min_line_length", 0.2);
+    yaw_params_.max_v_line_residual = this->declare_parameter<double>("yaw_max_v_line_residual", 0.05);
+    yaw_params_.v_pair_spread_deg = this->declare_parameter<double>("yaw_v_pair_spread_deg", 5.0);
+    yaw_params_.max_correction_deg = this->declare_parameter<double>("yaw_max_correction_deg", 15.0);
 
     const auto default_yaml = getDefaultConfigPath("down_rgbd2_extrinsic.yaml");
     save_yaml_path_    = this->declare_parameter<std::string>("save_yaml", default_yaml); // e.g. "/tmp/rgbd2_extrinsic.yaml"
@@ -90,15 +125,17 @@ private:
         return config_path.string();
       }
     }
-    return std::string("/home/dongfang/code/aidbot_sim_ws/config/") + filename;
+    return std::string("config/") + filename;
   }
   void cam1Cb(const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
     std::lock_guard<std::mutex> lock(mutex_);
     pc1_ = *msg;
+    ++pc1_generation_;
   }
   void cam2Cb(const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
     std::lock_guard<std::mutex> lock(mutex_);
     pc2_ = *msg;
+    ++pc2_generation_;
   }
 
   bool loadYamlAndPublish(const std::string& path) {
@@ -166,19 +203,33 @@ private:
   // Main service callback: run one-shot calibration
   void onCalibrate(const std::shared_ptr<std_srvs::srv::Trigger::Request> /*req*/,
                    std::shared_ptr<std_srvs::srv::Trigger::Response> resp) {
-    sensor_msgs::msg::PointCloud2 pc1, pc2;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (!pc1_.has_value() || !pc2_.has_value()) {
-        resp->success = false;
-        resp->message = "Point clouds not received yet";
-        return;
+    const auto started = std::chrono::steady_clock::now();
+    std::vector<sensor_msgs::msg::PointCloud2> samples1, samples2;
+    const int requested_frames = std::max(1, accumulation_frames_);
+    std::uint64_t last_generation1 = 0, last_generation2 = 0;
+    for (int frame = 0; frame < requested_frames; ++frame) {
+      sensor_msgs::msg::PointCloud2 first, second;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!pc1_.has_value() || !pc2_.has_value()) {
+          resp->success = false;
+          resp->message = "Point clouds not received yet";
+          return;
+        }
+        if (frame > 0 && (pc1_generation_ == last_generation1 || pc2_generation_ == last_generation2)) {
+          resp->success = false;
+          resp->message = "Waiting for fresh point cloud frames; retry calibration";
+          return;
+        }
+        first = *pc1_;
+        second = *pc2_;
+        last_generation1 = pc1_generation_;
+        last_generation2 = pc2_generation_;
       }
-      pc1 = *pc1_;
-      pc2 = *pc2_;
+      samples1.push_back(std::move(first));
+      samples2.push_back(std::move(second));
     }
 
-    // Transform both clouds to base_link
     geometry_msgs::msg::TransformStamped T_base_cam1, T_base_cam2;
     if (!getTF(base_frame_, cam1_frame_, T_base_cam1) || !getTF(base_frame_, cam2_frame_, T_base_cam2)) {
       resp->success = false;
@@ -186,54 +237,123 @@ private:
       return;
     }
 
-    sensor_msgs::msg::PointCloud2 pc1_in_base, pc2_in_base;
-    try {
-      tf2::doTransform(pc1, pc1_in_base, T_base_cam1);
-      tf2::doTransform(pc2, pc2_in_base, T_base_cam2);
-    } catch (const std::exception& e) {
-      resp->success = false;
-      resp->message = std::string("Transform point cloud failed: ") + e.what();
-      return;
+    auto merged1 = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
+    auto merged2 = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
+    for (std::size_t i = 0; i < samples1.size(); ++i) {
+      sensor_msgs::msg::PointCloud2 first_base, second_base;
+      try {
+        tf2::doTransform(samples1[i], first_base, T_base_cam1);
+        tf2::doTransform(samples2[i], second_base, T_base_cam2);
+      } catch (const std::exception& e) {
+        resp->success = false;
+        resp->message = std::string("Transform point cloud failed: ") + e.what();
+        return;
+      }
+      *merged1 += *toPCLandCrop(first_base);
+      *merged2 += *toPCLandCrop(second_base);
     }
-
-    // Crop + Downsample
-    auto cloud1 = toPCLandCrop(pc1_in_base);
-    auto cloud2 = toPCLandCrop(pc2_in_base);
-
-    if (cloud1->empty() || cloud2->empty()) {
+    if (merged1->empty() || merged2->empty()) {
       resp->success = false;
       resp->message = "Cropped/downsampled clouds are empty. Adjust z_min/z_max or ensure scene overlap.";
       return;
     }
 
-    // ICP: align cam2 -> cam1 in base frame
     pcl::IterativeClosestPoint<pcl::PointXYZ, pcl::PointXYZ> icp;
-    icp.setInputSource(cloud2);
-    icp.setInputTarget(cloud1);
-    icp.setMaximumIterations(icp_iter_);
-    icp.setMaxCorrespondenceDistance(max_corr_dist_);
-    icp.setTransformationEpsilon(1e-9);
-    icp.setEuclideanFitnessEpsilon(1e-9);
-
-    pcl::PointCloud<pcl::PointXYZ> aligned;
-    icp.align(aligned); // Identity as initial guess (since already in base)
-
-    if (!icp.hasConverged()) {
+    icp.setInputTarget(merged1);
+    icp.setMaximumIterations(std::max(1, icp_iter_));
+    icp.setTransformationEpsilon(inner_epsilon_);
+    icp.setEuclideanFitnessEpsilon(inner_epsilon_);
+    Eigen::Matrix4f total_transform = Eigen::Matrix4f::Identity();
+    double fitness = std::numeric_limits<double>::infinity();
+    int completed_refinements = 0;
+    for (int refinement = 0; refinement < std::max(1, refine_iterations_); ++refinement) {
+      const double fraction = static_cast<double>(refinement + 1) /
+        static_cast<double>(std::max(1, refine_iterations_));
+      const double correspondence = coarse_max_corr_ +
+        fraction * (max_corr_dist_ - coarse_max_corr_);
+      icp.setMaxCorrespondenceDistance(std::max(max_corr_dist_, correspondence));
+      pcl::PointCloud<pcl::PointXYZ>::Ptr source(new pcl::PointCloud<pcl::PointXYZ>(*merged2));
+      pcl::PointCloud<pcl::PointXYZ>::Ptr target(new pcl::PointCloud<pcl::PointXYZ>(*merged1));
+      if (v_circle_crop_) {
+        std::vector<Eigen::Vector2d> source_xy, target_xy;
+        source_xy.reserve(source->size());
+        target_xy.reserve(target->size());
+        for (const auto& point : source->points) { source_xy.emplace_back(point.x, point.y); }
+        for (const auto& point : target->points) { target_xy.emplace_back(point.x, point.y); }
+        const unsigned int seed = static_cast<unsigned int>(std::chrono::steady_clock::now().time_since_epoch().count());
+        const auto source_corner = rgbd_calibration::locateVCorner(source_xy, yaw_params_, seed);
+        const auto target_corner = rgbd_calibration::locateVCorner(target_xy, yaw_params_, seed + 1U);
+        if (yaw_params_.expected_corner_angle_deg <= 0.0) {
+          RCLCPP_INFO(get_logger(), "V corner detection is disabled (expected_corner_angle <= 0)");
+        }
+        if (yaw_params_.expected_corner_angle_deg <= 0.0 || !source_corner.valid || !target_corner.valid) {
+          RCLCPP_WARN(get_logger(), "Cannot locate V vertices for circular ICP crop; using full cloud");
+        } else {
+          std::vector<Eigen::Vector2d> source_crop = rgbd_calibration::cropAroundVertex(source_xy, source_corner.vertex, v_circle_radius_);
+          std::vector<Eigen::Vector2d> target_crop = rgbd_calibration::cropAroundVertex(target_xy, target_corner.vertex, v_circle_radius_);
+          const auto source_filtered = rgbd_calibration::excludeVLines(source_crop, source_corner, yaw_params_.line_inlier_distance);
+          const auto target_filtered = rgbd_calibration::excludeVLines(target_crop, target_corner, yaw_params_.line_inlier_distance);
+          if (source_filtered.size() >= yaw_params_.min_total_inliers &&
+              target_filtered.size() >= yaw_params_.min_total_inliers) {
+            pcl::PointCloud<pcl::PointXYZ>::Ptr cropped_source(new pcl::PointCloud<pcl::PointXYZ>());
+            pcl::PointCloud<pcl::PointXYZ>::Ptr cropped_target(new pcl::PointCloud<pcl::PointXYZ>());
+            for (const auto& point : source->points) {
+              const Eigen::Vector2d point_xy(point.x, point.y);
+              if ((point_xy - source_corner.vertex).norm() <= v_circle_radius_ &&
+                  std::abs((point_xy - source_corner.first.point).x() * source_corner.first.direction.y() -
+                           (point_xy - source_corner.first.point).y() * source_corner.first.direction.x()) > yaw_params_.line_inlier_distance &&
+                  std::abs((point_xy - source_corner.second.point).x() * source_corner.second.direction.y() -
+                           (point_xy - source_corner.second.point).y() * source_corner.second.direction.x()) > yaw_params_.line_inlier_distance) {
+                cropped_source->push_back(point);
+              }
+            }
+            for (const auto& point : target->points) {
+              const Eigen::Vector2d point_xy(point.x, point.y);
+              if ((point_xy - target_corner.vertex).norm() <= v_circle_radius_ &&
+                  std::abs((point_xy - target_corner.first.point).x() * target_corner.first.direction.y() -
+                           (point_xy - target_corner.first.point).y() * target_corner.first.direction.x()) > yaw_params_.line_inlier_distance &&
+                  std::abs((point_xy - target_corner.second.point).x() * target_corner.second.direction.y() -
+                           (point_xy - target_corner.second.point).y() * target_corner.second.direction.x()) > yaw_params_.line_inlier_distance) {
+                cropped_target->push_back(point);
+              }
+            }
+            if (!cropped_source->empty() && !cropped_target->empty()) {
+              source = cropped_source;
+              target = cropped_target;
+            }
+          }
+        }
+      }
+      icp.setInputSource(source);
+      icp.setInputTarget(target);
+      pcl::PointCloud<pcl::PointXYZ> aligned;
+      icp.align(aligned, total_transform);
+      if (!icp.hasConverged()) {
+        resp->success = false;
+        resp->message = "ICP refinement did not converge";
+        return;
+      }
+      const Eigen::Matrix4f next_transform = icp.getFinalTransformation();
+      const Eigen::Matrix4f delta = next_transform * total_transform.inverse();
+      total_transform = next_transform;
+      fitness = icp.getFitnessScore();
+      completed_refinements = refinement + 1;
+      const double translation_step = delta.block<3, 1>(0, 3).norm();
+      const double rotation_step = Eigen::AngleAxisf(delta.block<3, 3>(0, 0)).angle() * 180.0 / 3.14159265358979323846;
+      RCLCPP_INFO(get_logger(), "ICP refine %d/%d: corr=%.4f m, step=%.4f m / %.3f deg, fitness=%.6f, source=%zu",
+        refinement + 1, refine_iterations_, icp.getMaxCorrespondenceDistance(), translation_step,
+        rotation_step, fitness, source->size());
+      if (translation_step <= convergence_translation_ && rotation_step <= convergence_rotation_deg_) { break; }
+    }
+    if (!std::isfinite(fitness)) {
       resp->success = false;
-      resp->message = "ICP did not converge.";
+      resp->message = "ICP produced non-finite fitness";
       return;
     }
-
-    double fitness = icp.getFitnessScore();
-    Eigen::Matrix4f T_icp = icp.getFinalTransformation(); // base frame
-
-    RCLCPP_INFO(get_logger(), "ICP converged. fitness=%.6f", fitness);
-    RCLCPP_INFO(get_logger(), "T_icp (base):\n%f %f %f %f\n%f %f %f %f\n%f %f %f %f\n%f %f %f %f",
-                T_icp(0,0),T_icp(0,1),T_icp(0,2),T_icp(0,3),
-                T_icp(1,0),T_icp(1,1),T_icp(1,2),T_icp(1,3),
-                T_icp(2,0),T_icp(2,1),T_icp(2,2),T_icp(2,3),
-                T_icp(3,0),T_icp(3,1),T_icp(3,2),T_icp(3,3));
-
+    const Eigen::Matrix4f T_icp = total_transform;
+    RCLCPP_INFO(get_logger(), "ICP converged using %zu frames / %d refine iterations. fitness=%.6f, icp=%.0f ms",
+      samples1.size(), completed_refinements, fitness,
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
     if (fitness > fitness_threshold_) {
       RCLCPP_WARN(get_logger(), "Fitness %.6f worse than threshold %.6f — result may be unreliable.", fitness, fitness_threshold_);
     }
@@ -335,6 +455,15 @@ private:
   double max_corr_dist_;
   int icp_iter_;
   double fitness_threshold_;
+  int accumulation_frames_;
+  double coarse_max_corr_;
+  int refine_iterations_;
+  double convergence_translation_;
+  double convergence_rotation_deg_;
+  double inner_epsilon_;
+  bool v_circle_crop_;
+  double v_circle_radius_;
+  rgbd_calibration::VCornerParams yaw_params_;
   std::string save_yaml_path_;
   bool publish_static_tf_;
   bool auto_restart_tf_;
@@ -352,6 +481,8 @@ private:
   std::mutex mutex_;
   std::optional<sensor_msgs::msg::PointCloud2> pc1_;
   std::optional<sensor_msgs::msg::PointCloud2> pc2_;
+  std::uint64_t pc1_generation_{0};
+  std::uint64_t pc2_generation_{0};
 
   // Service
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr srv_;
