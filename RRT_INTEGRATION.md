@@ -4,7 +4,7 @@
 `f6df2664d2ba2c173cc54f1447dbe14cb847ae70`。
 RRT 源码保持在独立的 `/home/aidlux/RRT_ws`，源代码与构建说明见本机
 `/Users/wk/Sflare/导航相关/自主导航建图代码/RRT_ws/INTEGRATION.md`。
-RRT 固定分支为 `rrt-wk52-integration`，最新本地提交为 `6f32f26`（语义集成为 `f65c1d7`）。
+RRT 固定分支为 `rrt-wk52-integration`，最新本地提交为 `628c554`（前沿误拒修复与单目标实测验证为 `90d45dc`，语义集成为 `f0d31b5`）。
 
 `robot_status_manager` 新增 `autonomous_mapping` 和
 `autonomous_continue_mapping` 模式。它调用已有启动服务切换定位、

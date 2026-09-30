@@ -260,3 +260,4 @@ fabric.properties
 ota_1.0.46_archive/
 .DS_Store
 *.DS_Store
+ota_1.0.46_decompiled/
