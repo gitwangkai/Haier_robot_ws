@@ -108,7 +108,7 @@ class CANSensorNode : public rclcpp::Node {
 	public:
 	CANSensorNode() : Node("can_sensor_node") {
 
-		this->declare_parameter("is_pub_ultrasonic_",true);
+		this->declare_parameter("is_pub_ultrasonic",true);
 		this->declare_parameter("is_pub_battery_state",true);
 		this->declare_parameter<std::string>("can_socket_interface", "can0");
 		this->declare_parameter("poweroff_timeout",5);
@@ -120,7 +120,7 @@ class CANSensorNode : public rclcpp::Node {
 		this->get_parameter("poweroff_delaytime",poweroff_delaytime_);
 		this->get_parameter("target_battery",target_battery_);
 		this->get_parameter("is_pub_battery_state",is_pub_battery_state_);
-		this->get_parameter("is_pub_ultrasonic_",is_pub_ultrasonic_);
+		this->get_parameter("is_pub_ultrasonic",is_pub_ultrasonic_);
 		can_socket_interface_ = this->get_parameter("can_socket_interface").as_string();
 		topicname_receive_ << "CAN/" << can_socket_interface_ << "/" << "receive";
 		topicname_transmit_ << "CAN/" << can_socket_interface_ << "/" << "transmit";
@@ -336,7 +336,7 @@ private:
 		auto data = msg->data;
 
 		// 解析电池数据 (ID: 0x100)
-		if (std_id == 0x100 && data.size() >= 8 && is_pub_battery_state_) {
+		if (std_id == 0x100 && msg->dlc >= 8 && is_pub_battery_state_) {
 			auto battery_msg = sensor_msgs::msg::BatteryState();
 			battery_msg.voltage =
 				static_cast<float>((data[0] << 8) | data[1]) / 1000.0f;  // mV转V
@@ -378,7 +378,7 @@ private:
 			battery_state_pub_->publish(battery_msg);
 		}
 		// 解析超声波数据 (ID: 0x101)
-		else if (std_id == 0x101 && data.size() >= 4 && is_pub_ultrasonic_) {
+		else if (std_id == 0x101 && msg->dlc >= 7 && is_pub_ultrasonic_) {
 			auto range_msg = sensor_msgs::msg::Range();
 			range_msg.range =
 				static_cast<float>((data[1] << 8) | data[2]) / 1000.0f;  // mm转m
@@ -399,7 +399,7 @@ private:
 
 		}
 		// 解析IMU数据 (ID: 0x102)
-		else if (std_id == 0x102) {
+		else if (std_id == 0x102 && msg->dlc >= 6) {
 			auto imu_msg = sensor_msgs::msg::Imu();
 			imu_msg.header.stamp = this->now();
 			imu_msg.header.frame_id = "imu_frame";
@@ -417,7 +417,7 @@ private:
 			imu_data_.linear_acceleration = imu_msg.linear_acceleration;
 			imu_data_.header = imu_msg.header;
 			imu_pub_->publish(imu_data_);
-		} else if (std_id == 0x103) {
+		} else if (std_id == 0x103 && msg->dlc >= 6) {
 			// 角速度 (rad/s)
 			static double yaw = 0;
 			auto current_time = this->now();
@@ -452,7 +452,7 @@ private:
 			}
 			last_gyro_time_ = current_time;
 			imu_pub_->publish(imu_data_);
-		} else if (std_id == 0x104 && data.size() >= 2 && is_pub_ultrasonic_) {
+		} else if (std_id == 0x104 && msg->dlc >= 4) {
 			auto button_status_msg = std_msgs::msg::Int32();
 			button_status_msg.data = data[0];
 			button_pub_->publish(button_status_msg);
@@ -460,7 +460,7 @@ private:
 			e_stop_msg.data = data[3];
 			e_stop_pub_->publish(e_stop_msg);
 			RCLCPP_INFO(this->get_logger(), "receive s_stop data is: %d", e_stop_msg.data);
-		}else if (std_id == 0x202 && data.size() == 8 && is_pub_ultrasonic_) {
+		}else if (std_id == 0x202 && msg->dlc == 8 && is_pub_ultrasonic_) {
 			auto range_msg = sensor_msgs::msg::Range();
 			range_msg.range =
 				static_cast<float>((data[2] << 16) | (data[1] << 8) | data[0]) /
@@ -476,7 +476,7 @@ private:
 				infrared_left_pub_->publish(range_msg);
 			}
 
-		} else if (std_id == 0x201 && data.size() == 8 && is_pub_ultrasonic_) {
+		} else if (std_id == 0x201 && msg->dlc == 8 && is_pub_ultrasonic_) {
 			auto range_msg = sensor_msgs::msg::Range();
 			range_msg.range =
 				static_cast<float>((data[2] << 16) | (data[1] << 8) | data[0]) /
@@ -491,11 +491,11 @@ private:
 				rangeCloudPub(infrared_clout_right_pub_, range_msg);
 				infrared_right_pub_->publish(range_msg);
 			}
-		} else if (std_id == 0x400) {
+		} else if (std_id == 0x400 && msg->dlc >= 2) {
 			auto light_intensity_msg = std_msgs::msg::Int32();
 			light_intensity_msg.data = (data[0] << 8) | data[1];
 			light_intensity_pub_->publish(light_intensity_msg);
-		} else if (std_id == 0x105) { //button volume
+		} else if (std_id == 0x105 && msg->dlc >= 1) { //button volume
 			int type = data[0];
 			if(type != 0 &&type >=1 && type<=4){
 				auto current = control_state_.load(std::memory_order_acquire);
@@ -512,7 +512,7 @@ private:
 					}
 				}
 			}
-		} else if (std_id == 0x107) {
+		} else if (std_id == 0x107 && msg->dlc >= 8) {
 			cliff_sensor_pub(data);
 		} 
 	}
