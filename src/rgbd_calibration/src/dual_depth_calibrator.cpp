@@ -31,6 +31,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <cstdint>
 #include <deque>
 #include <exception>
 #include <filesystem>
@@ -116,12 +117,12 @@ public:
     yaw_params_.line_inlier_distance = declare_parameter<double>("yaw_line_inlier_dist", 0.02);
     yaw_params_.end_trim = declare_parameter<double>("yaw_end_trim", 0.02);
     yaw_params_.min_line_inliers = static_cast<std::size_t>(
-      std::max(2, declare_parameter<int>("yaw_min_line_inliers", 15)));
+      std::max<std::int64_t>(2, declare_parameter<int>("yaw_min_line_inliers", 15)));
     yaw_params_.min_line_length = declare_parameter<double>("yaw_min_line_length", 0.2);
     yaw_params_.max_lines = declare_parameter<int>("yaw_max_lines", 4);
     yaw_params_.ransac_iterations = declare_parameter<int>("yaw_ransac_iterations", 300);
     yaw_params_.min_total_inliers = static_cast<std::size_t>(
-      std::max(2, declare_parameter<int>("yaw_min_total_inliers", 25)));
+      std::max<std::int64_t>(2, declare_parameter<int>("yaw_min_total_inliers", 25)));
     yaw_params_.expected_corner_angle_deg = declare_parameter<double>("yaw_expected_corner_deg", 90.0);
     yaw_params_.corner_tolerance_deg = declare_parameter<double>("yaw_corner_tolerance_deg", 12.0);
     yaw_params_.v_pair_spread_deg = declare_parameter<double>("yaw_v_pair_spread_deg", 5.0);

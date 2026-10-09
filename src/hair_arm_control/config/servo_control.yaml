@@ -1,6 +1,5 @@
 servo_control_node:
   ros__parameters:
-      pico_ip: "192.168.112.79"
       enable_drivers: true
       enable_left_arm: true    # 是否启用左臂
       enable_right_arm: true     # 是否启用右臂
@@ -9,3 +8,9 @@ servo_control_node:
       rrt_sub_step_res: 0.5       # RRT路径输出细分分辨率(度)
       left_arm_pick_angles: [0.0, 0.0, 0.0, 1.50, 0.0, 0.0, 0.0]   # 左臂pick关节角(rad)
       right_arm_pick_angles: [0.0, 0.0, 0.0, 1.50, 0.0, 0.0, 0.0]  # 右臂pick关节角(rad)
+
+pico_reader_manager:
+  ros__parameters:
+      pico_ip: "192.168.112.91"
+      pico_port: 12345
+      publish_period: 0.02

@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'tracker = aid_robot_py.tracker:main',
+            'relative_motion_node = aid_robot_py.relative_motion_server:main',
             'launch_manager_node = aid_robot_py.launch_manager:main',
             'map_manager_node = aid_robot_py.map_manager_server:main',
             'ai_manager_node = aid_robot_py.ai_manager_server:main',

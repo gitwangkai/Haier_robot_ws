@@ -2,9 +2,11 @@ import os
 import platform
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import SetEnvironmentVariable, TimerAction
+from launch.actions import DeclareLaunchArgument, SetEnvironmentVariable, TimerAction
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.actions import IncludeLaunchDescription
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 def generate_launch_description():
@@ -58,6 +60,16 @@ def generate_launch_description():
         emulate_tty=True
     )
 
+    # pico 模式：启动 pico_reader_node（TCP → pico_pose_shm + 按键新协议服务）
+    pico_reader_node = Node(
+        package='hair_arm_control',
+        executable='pico_reader_node',
+        name='pico_reader_manager',
+        output='screen',
+        parameters=[config_file],
+        emulate_tty=True,
+    )
+
     # 末端位姿正解发布节点 (C++ 版, 订阅 /arm_joint_states + /arm_joint_command, KDL 正解)
     tcp_pose_node = Node(
         package='haier_opt_driver',
@@ -88,6 +100,7 @@ def generate_launch_description():
         
         fish_driver_launch,
         tcp_pose_node,
+        pico_reader_node,
         delayed_node,
     ]
     if is_aarch64:

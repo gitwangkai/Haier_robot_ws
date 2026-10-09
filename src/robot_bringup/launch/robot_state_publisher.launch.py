@@ -226,12 +226,12 @@ def replace_rgbd_joint(robot_desc, joint_name, calibration):
 def generate_launch_description():
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='false')
-    urdf_file_name = 'robot.urdf'
+    urdf_file_name = 'haier_robot_urdf_moveit.urdf'
 
     print("urdf_file_name : {}".format(urdf_file_name))
 
     urdf = os.path.join(
-        get_package_share_directory('robot_bringup'),
+        get_package_share_directory('haier_robot_urdf'),
         'urdf',
         urdf_file_name)
 
@@ -275,5 +275,6 @@ def generate_launch_description():
             package='robot_state_publisher',
             executable='robot_state_publisher',
             output='screen',
-            parameters=[rsp_params, {'use_sim_time': use_sim_time}])
+            parameters=[rsp_params, {'use_sim_time': use_sim_time}],
+            remappings=[('joint_states', '/moveit_joint_states')])
     ])
