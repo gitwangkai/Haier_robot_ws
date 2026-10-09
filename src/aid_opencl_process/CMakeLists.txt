@@ -15,8 +15,17 @@ option(AID_OPENCL_PROCESS_ENABLE_OPENCL "Enable OpenCL point filtering" ON)
 if(AID_OPENCL_PROCESS_ENABLE_OPENCL)
   find_package(OpenCL QUIET)
   if(NOT OpenCL_FOUND)
-    find_path(OpenCL_INCLUDE_DIR CL/cl.h PATHS /usr/include)
-    find_library(OpenCL_LIBRARY NAMES OpenCL PATHS /usr/lib /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu)
+    find_path(OpenCL_INCLUDE_DIR CL/cl.h PATHS /usr/include /usr/local/include /system/include)
+    find_library(OpenCL_LIBRARY NAMES OpenCL libOpenCL.so PATHS
+      /usr/lib
+      /usr/lib/aarch64-linux-gnu
+      /lib/aarch64-linux-gnu
+      /vendor/lib64
+      /system/vendor/lib64
+      /system/lib64
+      /vendor/lib
+      /system/lib
+    )
     if(OpenCL_INCLUDE_DIR AND OpenCL_LIBRARY)
       set(OpenCL_FOUND TRUE)
       set(OpenCL_INCLUDE_DIRS ${OpenCL_INCLUDE_DIR})

@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>aid_pure_pursuit_shim_controller</name><version>1.0.52</version>
+  <description>Locally reimplemented Haier-compatible controller candidate, not vendor source.</description>
+  <maintainer email="robotics@example.com">Sflare Robotics</maintainer>
+  <license>Apache-2.0</license><buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>angles</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav2_core</depend>
+  <depend>nav2_costmap_2d</depend>
+  <depend>nav2_util</depend>
+  <depend>nav_msgs</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <exec_depend>nav2_mppi_controller</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

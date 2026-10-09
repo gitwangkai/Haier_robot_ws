@@ -1,0 +1,964 @@
+# Single-goal field test profile derived from v1.0.52 nav2_params.yaml.
+amcl:
+  ros__parameters:
+    use_sim_time: true
+    alpha1: 0.01
+    alpha2: 0.01
+    alpha3: 0.02
+    alpha4: 0.01
+    alpha5: 0.0
+    base_frame_id: "base_footprint"
+    beam_skip_distance: 0.5
+    beam_skip_error_threshold: 0.9
+    beam_skip_threshold: 0.3
+    do_beamskip: false
+    global_frame_id: "map"
+    lambda_short: 0.1
+    laser_likelihood_max_dist: 2.0
+    laser_max_range: 30.0
+    laser_min_range:  0.1
+    laser_model_type: "likelihood_field"
+    max_beams: 60
+    max_particles: 2000
+    min_particles: 500
+    odom_frame_id: "odom"
+    pf_err: 0.05
+    pf_z: 0.99
+    recovery_alpha_fast: 0.0
+    recovery_alpha_slow: 0.0
+    resample_interval: 1
+    robot_model_type: "nav2_amcl::DifferentialMotionModel"
+    save_pose_rate: 0.5
+    sigma_hit: 0.2
+    tf_broadcast: true
+    transform_tolerance: 1.0
+    update_min_a: 0.2
+    update_min_d: 0.25
+    z_hit: 0.5
+    z_max: 0.05
+    z_rand: 0.5
+    z_short: 0.05
+    scan_topic: scan
+
+bt_navigator:
+  ros__parameters:
+    use_sim_time: true
+    global_frame: map
+    robot_base_frame: base_footprint
+    odom_topic: /odom
+    bt_loop_duration: 100
+    default_server_timeout: 200
+    wait_for_service_timeout: 1000
+    # 'default_nav_through_poses_bt_xml' and 'default_nav_to_pose_bt_xml' are use defaults:
+    # nav2_bt_navigator/navigate_to_pose_w_replanning_and_recovery.xml
+    # nav2_bt_navigator/navigate_through_poses_w_replanning_and_recovery.xml
+    # They can be set here or via a RewrittenYaml remap from a parent launch file to Nav2.
+    default_nav_through_poses_bt_xml: $(find-pkg-share aid_navigation2)/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml
+    default_nav_to_pose_bt_xml: $(find-pkg-share aid_navigation2)/behavior_trees/aid_behavior_tree.xml
+    plugin_lib_names:
+      - nav2_compute_path_to_pose_action_bt_node
+      - nav2_compute_path_through_poses_action_bt_node
+      - nav2_smooth_path_action_bt_node
+      - nav2_follow_path_action_bt_node
+      - nav2_spin_action_bt_node
+      - nav2_wait_action_bt_node
+      - nav2_assisted_teleop_action_bt_node
+      - nav2_back_up_action_bt_node
+      - nav2_drive_on_heading_bt_node
+      - nav2_clear_costmap_service_bt_node
+      - nav2_is_stuck_condition_bt_node
+      - nav2_goal_reached_condition_bt_node
+      - nav2_goal_updated_condition_bt_node
+      - nav2_globally_updated_goal_condition_bt_node
+      - nav2_is_path_valid_condition_bt_node
+      - nav2_initial_pose_received_condition_bt_node
+      - nav2_reinitialize_global_localization_service_bt_node
+      - nav2_rate_controller_bt_node
+      - nav2_distance_controller_bt_node
+      - nav2_speed_controller_bt_node
+      - nav2_truncate_path_action_bt_node
+      - nav2_truncate_path_local_action_bt_node
+      - nav2_goal_updater_node_bt_node
+      - nav2_recovery_node_bt_node
+      - nav2_pipeline_sequence_bt_node
+      - nav2_round_robin_node_bt_node
+      - nav2_transform_available_condition_bt_node
+      - nav2_time_expired_condition_bt_node
+      - nav2_path_expiring_timer_condition
+      - nav2_distance_traveled_condition_bt_node
+      - nav2_single_trigger_bt_node
+      - nav2_goal_updated_controller_bt_node
+      - nav2_is_battery_low_condition_bt_node
+      - nav2_navigate_through_poses_action_bt_node
+      - nav2_navigate_to_pose_action_bt_node
+      - nav2_remove_passed_goals_action_bt_node
+      - nav2_planner_selector_bt_node
+      - nav2_controller_selector_bt_node
+      - nav2_goal_checker_selector_bt_node
+      - nav2_controller_cancel_bt_node
+      - nav2_path_longer_on_approach_bt_node
+      - nav2_wait_cancel_bt_node
+      - nav2_spin_cancel_bt_node
+      - nav2_back_up_cancel_bt_node
+      - nav2_assisted_teleop_cancel_bt_node
+      - nav2_drive_on_heading_cancel_bt_node
+      - nav2_is_battery_charging_condition_bt_node
+
+bt_navigator_navigate_through_poses_rclcpp_node:
+  ros__parameters:
+    use_sim_time: true
+
+bt_navigator_navigate_to_pose_rclcpp_node:
+  ros__parameters:
+    use_sim_time: true
+
+controller_server:
+  ros__parameters:
+    controller_frequency: 10.0
+    use_sim_time: true
+    current_goal_checker: "general_goal_checker"
+    min_x_velocity_threshold: 0.01
+    min_y_velocity_threshold: 0.0
+    min_theta_velocity_threshold: 0.05
+    failure_tolerance: 0.3
+    progress_checker_plugin: "progress_checker"
+    goal_checker_plugins: ["general_goal_checker"]
+    controller_plugins: ["FollowPath"]
+
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      required_movement_radius: 0.03
+      movement_time_allowance: 20.0
+
+    general_goal_checker:
+      stateful: true
+      plugin: "nav2_controller::SimpleGoalChecker"
+      # [短距离目标优化] MPPI 噪声采样下 0.08/0.15 过紧，易在目标附近反复重试
+      xy_goal_tolerance: 0.10
+      yaw_goal_tolerance: 0.25
+
+    FollowPath:
+      # [短距离目标优化] PurePursuitShimController 包装 MPPI：
+      # 距目标 > goal_distance_threshold 用 MPPI 长距离跟线；
+      # 进入 goal_distance_threshold 内切换内置纯跟踪控制（含减速停车曲线+前向碰撞检查）；
+      # 进入 goal checker 的 xy_goal_tolerance 后原地旋转对准目标朝向；
+      # TF 失败或预测碰撞时逐周期回退到 primary_controller。
+      plugin: "aid_pure_pursuit_shim_controller::PurePursuitShimController"
+      #plugin: "nav2_mppi_controller::MPPIController"
+      primary_controller: "nav2_mppi_controller::MPPIController"
+      goal_distance_threshold: 0.6
+
+      pp_desired_linear_vel: 0.08        # 候选调优：严格限速 0.08 m/s
+      pp_min_lookahead_dist: 0.30       # 候选调优：贴合 0.08m/s
+      pp_lookahead_gain: 2.0            # 前视距离增益保持基线
+      pp_max_angular_vel: 0.8           # 候选调优：放缓旋转抖动
+      pp_max_linear_accel: 0.25         # 候选调优：起步平顺
+      pp_max_angular_accel: 0.8         # 候选调优：角加速度平缓
+      pp_deceleration: 0.25              # 候选调优：到点减速曲线放缓，避免急刹顿挫
+      pp_min_approach_linear_vel: 0.03  # 候选调优：平稳滑入
+      pp_rotate_to_goal_angular_vel: 0.8
+      pp_simulate_ahead_time: 1.0
+      # [安全底线保留] 严格保持基线 0.05m 碰撞裕量，绝不为追求平滑降低安全裕量：
+      pp_max_cost_threshold: 254.0      # LETHAL_OBSTACLE
+      pp_collision_margin: 0.05         # 保持基线 0.05m 安全裕量不变
+      pp_obstacle_slowdown_enabled: false
+      pp_obstacle_slowdown_distance: 1.0
+      pp_obstacle_stop_distance: 0.05
+      pp_align_angle_threshold: 1.5708  # 目标在身后(>90°)先原地转向对准再前进，避免绕大圈
+
+      # [急停联动] 订阅底盘急停状态保持基线
+      estop_enabled: true
+      estop_topic: "e_stop"
+      estop_transient_local: true
+
+      # 以下为 MPPI (primary_controller) 候选测试参数（假设减负方案）
+      time_steps: 20                    # 候选调优：原 30，20*0.1s=2.0s 预测时域
+      model_dt: 0.1
+
+      batch_size: 1800                  # 候选调优：原 5000，目标降低 ARM64 软算周期耗时
+      iteration_count: 1
+
+      temperature: 0.30
+      gamma: 0.015
+
+      motion_model: "DiffDrive"
+
+      vx_max: 0.08                      # 严格限速
+      vx_min: -0.08
+
+      vy_max: 0.0
+      vy_min: 0.0
+
+      wz_max: 0.8
+
+      ax_max: 0.25
+      ax_min: -0.25
+
+      ay_max: 0.0
+      ay_min: 0.0
+
+      az_max: 0.8
+      az_min: -0.8
+
+      vx_std: 0.08                      # 候选调优：降低采样噪声抽搐
+      vy_std: 0.0
+      wz_std: 0.25                      # 候选调优：减少左右晃头
+
+      prune_distance: 1.5
+      transform_tolerance: 0.2
+      visualize: true
+      reset_period: 1.0
+
+      critics:
+        - ConstraintCritic
+        - ObstaclesCritic
+        - CostCritic
+        - PathAlignCritic
+        - PathFollowCritic
+        - PathAngleCritic
+        - GoalCritic
+        - GoalAngleCritic
+        - PreferForwardCritic
+
+      ConstraintCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 4.0
+
+      ObstaclesCritic:
+        enabled: true
+        collision_cost: 100000.0
+        critical_weight: 18.0
+        repulsion_weight: 1.5
+        inflation_radius: 0.50
+        # 必须与本地膨胀层一致
+        cost_scaling_factor: 8.0
+
+        consider_footprint: false
+
+        collision_margin_distance: 0.05
+        cost_power: 1
+
+      CostCritic:
+        enabled: true
+        cost_weight: 3.8
+        cost_power: 1
+        critical_cost: 180.0
+
+      PathAlignCritic:
+        enabled: true
+        cost_weight: 3.5
+        cost_power: 1
+        offset_from_furthest: 20
+        # [短距离目标优化] 1.0m 内关闭，与 GoalCritic 切换半径统一，避免与跟点打架
+        threshold_to_consider: 0.5
+        max_path_occupancy_ratio: 0.05
+
+      PathFollowCritic:
+        enabled: true
+        # 保持窄道内的前向进度，避免低速滞留在膨胀区
+        cost_weight: 5.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+        offset_from_furthest: 5
+
+      PathAngleCritic:
+        enabled: true
+        cost_weight: 2.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+        max_angle_to_furthest: 1.0
+
+      GoalCritic:
+        enabled: true
+        cost_weight: 10.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+
+      GoalAngleCritic:
+        enabled: true
+        cost_weight: 5.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+
+      PreferForwardCritic:
+        enabled: true
+        cost_weight: 5.0
+        cost_power: 1
+        threshold_to_consider: 0.5
+
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      update_frequency: 10.0           # 严格保留 10.0Hz 安全层感知更新基线不变
+      publish_frequency: 5.0           # 候选调优：仅将 DDS 序列化广播从 20Hz 降为 5Hz
+      global_frame: odom
+      robot_base_frame: base_footprint
+      use_sim_time: true
+      transform_tolerance: 0.1
+      rolling_window: true
+      width: 5
+      height: 5
+      resolution: 0.05
+      robot_radius: 0.225     # 机器人半径 0.225 m
+      footprint_padding: 0.0
+      plugins: ["keepout_layer", "safty_layer", "obstacle_layer", "stvl_voxel_layer", "range_sensor_layer", "inflation_layer"]
+
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 8.0
+        inflation_radius: 0.5   # 建议略大于半径 + 安全距离
+      range_sensor_layer:
+        plugin: "aid_costmap_plugin/RangeSensorLayer"
+        enabled: true
+        topics: ["/ultrasonic/range"]
+        phi: 0.35
+        inflate_cone: 0.5
+        clear_threshold: 0.5
+        mark_threshold: 0.5
+        decay_time: 1.0          # 障碍物生命周期（秒），0 表示不自动衰减
+        clear_on_max_reading: true
+        decay_time : 1.0
+      cliff_sensor_layer:
+        plugin: "aid_costmap_plugin/CliffLayer"
+        enabled: true
+        sensor_topics: ["/cliff_front_left", "/cliff_front_right", "/cliff_rear_left", "/cliff_rear_right"]
+
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        observation_sources: scan
+        footprint_clearing_enabled: true
+        max_obstacle_height: 0.75
+        combination_method: 1
+        robot_base_frame: "base_footprint"
+        scan:
+          topic: /scan_undistortion
+          obstacle_max_range: 5.0
+          obstacle_min_range: 0.0
+          raytrace_max_range: 5.0
+          raytrace_min_range: 0.0
+          max_obstacle_height: 0.75
+          min_obstacle_height: 0.0
+          clearing: true
+          marking: true
+          data_type: "LaserScan"
+          inf_is_valid: false
+          observation_persistence: 0.3
+      safty_layer:
+        plugin: "aid_costmap_plugin/SaftyLayer"
+        enabled: false
+        observation_sources: rgbd
+        footprint_clearing_enabled: true
+        max_obstacle_height: 0.75
+        combination_method: 1
+        robot_base_frame: "base_footprint"
+        max_ground_height: 0.03
+        min_ground_height: -0.03
+        rgbd:
+          topic: /aurora_2/points2_filted_ground
+          obstacle_max_range: 5.0
+          obstacle_min_range: 0.0
+          max_ground_height: 0.03
+          min_ground_height: -0.03
+          data_type: "PointCloud2"
+          inf_is_valid: false
+          observation_persistence: 0.3
+      voxel_layer:
+        plugin: "nav2_costmap_2d::VoxelLayer"
+        enabled: true
+        footprint_clearing_enabled: true
+        publish_voxel_map: true
+        origin_z: -0.1
+        z_resolution: 0.1
+        z_voxels: 16
+        max_obstacle_height: 1.35
+        min_obstacle_height: 0.0
+        unknown_threshold: 15
+        mark_threshold: 0
+        observation_sources: rgbd1_mark rgbd2_mark rgbd2_clear
+        combination_method: 1
+        robot_base_frame: "base_footprint"
+        rgbd1_mark:
+          topic: /aurora_1/points2
+          robot_base_frame: "base_footprint"
+          max_obstacle_height: 1.35
+          min_obstacle_height: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.2
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          clearing: true
+          marking: true
+          data_type: "PointCloud2"
+          transport_type: "raw"
+
+        rgbd2_mark:
+          topic: /aurora_2/points2_filted
+          robot_base_frame: "base_footprint"
+          max_obstacle_height: 1.35
+          min_obstacle_height: 0.05
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.25
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          clearing: false
+          marking: true
+          data_type: "PointCloud2"
+          transport_type: "raw"
+        rgbd2_clear:
+          topic: /aurora_2/points2_filted_clean
+          robot_base_frame: "base_footprint"
+          max_obstacle_height: 1.35
+          min_obstacle_height: -0.1
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          clearing: true
+          marking: false
+          data_type: "PointCloud2"
+          transport_type: "raw"
+
+      stvl_voxel_layer:
+        plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
+        enabled:                  true
+        voxel_decay:              3.0   # [防碰撞优化] 动态障碍快速衰减，减少幽灵障碍
+        decay_model:              0     # 0=linear, 1=exponential, -1=persistent
+        voxel_size:               0.05  # meters
+        track_unknown_space:      true  # default space is known
+        mark_threshold:           0     # voxel height
+        update_footprint_enabled: true
+        combination_method:       1     # 1=max, 0=override
+        origin_z:                 0.00   # meters
+        publish_voxel_map:        false # default off
+        transform_tolerance:      0.2   # seconds
+        mapping_mode:             false # default off, saves map not for navigation
+        map_save_duration:        60.0  # default 60s, how often to autosave
+        observation_sources:      rgbd2_mark rgbd1_mark rgbd2_clear rgbd1_clear
+        rgbd1_mark:
+          data_type: PointCloud2
+          topic: /aurora_1/points2
+          transport_type: "raw"        # default raw -No compression-, Options: zlib, draco, zstd
+          marking: true
+          clearing: false
+          obstacle_range: 3.0          # meters
+          min_obstacle_height: 0.00    # default 0, meters
+          max_obstacle_height: 1.35     # default 3, meters
+          expected_update_rate: 0.0    # default 0, if not updating at this rate at least, remove from buffer
+          observation_persistence: 0.0 # default 0, use all measurements taken during now-value, 0=latest
+          inf_is_valid: false          # default false, for laser scans
+          filter: "voxel"              # default passthrough, apply "voxel", "passthrough", or no filter to sensor data, recommend on 
+          voxel_min_points: 0          # default 0, minimum points per voxel for voxel filter
+          clear_after_reading: true    # default false, clear the buffer after the layer gets readings from it
+        rgbd1_clear:
+          data_type: PointCloud2
+          topic: /aurora_1/points2
+          transport_type: "raw"       # default raw -No compression-, Options: zlib, draco, zstd
+          marking: false
+          clearing: true
+          max_z: 3.0                  # default 0, meters
+          min_z: 0.0                  # default 10, meters
+          min_obstacle_height: 0.0     # default 0, meters
+          max_obstacle_height: 1.50    # default 3, meters
+          vertical_fov_angle:  0.91  # 51 deg, radians
+          vertical_fov_padding: 0.1 # default 0, radians, additional padding to vertical FOV for frustum culling
+          horizontal_fov_angle: 1.2915 # 74 deg, radians
+          decay_acceleration: 1.0    # default 0, 1/s^2. If laser scanner MUST be 0
+          model_type: 0                # default 0, model type for frustum. 0=depth camera, 1=3d lidar like VLP16 or similar
+          filter: "voxel"
+        rgbd2_mark:
+          data_type: PointCloud2
+          topic: /aurora_2/points2_filted
+          transport_type: "raw"        # default raw -No compression-, Options: zlib, draco, zstd
+          marking: true
+          clearing: false
+          obstacle_range: 1.5          # meters
+          min_obstacle_height: 0.0     # default 0, meters
+          max_obstacle_height: 0.75     # default 3, meters
+          expected_update_rate: 0.0    # default 0, if not updating at this rate at least, remove from buffer
+          observation_persistence: 0.0 # default 0, use all measurements taken during now-value, 0=latest
+          inf_is_valid: false          # default false, for laser scans
+          filter: "voxel"              # default passthrough, apply "voxel", "passthrough", or no filter to sensor data, recommend on 
+          voxel_min_points: 0          # default 0, minimum points per voxel for voxel filter
+          clear_after_reading: true    # default false, clear the buffer after the layer gets readings from it
+        rgbd2_clear:
+          data_type: PointCloud2
+          topic: /aurora_2/points2_filted_clean
+          transport_type: "raw"       # default raw -No compression-, Options: zlib, draco, zstd
+          marking: false
+          clearing: true
+          max_z: 3.0                  # default 0, meters
+          min_z: 0.0                  # default 10, meters
+          min_obstacle_height: 0.0     # default 0, meters
+          max_obstacle_height: 1.50    # default 3, meters
+          vertical_fov_angle:  0.91  # 51 deg, radians
+          vertical_fov_padding: 0.1 # default 0, radians, additional padding to vertical FOV for frustum culling
+          horizontal_fov_angle: 1.2915 # 74 deg, radians
+          decay_acceleration: 1.0    # default 0, 1/s^2. If laser scanner MUST be 0
+          model_type: 0                # default 0, model type for frustum. 0=depth camera, 1=3d lidar like VLP16 or similar
+          filter: "voxel"
+      
+      keepout_layer:
+        plugin: "aid_costmap_plugin/KeepoutLayer"
+        enabled: true
+        filter_info_topic: "/costmap_filter_info"
+
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: true
+      always_send_full_costmap: true
+
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      update_frequency: 1.0
+      publish_frequency: 1.0
+      global_frame: map
+      robot_base_frame: base_footprint
+      use_sim_time: true
+      transform_tolerance: 0.3
+      resolution: 0.05
+      robot_radius: 0.225     # 机器人半径 0.225 m
+      footprint_padding: 0.0
+      plugins: ["static_layer", "keepout_layer" , "obstacle_layer", "stvl_voxel_layer", "inflation_layer"]
+
+      track_unknown_space: true
+      unknown_cost_value: 255
+      trinary_costmap: true
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        observation_sources: scan
+        combination_method: 1     # 1=max，不会覆盖static_layer的未知区域
+        footprint_clearing_enabled: true
+        scan:
+          topic: /scan_undistortion
+          max_obstacle_height: 1.3
+          clearing: true
+          marking: true
+          data_type: "LaserScan"
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+      voxel_layer:
+        plugin: "nav2_costmap_2d::VoxelLayer"
+        enabled: true
+        footprint_clearing_enabled: true
+        publish_voxel_map: true
+        origin_z: -0.1
+        z_resolution: 0.1
+        z_voxels: 16
+        max_obstacle_height: 1.35
+        min_obstacle_height: 0.0
+        unknown_threshold: 15
+        mark_threshold: 0
+        observation_sources: rgbd1_mark rgbd2_mark rgbd2_clear
+        combination_method: 1
+        robot_base_frame: "base_footprint"
+        rgbd1_mark:
+          topic: /aurora_1/points2
+          robot_base_frame: "base_footprint"
+          max_obstacle_height: 1.35
+          min_obstacle_height: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          clearing: true
+          marking: true
+          data_type: "PointCloud2"
+          transport_type: "raw"
+
+        rgbd2_mark:
+          topic: /aurora_2/points2_filted
+          robot_base_frame: "base_footprint"
+          max_obstacle_height: 0.75
+          min_obstacle_height: 0.05
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.25
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          clearing: false
+          marking: true
+          data_type: "PointCloud2"
+          transport_type: "raw"
+        rgbd2_clear:
+          topic: /aurora_2/points2_filted_clean
+          robot_base_frame: "base_footprint"
+          max_obstacle_height: 0.75
+          min_obstacle_height: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          clearing: true
+          marking: false
+          data_type: "PointCloud2"
+          transport_type: "raw"
+
+      stvl_voxel_layer:
+        plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
+        enabled:                  true
+        voxel_decay:              10.0  # seconds if linear, e^n if exponential
+        decay_model:              0     # 0=linear, 1=exponential, -1=persistent
+        voxel_size:               0.05  # meters
+        track_unknown_space:      true  # default space is known
+        mark_threshold:           0     # voxel height
+        update_footprint_enabled: true
+        combination_method:       1     # 1=max, 0=override
+        origin_z:                 0.00   # meters
+        publish_voxel_map:        false # default off
+        transform_tolerance:      0.3   # seconds
+        mapping_mode:             false # default off, saves map not for navigation
+        map_save_duration:        60.0  # default 60s, how often to autosave
+        observation_sources:      rgbd2_mark rgbd1_mark rgbd2_clear rgbd1_clear
+        rgbd1_mark:
+          data_type: PointCloud2
+          topic: /aurora_1/points2
+          transport_type: "raw"        # default raw -No compression-, Options: zlib, draco, zstd
+          marking: true
+          clearing: false
+          obstacle_range: 3.0          # meters
+          min_obstacle_height: 0.00    # default 0, meters
+          max_obstacle_height: 1.35     # default 3, meters
+          expected_update_rate: 0.0    # default 0, if not updating at this rate at least, remove from buffer
+          observation_persistence: 0.0 # default 0, use all measurements taken during now-value, 0=latest
+          inf_is_valid: false          # default false, for laser scans
+          filter: "voxel"              # default passthrough, apply "voxel", "passthrough", or no filter to sensor data, recommend on 
+          voxel_min_points: 0          # default 0, minimum points per voxel for voxel filter
+          clear_after_reading: true    # default false, clear the buffer after the layer gets readings from it
+        rgbd1_clear:
+          data_type: PointCloud2
+          topic: /aurora_1/points2
+          transport_type: "raw"       # default raw -No compression-, Options: zlib, draco, zstd
+          marking: false
+          clearing: true
+          max_z: 3.0                  # default 0, meters
+          min_z: 0.0                  # default 10, meters
+          min_obstacle_height: 0.0     # default 0, meters
+          max_obstacle_height: 1.50    # default 3, meters
+          vertical_fov_angle:  0.91  # 51 deg, radians
+          vertical_fov_padding: 0.1 # default 0, radians, additional padding to vertical FOV for frustum culling
+          horizontal_fov_angle: 1.2915 # 74 deg, radians
+          decay_acceleration: 1.0    # default 0, 1/s^2. If laser scanner MUST be 0
+          model_type: 0                # default 0, model type for frustum. 0=depth camera, 1=3d lidar like VLP16 or similar
+          filter: "voxel"
+        rgbd2_mark:
+          data_type: PointCloud2
+          topic: /aurora_2/points2_filted
+          transport_type: "raw"        # default raw -No compression-, Options: zlib, draco, zstd
+          marking: true
+          clearing: false
+          obstacle_range: 1.5          # meters
+          min_obstacle_height: 0.0     # default 0, meters
+          max_obstacle_height: 0.75     # default 3, meters
+          expected_update_rate: 0.0    # default 0, if not updating at this rate at least, remove from buffer
+          observation_persistence: 0.0 # default 0, use all measurements taken during now-value, 0=latest
+          inf_is_valid: false          # default false, for laser scans
+          filter: "voxel"              # default passthrough, apply "voxel", "passthrough", or no filter to sensor data, recommend on 
+          voxel_min_points: 0          # default 0, minimum points per voxel for voxel filter
+          clear_after_reading: true    # default false, clear the buffer after the layer gets readings from it
+        rgbd2_clear:
+          data_type: PointCloud2
+          topic: /aurora_2/points2_filted_clean
+          transport_type: "raw"       # default raw -No compression-, Options: zlib, draco, zstd
+          marking: false
+          clearing: true
+          max_z: 3.0                  # default 0, meters
+          min_z: 0.0                  # default 10, meters
+          min_obstacle_height: 0.0     # default 0, meters
+          max_obstacle_height: 1.50    # default 3, meters
+          vertical_fov_angle:  0.91  # 51 deg, radians
+          vertical_fov_padding: 0.1 # default 0, radians, additional padding to vertical FOV for frustum culling
+          horizontal_fov_angle: 1.2915 # 74 deg, radians
+          decay_acceleration: 1.0    # default 0, 1/s^2. If laser scanner MUST be 0
+          model_type: 0                # default 0, model type for frustum. 0=depth camera, 1=3d lidar like VLP16 or similar
+          filter: "voxel"
+      
+      static_layer:
+        plugin: "aid_costmap_plugin/StaticLayer"
+        map_subscribe_transient_local: true
+        footprint_clearing_enabled: true
+        track_unknown_space: true
+        trinary_costmap: true
+        unknown_cost_value: 255
+        lethal_cost_threshold: 100
+        map_topic: "/map"          # 探索启动时由 navigation2.launch.py 改写为 /mapping_map
+      keepout_layer:
+        plugin: "aid_costmap_plugin/KeepoutLayer"
+        enabled: true
+        filter_info_topic: "/costmap_filter_info"
+
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 6.0
+        inflation_radius: 0.5
+      always_send_full_costmap: true
+      
+
+map_server:
+  ros__parameters:
+    use_sim_time: true
+    # Overridden in launch by the "map" launch configuration or provided default value.
+    # To use in yaml, remove the default "map" value in the tb3_simulation_launch.py file & provide full path to map below.
+    yaml_filename: ""
+
+map_saver:
+  ros__parameters:
+    use_sim_time: true
+    save_map_timeout: 5.0
+    free_thresh_default: 0.25
+    occupied_thresh_default: 0.65
+    map_subscribe_transient_local: true
+
+costmap_filter_info_server:
+  ros__parameters:
+    use_sim_time: true
+    type: 0
+    filter_info_topic: "/costmap_filter_info"
+    mask_topic: "/keepout_filter_map"
+    base: 0.0
+    multiplier: 1.0
+
+planner_server:
+  ros__parameters:
+    use_sim_time: true
+    planner_plugins: ["GridBased"]
+
+    GridBased:
+      plugin: "nav2_smac_planner/SmacPlanner2D" # In Iron and older versions, "/" was used instead of "::"
+      tolerance: 0.25                      # tolerance for planning if unable to reach exact pose, in meters
+      downsample_costmap: false             # whether or not to downsample the map
+      downsampling_factor: 1                # multiplier for the resolution of the costmap layer (e.g. 2 on a 5cm costmap would be 10cm)
+      allow_unknown: true                   # allow traveling in unknown space for exploration
+      max_iterations: 1000000               # maximum total iterations to search for before failing (in case unreachable), set to -1 to disable
+      max_on_approach_iterations: 1000      # maximum number of iterations to attempt to reach goal once in tolerance
+      max_planning_time: 2.0                # max time in s for planner to plan, smooth
+      cost_travel_multiplier: 3.0           # 空旷区优先生成远离障碍的路径，窄道无替代路线时仍可通过
+      use_final_approach_orientation: false # Whether to set the final path pose at the goal's orientation to the requested orientation (false) or in line with the approach angle so the robot doesn't rotate to heading (true)
+      smoother:
+        max_iterations: 1000
+        w_smooth: 0.3
+        w_data: 0.2
+        tolerance: 1.0e-10
+
+smoother_server:
+  ros__parameters:
+    use_sim_time: true
+    costmap_topic: global_costmap/costmap_raw
+    footprint_topic: global_costmap/published_footprint
+    robot_base_frame: base_footprint
+    transform_tolerance: 0.1
+    smoother_plugins: ["simple_smoother"]
+    simple_smoother:
+      plugin: "nav2_smoother::SimpleSmoother"
+      tolerance: 1.0e-10
+      do_refinement: true
+      refinement_num: 2
+      max_its: 1000
+      w_data: 0.2
+      w_smooth: 0.3
+      enforce_path_inversion: true
+
+behavior_server:
+  ros__parameters:
+    use_sim_time: true
+    costmap_topic: local_costmap/costmap_raw
+    footprint_topic: local_costmap/published_footprint
+    cycle_frequency: 10.0
+    behavior_plugins: ["spin", "backup", "drive_on_heading", "assisted_teleop", "wait"]
+    spin:
+      plugin: "nav2_behaviors/Spin"
+    backup:
+      plugin: "nav2_behaviors/BackUp"
+    drive_on_heading:
+      plugin: "nav2_behaviors/DriveOnHeading"
+    wait:
+      plugin: "nav2_behaviors/Wait"
+    assisted_teleop:
+      plugin: "nav2_behaviors/AssistedTeleop"
+    global_frame: odom
+    robot_base_frame: base_footprint
+    transform_tolerance: 0.3
+    simulate_ahead_time: 1.0
+    max_rotational_vel: 1.0
+    min_rotational_vel: 0.4
+    rotational_acc_lim: 3.2
+
+robot_state_publisher:
+  ros__parameters:
+    use_sim_time: true
+
+waypoint_follower:
+  ros__parameters:
+    use_sim_time: true
+    loop_rate: 20
+    stop_on_failure: false
+    waypoint_task_executor_plugin: "wait_at_waypoint"
+    wait_at_waypoint:
+      plugin: "aid_waypoint_followe::WaitAtWaypoint"
+      enabled: true
+      waypoint_pause_duration: 200
+
+velocity_smoother:
+  ros__parameters:
+    use_sim_time: true
+    smoothing_frequency: 20.0
+    scale_velocities: false
+    max_velocity: [0.08, 0.0, 0.8]  # 候选调优：线速度上限 0.08 m/s
+    min_velocity: [-0.08, 0.0, -0.8]  # 候选调优：反向线速度下限
+    max_accel: [0.25, 0.0, 0.8]     # 候选调优：起步加速度更平缓
+    max_decel: [-0.25, 0.0, -0.8]    # 候选调优：减速度更平顺，消除急停点头
+    odom_topic: "odom"
+    odom_duration: 0.1
+    deadband_velocity: [0.005, 0.0, 0.01]
+    velocity_timeout: 1.0
+
+cloud_filter_up_rgbd_node:
+  ros__parameters:
+    use_sim_time: false
+    is_yaml_param: true
+    sub_map_topic: "global_map_cloud"
+    pub_frame: "base_footprint"    # base_footprint or front_livox
+    cloud_frame: "depth_camera_link_2"
+    sub_cloud_topic: "aurora_2/points2"   #/cloud_points_undistort_front
+    pub_cloud_topic: "aurora_2/points2_filted"
+    odom_topic: "/odom"
+    is_remove_ground: true
+    ground_thresh: 0.03  # 去除地面厚度
+    ground_curvature_threshold: 0.03  # 去除地面曲率阈值
+    curvature_k_search: 30  # 曲率法线估计邻域点数(KSearch)
+    is_filter_blind_area: true
+    
+    blind_area_max_point: [0.22, 0.22, 1.05]
+    blind_area_min_point: [-0.22, -0.22, 0.20]
+    is_filter_body_cloud: false
+    roi_max_point: [0.2, 0.05, 0.3]
+    roi_min_point: [-0.2, -0.05, 0.1]
+    voxel_grid_size: 0.025
+    diff_distance_threshold: 0.05
+    is_filter_ramp: false
+    ramp_voxel_grid_size: 0.05
+    pmf_cell_size: 0.025
+    pmf_max_window_size: 6
+    pmf_slope: 0.04
+    pmf_initial_distance: 0.005
+    pmf_max_distance: 0.025
+    base_max_x: 1.5  # 限定pub_frame 下的点云范围
+    base_max_y: 0.7
+    base_min_y: -0.7
+    rectangles: ["rectangle1","rectangle2"]
+    rectangle1:
+      x_min: 47.2
+      z_min: -2.0
+      x_max: 53.0
+      y_max: 14.0
+      z_max: 1.5
+    rectangle2:
+      x_min: 13.1
+      y_min: 38.3
+      z_min: 0.0
+      x_max: 17.8
+      y_max: 63.7
+      z_max: 3.0
+
+cloud_filter_down_rgbd_node:
+  ros__parameters:
+    use_sim_time: false
+    is_yaml_param: true
+    sub_map_topic: "global_map_cloud"
+    pub_frame: "base_footprint"    # base_footprint or front_livox
+    cloud_frame: "depth_camera_link"
+    sub_cloud_topic: "aurora_1/points2"   #/cloud_points_undistort_front
+    pub_cloud_topic: "aurora_1/points2_filted"
+    odom_topic: "/odom"
+    is_remove_ground: false
+    ground_thresh: 0.02  # 去除地面厚度
+    ground_curvature_threshold: 0.02  # 去除地面曲率阈值
+    curvature_k_search: 30  # 曲率法线估计邻域点数(KSearch)
+    is_filter_blind_area: true
+    
+    blind_area_max_point: [0.2, 0.06, 0.16]
+    blind_area_min_point: [0.15, 0.0, 0.10]
+    is_filter_body_cloud: false
+    roi_max_point: [0.2, 0.05, 0.3]
+    roi_min_point: [-0.2, -0.05, 0.1]
+    voxel_grid_size: 0.025
+    diff_distance_threshold: 0.05
+    is_filter_ramp: false
+    ramp_voxel_grid_size: 0.05
+
+
+    pmf_cell_size: 0.025
+    pmf_max_window_size: 6
+    pmf_slope: 0.03
+    pmf_initial_distance: 0.01
+    pmf_max_distance: 0.01
+
+    base_max_x: 2.0  # 限定pub_frame 下的点云范围
+    base_max_y: 1.0
+    base_min_y: -1.0
+    rectangles: ["rectangle1","rectangle2"]
+    rectangle1:
+      x_min: 47.2
+      z_min: -2.0
+      x_max: 53.0
+      y_max: 14.0
+      z_max: 1.5
+    rectangle2:
+      x_min: 13.1
+      y_min: 38.3
+      z_min: 0.0
+      x_max: 17.8
+      y_max: 63.7
+      z_max: 3.0
+
+collision_monitor:
+  ros__parameters:
+    use_sim_time: false
+    base_frame_id: "base_footprint"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_remote_ctrl"
+    cmd_vel_out_topic: "cmd_vel_remote_ctrl_safe"
+    state_topic: "collision_monitor_state"
+    transform_tolerance: 0.5
+    source_timeout: 5.0
+    base_shift_correction: True
+    stop_pub_timeout: 2.0
+    # Polygons represent zone geometry
+    polygons: ["FootprintApproach", "SafetyZone"]
+    FootprintApproach:
+      type: "polygon"
+      footprint_topic: "/local_costmap/published_footprint"
+      action_type: "approach"
+      min_points: 4
+      visualize: True
+      enabled: True
+      # Slow down when within this zone
+      approach_time_before_collision: 2.0  # time to collision (seconds)
+    SafetyZone:
+      type: "circle"
+      action_type: "approach"
+      radius: 0.25
+      visualize: True
+      enabled: True
+      # Allow backing away: only intervene when time-to-collision is small
+      approach_time_before_collision: 0.5
+    observation_sources: ["scan", "pointcloud"]
+    scan:
+      type: "scan"
+      topic: "/scan"
+      min_height: 0.05
+      max_height: 2.0
+      enabled: True
+    pointcloud:
+      type: "pointcloud"
+      topic: "/aurora_2/points2_filted"
+      min_height: 0.05
+      max_height: 1.5
+      enabled: True
+      obstacles_angle: 1.5708  # 90 degrees, range of angles to check

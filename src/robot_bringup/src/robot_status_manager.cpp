@@ -897,7 +897,7 @@ class StatusManagerNode : public rclcpp::Node {
     response->success = false;
   }
   bool WaitForNavigationActive() {
-    for (int attempt = 0; attempt < 12 && rclcpp::ok(); ++attempt) {
+    for (int attempt = 0; attempt < 60 && rclcpp::ok(); ++attempt) {
       if (QueryNavigationActivity() == NavigationActivity::kActive) {
         return true;
       }
@@ -908,7 +908,7 @@ class StatusManagerNode : public rclcpp::Node {
   }
 
   bool WaitForNavigationInactive() {
-    for (int attempt = 0; attempt < 12 && rclcpp::ok(); ++attempt) {
+    for (int attempt = 0; attempt < 30 && rclcpp::ok(); ++attempt) {
       if (QueryNavigationActivity() == NavigationActivity::kInactive) {
         return true;
       }
@@ -1220,6 +1220,61 @@ class StatusManagerNode : public rclcpp::Node {
   bool ModeSet(std::string status) {
     bool run_status = false;
     if (slam_status_ == "fault") {
+      if (status == "clear_fault" || status == "recover" || status == "idle") {
+        RCLCPP_WARN(get_logger(),
+                    "Explicit recovery from fault state requested (action: %s)",
+                    status.c_str());
+
+        // 1. 保留真实进程状态，必须在确认目标取消与进程完全退出后方可切换
+        if (rrt_running_) {
+          if (!StopAutonomousExploration()) {
+            RCLCPP_ERROR(get_logger(),
+                         "Fault recovery rejected: could not confirm RRT stopped and exploration disabled; retaining fault state");
+            return false;
+          }
+        }
+
+        if (navigation_exploration_profile_) {
+          if (!StopLaunch(navigation_launch_file)) {
+            RCLCPP_ERROR(get_logger(),
+                         "Fault recovery rejected: could not confirm exploration Nav2 stopped; retaining fault state");
+            return false;
+          }
+          navigation_exploration_profile_ = false;
+        }
+
+        if (autonomous_mapping_launch_running_ || !active_mapping_launch_file_.empty()) {
+          if (!StopActiveMappingLaunch()) {
+            RCLCPP_ERROR(get_logger(),
+                         "Fault recovery rejected: could not confirm mapping launch stopped; retaining fault state");
+            return false;
+          }
+        }
+
+        const auto nav_activity = QueryNavigationActivity();
+        if (nav_activity == NavigationActivity::kActive) {
+          if (!PauseNavigationSafely()) {
+            RCLCPP_ERROR(get_logger(),
+                         "Fault recovery rejected: could not pause and confirm Nav2 inactive; retaining fault state");
+            return false;
+          }
+        }
+
+        // 2. 确认全部进程退出后，重置标志并安全置为中立 idle 态
+        // 绝对禁止在未运行实际定位启动链的情况下假定 localization 模式
+        autonomous_mapping_active_ = false;
+        autonomous_mapping_launch_running_ = false;
+        navigation_exploration_profile_ = false;
+        rrt_running_ = false;
+        control_model_ = "idle";
+        slam_status_ = "idle";
+
+        RCLCPP_INFO(get_logger(),
+                    "Fault state safely cleared: all background processes confirmed stopped, entered verified 'idle' mode. "
+                    "To enter localization, explicitly trigger the localization launch chain.");
+        TimerCallback();
+        return true;
+      }
       RCLCPP_ERROR(get_logger(),
                    "Mode change rejected while stack state is faulted; "
                    "inspect running processes and recover explicitly first");

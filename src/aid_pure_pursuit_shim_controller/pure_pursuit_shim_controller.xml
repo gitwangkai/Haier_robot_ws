@@ -1,0 +1,5 @@
+<library path="aid_pure_pursuit_shim_controller">
+  <class name="aid_pure_pursuit_shim_controller::PurePursuitShimController" type="aid_pure_pursuit_shim_controller::PurePursuitShimController" base_class_type="nav2_core::Controller">
+    <description>Reimplemented event-latched e-stop and bounded pursuit shim candidate.</description>
+  </class>
+</library>
