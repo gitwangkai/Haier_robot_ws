@@ -1,0 +1,127 @@
+diff --git a/src/uart_bms/launch/uart_bms.launch.py b/src/uart_bms/launch/uart_bms.launch.py
+index 89017d3..7970d8a 100644
+--- a/src/uart_bms/launch/uart_bms.launch.py
++++ b/src/uart_bms/launch/uart_bms.launch.py
+@@ -1,5 +1,6 @@
+ import array
+ import fcntl
++import math
+ import os
+ import select
+ import termios
+@@ -7,7 +8,7 @@ import time
+ 
+ from ament_index_python.packages import get_package_share_directory
+ from launch import LaunchDescription
+-from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction
++from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, TimerAction
+ from launch.substitutions import LaunchConfiguration
+ from launch_ros.actions import Node
+ 
+@@ -128,7 +129,7 @@ def _probe(fd, request, validator, timeout, use_dtr, tx_active_high,
+ 
+ 
+ def _detect_protocol(serial_port, baud_rate, timeout, retries, use_dtr,
+-                     tx_active_high, pre_tx_delay, post_tx_delay):
++                     tx_active_high, pre_tx_delay, post_tx_delay, deadline=None):
+     fd = os.open(serial_port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+     try:
+         _configure_serial(fd, baud_rate)
+@@ -141,8 +142,11 @@ def _detect_protocol(serial_port, baud_rate, timeout, retries, use_dtr,
+         )
+         for _ in range(retries):
+             for protocol, request, validator in probes:
++                remaining = timeout if deadline is None else deadline - time.monotonic()
++                if remaining <= 0:
++                    return None
+                 if _probe(
+-                        fd, request, validator, timeout, use_dtr,
++                        fd, request, validator, min(timeout, remaining), use_dtr,
+                         tx_active_high, pre_tx_delay, post_tx_delay):
+                     return protocol
+         return None
+@@ -155,18 +159,50 @@ def _detect_protocol(serial_port, baud_rate, timeout, retries, use_dtr,
+         os.close(fd)
+ 
+ 
+-def _launch_selected_driver(context, config_file):
++def _retry_startup(context, config_file, deadline, interval, reason):
++    remaining = deadline - time.monotonic()
++    if remaining <= 0:
++        return [LogInfo(msg=f'BMS startup timed out; driver NOT started: {reason}')]
++    return [
++        LogInfo(msg=f'BMS not ready; retrying startup: {reason}'),
++        TimerAction(period=min(interval, remaining), actions=[OpaqueFunction(
++            function=_launch_selected_driver,
++            kwargs={'config_file': config_file, 'deadline': deadline},
++        )]),
++    ]
++
++
++def _launch_selected_driver(context, config_file, deadline=None):
+     protocol = LaunchConfiguration('protocol').perform(context).lower()
+     serial_port = LaunchConfiguration('serial_port').perform(context)
+     log_level = LaunchConfiguration('log_level').perform(context)
++    if protocol not in ('auto', 'legacy', 'kvms'):
++        return [LogInfo(msg=f'Unsupported BMS protocol: {protocol}')]
++    try:
++        startup_timeout = float(LaunchConfiguration('startup_timeout').perform(context))
++        interval = float(LaunchConfiguration('startup_retry_interval').perform(context))
++        probe_timeout = float(LaunchConfiguration('detect_timeout').perform(context))
++        probe_retries = int(LaunchConfiguration('detect_retries').perform(context))
++        if (not math.isfinite(startup_timeout) or not 0 < startup_timeout <= 120 or
++                not math.isfinite(interval) or not 0.1 <= interval <= 10):
++            raise ValueError('startup_timeout must be (0,120], retry interval [0.1,10]')
++        if not math.isfinite(probe_timeout) or not 0 < probe_timeout <= 5 or not 1 <= probe_retries <= 5:
++            raise ValueError('detect_timeout must be (0,5], detect_retries [1,5]')
++    except ValueError as error:
++        return [LogInfo(msg=f'Invalid BMS startup settings: {error}')]
++    if deadline is None:
++        deadline = time.monotonic() + startup_timeout
++    if time.monotonic() >= deadline or not os.path.exists(serial_port):
++        return _retry_startup(context, config_file, deadline, interval,
++                             f'serial device unavailable: {serial_port}')
+ 
+     if protocol == 'auto':
+         try:
+             protocol = _detect_protocol(
+                 serial_port=serial_port,
+                 baud_rate=int(LaunchConfiguration('baud_rate').perform(context)),
+-                timeout=float(LaunchConfiguration('detect_timeout').perform(context)),
+-                retries=int(LaunchConfiguration('detect_retries').perform(context)),
++                timeout=probe_timeout,
++                retries=probe_retries,
+                 use_dtr=_as_bool(
+                     LaunchConfiguration('rs485_use_dtr_direction').perform(context)),
+                 tx_active_high=_as_bool(
+@@ -175,9 +211,18 @@ def _launch_selected_driver(context, config_file):
+                     LaunchConfiguration('rs485_pre_tx_delay_us').perform(context)) / 1e6,
+                 post_tx_delay=int(
+                     LaunchConfiguration('rs485_post_tx_delay_us').perform(context)) / 1e6,
++                deadline=deadline,
+             )
+-        except (OSError, RuntimeError, ValueError) as error:
+-            return [LogInfo(msg=f'BMS protocol detection failed: {error}')]
++        except (OSError, RuntimeError, ValueError, OverflowError) as error:
++            return _retry_startup(context, config_file, deadline, interval,
++                                 f'protocol detection failed: {error}')
++        if protocol is None:
++            return _retry_startup(context, config_file, deadline, interval,
++                                 'no valid BMS response')
++
++    if time.monotonic() >= deadline:
++        return _retry_startup(context, config_file, deadline, interval,
++                             'protocol probe finished after startup deadline')
+ 
+     executables = {
+         'legacy': 'uart_bms_node',
+@@ -213,6 +258,9 @@ def generate_launch_description():
+         DeclareLaunchArgument('baud_rate', default_value='9600'),
+         DeclareLaunchArgument('detect_timeout', default_value='0.8'),
+         DeclareLaunchArgument('detect_retries', default_value='2'),
++        DeclareLaunchArgument('startup_timeout', default_value='30.0',
++                              description='Startup retry budget in seconds; a running probe may finish after it'),
++        DeclareLaunchArgument('startup_retry_interval', default_value='2.0'),
+         DeclareLaunchArgument('rs485_use_dtr_direction', default_value='true'),
+         DeclareLaunchArgument('rs485_tx_active_high', default_value='false'),
+         DeclareLaunchArgument('rs485_pre_tx_delay_us', default_value='10000'),
