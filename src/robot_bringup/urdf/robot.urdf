@@ -81,6 +81,15 @@
   <link name="depth_camera_link"> 
   </link>
 
+  <joint name="depth_down_camera_rgb_joint" type="fixed">
+    <parent link="depth_camera_link"/>
+    <child link="rgb_camera_link"/>
+    <origin xyz="-0.00996091 0.000353802 0.000699451" rpy="0.00104017 0.00290796 -0.00547322"/>
+  </joint>
+
+  <link name="rgb_camera_link"> 
+  </link>
+
 
   <joint name="depth_up_camera_body_calib_joint" type="fixed">
     <parent link="base_footprint"/>
@@ -98,6 +107,15 @@
   </joint>
 
   <link name="depth_camera_link_2"> 
+  </link>
+
+  <joint name="depth_up_camera_rgb_joint" type="fixed">
+    <parent link="depth_camera_link_2"/>
+    <child link="rgb_camera_link_2"/>
+    <origin xyz="-0.00996091 0.000353802 0.000699451" rpy="0.00104017 0.00290796 -0.00547322"/>
+  </joint>
+
+  <link name="rgb_camera_link_2"> 
   </link>
   <joint name="rear_camera_body_joint" type="fixed">
     <parent link="base_footprint"/>
@@ -148,3 +166,4 @@
     <origin xyz="-0.2 0.15 0.0" rpy="0 0 0"/>
   </joint>
 </robot>
+
