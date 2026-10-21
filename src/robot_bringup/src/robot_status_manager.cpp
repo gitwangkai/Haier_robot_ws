@@ -59,6 +59,10 @@
 #include "std_srvs/srv/trigger.hpp"
 #include "std_srvs/srv/set_bool.hpp"
 #include "robot_bringup/map_utils.hpp"
+#include "robot_bringup/map_save_transaction.hpp"
+#include <yaml-cpp/yaml.h>
+#include <fstream>
+#include <nlohmann/json.hpp>
 
 #include "glog/logging.h"
 #include <filesystem>
@@ -100,6 +104,10 @@ class StatusManagerNode : public rclcpp::Node {
       status_change_server_;
   rclcpp::Service<aid_robot_msgs::srv::MapOperation>::SharedPtr
       map_save_server_;
+  rclcpp::Service<aid_robot_msgs::srv::MapOperation>::SharedPtr
+      map_save_evidence_server_;
+  const std::string map_save_instance_ = std::to_string(::getpid()) + "_" +
+      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
   rclcpp::Client<aid_robot_msgs::srv::ControlLaunch>::SharedPtr   
    start_launch_client_;
   rclcpp::Client<aid_robot_msgs::srv::ControlLaunch>::SharedPtr
@@ -380,13 +388,21 @@ class StatusManagerNode : public rclcpp::Node {
       return false;
     }
     auto result = write_state_client_->async_send_request(request);
-    // Nav2 can take more than five seconds to shut down its lifecycle nodes.
-    // Wait for the launch manager to confirm the process group has exited.
+    // Serialization can take longer than the default service wait.
     if (rclcpp::spin_until_future_complete(node_, result,
                                            std::chrono::seconds(30)) ==
         rclcpp::FutureReturnCode::SUCCESS) {
+      const auto service_response = result.get();
+      if (!service_response) {
+        RCLCPP_ERROR(get_logger(), "Cartographer returned no WriteState response");
+        return false;
+      }
       RCLCPP_INFO_STREAM(rclcpp::get_logger("write_state_client"),
-                         "message:" << result.get()->status.message);
+                         "message:" << service_response->status.message);
+      if (service_response->status.code != 0) {
+        RCLCPP_ERROR(get_logger(), "Cartographer rejected WriteState");
+        return false;
+      }
     } else {
       RCLCPP_ERROR(rclcpp::get_logger("write_state_client"),
                    "Failed to call service write_state");
@@ -746,10 +762,46 @@ class StatusManagerNode : public rclcpp::Node {
     return stopped;
   }
 
+  void MapSaveEvidenceCallback(
+      const std::shared_ptr<aid_robot_msgs::srv::MapOperation::Request> request,
+      std::shared_ptr<aid_robot_msgs::srv::MapOperation::Response> response) {
+    try {
+      const char *home = std::getenv("HOME");
+      const auto directory = robot_bringup::MapDirectory(home ? home : "");
+      const auto basename = robot_bringup::MapSaveBasename(request->map_file_name);
+      nlohmann::json data = {
+          {"guardVersion", 1}, {"instance", map_save_instance_},
+          {"mapDirectory", directory}, {"filePath", directory + "/" + basename},
+          {"slamStatus", slam_status_}, {"controlModel", control_model_},
+          {"runtimeMap", map_filename_}, {"poseFresh", HasFreshRobotPose()},
+          {"evidence", "filesystem_stat"}};
+      for (const auto *extension : {"pbstream", "yaml", "pgm"}) {
+        const auto file = robot_bringup::InspectMapFile(directory + "/" + basename + "." + extension);
+        data["files"][extension] = {
+            {"exists", file.exists}, {"regular", file.regular}, {"bytes", file.bytes}};
+      }
+      response->success = true;
+      response->message = data.dump();
+    } catch (const std::exception &error) {
+      response->success = false;
+      response->message = error.what();
+    }
+  }
+
   void SaveMapCallback(
       const std::shared_ptr<aid_robot_msgs::srv::MapOperation::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::MapOperation::Response> response) {
     if (slam_status_ == "mapping") {
+      std::unique_ptr<robot_bringup::MapSaveTransaction> save;
+      try {
+        const char *home = std::getenv("HOME");
+        save = std::make_unique<robot_bringup::MapSaveTransaction>(
+            home ? home : "", request->map_file_name);
+      } catch (const std::exception &error) {
+        response->success = false;
+        response->message = error.what();
+        return;  // Reject before finishing trajectories or changing mode.
+      }
       if (!HasFreshRobotPose()) {
         has_saved_localization_pose_ = false;
         response->success = false;
@@ -797,8 +849,8 @@ class StatusManagerNode : public rclcpp::Node {
         return;
       }
 
-      if (CartographerSaveMap(request->map_file_name) == false) {
-        response->message = "cartographer save map file name failed";
+      if (CartographerSaveMap(save->staged_request()) == false) {
+        response->message = "cartographer save failed; staging retained: " + save->staged_stem();
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            response->message);
         response->success = false;
@@ -818,20 +870,12 @@ class StatusManagerNode : public rclcpp::Node {
         }
         return;
       }
-      std::string pbstream_file =
-          std::getenv("HOME") + request->map_file_name + ".pbstream";
-      std::string map_file =
-          std::getenv("HOME") + request->map_file_name;
+      std::string pbstream_file = save->staged_stem() + ".pbstream";
+      std::string map_file = save->staged_stem();
       if (robot_bringup::PbstreamToRosMap(pbstream_file, map_file, 0.05) == false) {
-        response->message = "convert pbstream to ros map failed";
+        response->message = "convert pbstream failed; staging retained: " + save->staged_stem();
         RCLCPP_INFO_STREAM(rclcpp::get_logger("robot_status_manager"),
                            response->message);
-        //delete  .pbstream file
-        if(std::remove(pbstream_file.c_str())!=0){
-          RCLCPP_ERROR(rclcpp::get_logger("robot_status_manager"),
-                   "delete pbstream file failed");
-        }
-
         if (!StopActiveMappingLaunch()) {
           SetFaultState(
               "map conversion failed and mapping launch stop could not be confirmed");
@@ -850,6 +894,21 @@ class StatusManagerNode : public rclcpp::Node {
           slam_status_ = "idle";
           TimerCallback();
         }
+        return;
+      }
+
+      try {
+        auto metadata = YAML::LoadFile(map_file + ".yaml");
+        metadata["image"] = save->basename() + ".pgm";
+        std::ofstream yaml(map_file + ".yaml", std::ios::trunc);
+        yaml.exceptions(std::ios::failbit | std::ios::badbit);
+        yaml << metadata;
+        yaml.close();
+        save->Commit();
+      } catch (const std::exception &error) {
+        SetFaultState("map publication failed; inspect retained map artifacts before recovery");
+        response->success = false;
+        response->message = std::string(error.what()) + "; staging retained: " + save->staged_stem();
         return;
       }
 
@@ -873,7 +932,7 @@ class StatusManagerNode : public rclcpp::Node {
       // Note: the frontend calls add_map AFTER aid_save_map returns, so
       // GetCurrentMap would still return the old map here. Use the
       // just-saved map file directly instead.
-      map_filename_ = std::getenv("HOME") + request->map_file_name;
+      map_filename_ = save->final_stem();
       // Keep slam_status_ as "mapping" so ModeSet("localization") detects the
       // mapping->localization transition and republishes the saved initial pose.
       // 保存完地图后自动切换到定位模式
@@ -1795,6 +1854,10 @@ class StatusManagerNode : public rclcpp::Node {
     map_save_server_ = nh_->create_service<aid_robot_msgs::srv::MapOperation>(
         "aid_save_map",
         std::bind(&StatusManagerNode::SaveMapCallback, this, _1, _2));
+    // Filesystem/mode evidence only; this callback never writes or switches mode.
+    map_save_evidence_server_ = nh_->create_service<aid_robot_msgs::srv::MapOperation>(
+        "aid_map_save_evidence",
+        std::bind(&StatusManagerNode::MapSaveEvidenceCallback, this, _1, _2));
     timer_ = this->create_wall_timer(
         std::chrono::seconds(1),
         std::bind(&StatusManagerNode::TimerCallback, this));

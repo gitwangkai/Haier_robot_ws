@@ -258,6 +258,8 @@ protected:
   bool dock_backwards_;
   // Whether to rotate to the dock before docking
   bool rotate_to_dock_;
+  // Whether to call AprilTag camera enable_detection service (false for pure LiDAR mode)
+  bool use_camera_detector_;
   // The tolerance to the dock's staging pose not requiring navigation
   double dock_prestaging_tolerance_;
   // Angular tolerance to exit the rotation loop when rotate_to_dock is enabled

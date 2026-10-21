@@ -5,15 +5,17 @@ docking_server:
     initial_perception_timeout: 30.0
     wait_charge_timeout: 15.0
     dock_approach_timeout: 30.0
+    rotate_to_dock_timeout: 15.0
     undock_linear_tolerance: 0.05
     undock_angular_tolerance: 0.1
-    rotate_to_dock: false
+    rotate_to_dock: true
     rotation_angular_tolerance: 0.05
     max_retries: 3
     base_frame: "base_link"
     fixed_frame: "odom"
     dock_backwards: true
     dock_prestaging_tolerance: 0.1
+    use_camera_detector: false
 
     # Types of docks
     dock_plugins: ['robot_dock']
@@ -21,7 +23,8 @@ docking_server:
       # plugin: 'robot_dock::NovaCarterChargingDock'
       plugin: 'opennav_docking::SimpleChargingDock'
       docking_threshold: 0.08
-      staging_x_offset:  -0.3
+      staging_x_offset:  -0.9
+      staging_yaw_offset: 0.0
       use_external_detection_pose: true
       use_battery_status: true # true
       use_stall_detection: false
@@ -62,4 +65,23 @@ docking_server:
 dock_pose_detector:
   ros__parameters:
     use_sim_time: false
-    theta: 1.919
+    scan_topic: "/scan"
+    pose_topic: "detected_dock_pose"
+    marker_topic: "dock_detector_markers"
+    cloud_topic: "dock_reflector_cloud"
+    min_range: 0.15
+    max_range: 2.80
+    min_intensity_nominal: 200.0
+    min_intensity_oblique: 160.0
+    cluster_max_index_diff: 2
+    cluster_min_points: 1
+    cluster_max_points: 15
+    cluster_max_width: 0.09
+    pair_target_distance: 0.154
+    pair_distance_tolerance: 0.025
+    check_valley: true
+    valley_max_intensity: 140.0
+    ema_alpha: 0.35
+    max_lost_frames: 5
+    publish_markers: true
+    publish_cloud: true

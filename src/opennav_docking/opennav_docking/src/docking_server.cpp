@@ -45,6 +45,7 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("odom_topic", "odom");
   declare_parameter("rotation_angular_tolerance", 0.05);
   declare_parameter("rotate_to_dock", false);
+  declare_parameter("use_camera_detector", false);
 }
 
 nav2_util::CallbackReturn
@@ -66,7 +67,9 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("dock_backwards", dock_backwards_);
   get_parameter("dock_prestaging_tolerance", dock_prestaging_tolerance_);
   get_parameter("rotation_angular_tolerance", rotation_angular_tolerance_);
+  get_parameter("use_camera_detector", use_camera_detector_);
 
+  RCLCPP_INFO(get_logger(), "Camera detector enabled: %s", use_camera_detector_ ? "true" : "false");
   RCLCPP_INFO(get_logger(), "Controller frequency set to %.4fHz", controller_frequency_);
 
   vel_publisher_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 1);
@@ -586,6 +589,11 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
 }
 
 bool DockingServer::SetApriltagDetector(bool enable) {
+  if (!use_camera_detector_) {
+    RCLCPP_INFO(get_logger(),
+                "Camera detector is disabled (pure LiDAR docking mode), bypassing enable_detection service");
+    return true;
+  }
   auto node = rclcpp::Node::make_shared("set_apriltag_detector_client");
   auto set_apriltag_detector_client =
       node->create_client<std_srvs::srv::SetBool>(

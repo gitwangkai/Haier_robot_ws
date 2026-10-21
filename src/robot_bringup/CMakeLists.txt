@@ -17,6 +17,7 @@ endif()
 ################################################################################
 find_package(ament_cmake REQUIRED)
 find_package(yaml-cpp REQUIRED)
+find_package(nlohmann_json REQUIRED)
 find_package(aid_robot_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
@@ -74,8 +75,9 @@ cartographer
 )
 
 add_executable(robot_status_manager_node src/robot_status_manager.cpp)
+target_compile_features(robot_status_manager_node PRIVATE cxx_std_17)
 ament_target_dependencies(robot_status_manager_node ${DEPENDENCIES})
-target_link_libraries(robot_status_manager_node robot_bringup_lib)
+target_link_libraries(robot_status_manager_node robot_bringup_lib yaml-cpp nlohmann_json::nlohmann_json)
 
 add_executable(forbidden_map_create_node src/forbidden_map_create.cpp)
 ament_target_dependencies(forbidden_map_create_node ${DEPENDENCIES})
@@ -89,7 +91,7 @@ add_executable(can_sensor_node src/can_sensor_node.cpp)
 ament_target_dependencies(can_sensor_node ${DEPENDENCIES})
 
 add_executable(dock_pose_detector src/dock_pose_detector.cpp)
-
+target_compile_features(dock_pose_detector PRIVATE cxx_std_17)
 ament_target_dependencies(dock_pose_detector ${DEPENDENCIES})
 
 add_executable(editor_map_node src/editor_map.cpp)
@@ -132,4 +134,16 @@ install(DIRECTORY launch param script urdf maps config
 ################################################################################
 # Macro for ament package
 ################################################################################
+if(BUILD_TESTING)
+  enable_testing()
+  add_executable(map_save_transaction_test tests/map_save_transaction_test.cpp)
+  target_compile_features(map_save_transaction_test PRIVATE cxx_std_17)
+  add_test(NAME map_save_transaction_test COMMAND map_save_transaction_test)
+
+  add_executable(lidar_dock_detector_test tests/lidar_dock_detector_test.cpp)
+  target_compile_features(lidar_dock_detector_test PRIVATE cxx_std_17)
+  target_link_libraries(lidar_dock_detector_test nlohmann_json::nlohmann_json)
+  add_test(NAME lidar_dock_detector_test COMMAND lidar_dock_detector_test)
+endif()
+
 ament_package()
