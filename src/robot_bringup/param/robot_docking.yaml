@@ -58,12 +58,12 @@ docking_server:
       k_delta: 1.0
       beta: 0.4
       lambda: 2.0
-      v_linear_min: 0.05
-      v_linear_max: 0.1
-      v_angular_max: 0.75
-      slowdown_radius: 0.25
-      rotate_to_heading_angular_vel: 1.0
-      rotate_to_heading_max_angular_accel: 3.2
+      v_linear_min: 0.02
+      v_linear_max: 0.045
+      v_angular_max: 0.25
+      slowdown_radius: 0.35
+      rotate_to_heading_angular_vel: 0.8
+      rotate_to_heading_max_angular_accel: 2.0
       transform_tolerance: 0.5
       use_collision_detection: false
 

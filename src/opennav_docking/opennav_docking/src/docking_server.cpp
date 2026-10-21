@@ -589,11 +589,18 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
     geometry_msgs::msg::PoseStamped target_pose = dock_pose;
     target_pose.header.stamp = rclcpp::Time(0);
 
-    // The control law can get jittery when close to the end when atan2's can explode.
-    // Thus, we backward project the controller's target pose a little bit after the
-    // dock so that the robot never gets to the end of the spiral before its in contact
-    // with the dock to stop the docking procedure.
-    const double backward_projection = 0.25;
+    // Compute distance to actual dock pose before projection
+    geometry_msgs::msg::PoseStamped raw_dock_in_base = dock_pose;
+    raw_dock_in_base.header.stamp = rclcpp::Time(0);
+    try {
+      tf2_buffer_->transform(raw_dock_in_base, raw_dock_in_base, base_frame_);
+    } catch (const tf2::TransformException & ex) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "TF error in approachDock: %s", ex.what());
+    }
+    const double dist_to_dock = std::hypot(raw_dock_in_base.pose.position.x, raw_dock_in_base.pose.position.y);
+
+    // Backward project target pose moderately behind the dock
+    const double backward_projection = 0.15;
     const double yaw = tf2::getYaw(target_pose.pose.orientation);
     target_pose.pose.position.x += cos(yaw) * backward_projection;
     target_pose.pose.position.y += sin(yaw) * backward_projection;
@@ -606,11 +613,30 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
         tf2::getYaw(target_pose.pose.orientation) + M_PI);
     }
 
-    // Compute and publish controls
+    // Compute base control command
     geometry_msgs::msg::Twist command;
     if (!controller_->computeVelocityCommand(target_pose.pose, command, true, dock_backwards_)) {
       throw opennav_docking_core::FailedToControl("Failed to get control");
     }
+
+    // 缓慢对桩策略（参考视觉高精对接柔和压紧控制）：
+    // 在倒车对接后半程（距离小于 0.25m），将线速度平滑压低至 2.0 ~ 3.5 cm/s 微动爬行，
+    // 并严格约束角速度，确保底盘以极其柔和、平稳的姿态切入并压紧充电极板，消灭撞击与过大顶撞力
+    if (dock_backwards_) {
+      if (dist_to_dock < 0.25) {
+        double max_reverse_speed = std::clamp(0.12 * dist_to_dock, 0.020, 0.035);
+        if (command.linear.x < -max_reverse_speed) {
+          command.linear.x = -max_reverse_speed;
+        }
+        command.angular.z = std::clamp(command.angular.z, -0.06, 0.06);
+      } else {
+        if (command.linear.x < -0.045) {
+          command.linear.x = -0.045;
+        }
+        command.angular.z = std::clamp(command.angular.z, -0.15, 0.15);
+      }
+    }
+
     vel_publisher_->publish(command);
 
     if (this->now() - start > timeout) {
@@ -798,25 +824,39 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
     if (dx < -0.06) {
       // Over-run protection: gently back up along heading
-      command.linear.x = -0.035;
-      double steer_heading = 0.8 * dtheta - 0.8 * dy;
-      double target_omega = std::clamp(1.2 * steer_heading, -0.18, 0.18);
+      command.linear.x = -0.030;
+      double steer_heading = 0.7 * dtheta;
+      double target_omega = std::clamp(1.0 * steer_heading, -0.15, 0.15);
       command.angular.z = std::clamp(target_omega, last_omega - max_delta_omega, last_omega + max_delta_omega);
     } else {
-      // Continuous, unified Stanley line-tracking pursuit:
-      // Linear velocity smoothly scales with distance, maintaining continuous motion
-      double base_v = std::clamp(0.25 * (dx + 0.04), 0.035, 0.07);
+      // 1. 横向偏差死区过滤（充电桩铜片宽达 50mm，横偏在 2cm 以内即为完全对中，消除传感器毫米级噪点诱发的微幅摇摆）
+      double effective_dy = 0.0;
+      if (std::fabs(dy) > 0.020) {
+        effective_dy = dy > 0 ? (dy - 0.020) : (dy + 0.020);
+      }
 
-      // Smooth steering using lookahead geometry (lookahead=0.28m eliminates twitchiness)
-      const double lookahead = 0.28;
-      double steer_heading = std::atan2(dy, lookahead) + 0.75 * dtheta;
+      // 2. 朝向角度死区过滤（< 1.7° 视为完全平行）
+      double effective_dtheta = 0.0;
+      if (std::fabs(dtheta) > 0.030) {
+        effective_dtheta = dtheta > 0 ? (dtheta - 0.030) : (dtheta + 0.030);
+      }
 
-      // Soften linear velocity during large heading corrections without ever stalling
-      double heading_factor = std::max(0.35, std::cos(steer_heading));
+      // 3. 临近停靠线横向导引衰减（Near-goal lateral gain tapering）：
+      // 当 dx <= 0.15m 时，差速底盘在此短距离内已无法侧移，将横偏导引权重平滑衰减至 0，
+      // 促使机器人在最后 15cm 严格沿笔直轨道平稳滑行，彻底消灭 180° 自转前的左右摆动！
+      double lat_gain = std::clamp(dx / 0.15, 0.0, 1.0);
+
+      const double lookahead = 0.32;
+      double steer_heading = lat_gain * std::atan2(effective_dy, lookahead) + 0.70 * effective_dtheta;
+
+      // 4. 平滑线速度：临近目标线降为 3.0 cm/s 平稳微动
+      double base_v = std::clamp(0.20 * (dx + 0.03), 0.030, 0.060);
+      double heading_factor = std::max(0.40, std::cos(steer_heading));
       command.linear.x = base_v * heading_factor;
 
-      // Smooth angular velocity with slew-rate limiting (prevents left-right snapping / oscillation)
-      double target_omega = std::clamp(1.3 * steer_heading, -0.20, 0.20);
+      // 5. 角速度阻尼（引入底盘当前真实自旋速度作为 D 项抑制超调振荡）
+      double current_omega = odom_sub_->getTwist().theta;
+      double target_omega = std::clamp(1.2 * steer_heading - 0.20 * current_omega, -0.18, 0.18);
       command.angular.z = std::clamp(target_omega, last_omega - max_delta_omega, last_omega + max_delta_omega);
     }
 
