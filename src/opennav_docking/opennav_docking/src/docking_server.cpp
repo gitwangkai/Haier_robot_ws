@@ -759,15 +759,20 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     const double dy = target_in_base.pose.position.y;
     const double dtheta = angles::normalize_angle(tf2::getYaw(target_in_base.pose.orientation));
 
-    // Convergence criteria:
-    // dx: longitudinal distance to alignment point (<= align_linear_tolerance_)
-    // dy: lateral deviation from dock centerline (<= align_lateral_tolerance_)
-    // dtheta: heading deviation from dock normal (<= align_angular_tolerance_)
-    const bool linear_ok = std::fabs(dx) <= align_linear_tolerance_;
+    // Check convergence:
+    // 1. Lateral offset from dock centerline must be within tolerance
     const bool lateral_ok = std::fabs(dy) <= align_lateral_tolerance_;
+    // 2. Heading error relative to dock normal must be within tolerance
     const bool angular_ok = std::fabs(dtheta) <= align_angular_tolerance_;
+    // 3. Distance must be close to target (or reached target)
+    const bool linear_ok = std::fabs(dx) <= align_linear_tolerance_;
 
-    if ((linear_ok || dx <= 0.0) && lateral_ok && angular_ok) {
+    RCLCPP_INFO_THROTTLE(
+      get_logger(), *get_clock(), 1000,
+      "Forward align status: dx=%.3fm, dy=%.3fm, dtheta=%.3frad (ok: lin=%d, lat=%d, ang=%d)",
+      dx, dy, dtheta, linear_ok, lateral_ok, angular_ok);
+
+    if (lateral_ok && angular_ok && (linear_ok || dx <= 0.0)) {
       stable_aligned_cycles++;
       if (stable_aligned_cycles >= required_stable_cycles) {
         publishZeroVelocity();
@@ -775,9 +780,7 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
           get_logger(),
           "Forward dock alignment SUCCESS: dx=%.3fm, dy=%.3fm, dtheta=%.3frad (%.2f deg)",
           dx, dy, dtheta, dtheta * 180.0 / M_PI);
-        // Settle briefly so chassis completely stops before rotation
         rclcpp::sleep_for(std::chrono::milliseconds(250));
-        // Capture final rock-solid dock pose in fixed_frame
         dock->plugin->getRefinedPose(dock_pose);
         return true;
       }
@@ -786,26 +789,39 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     }
 
     geometry_msgs::msg::Twist command;
-    if (linear_ok || dx <= 0.0) {
-      // Robot reached the 0.45m standoff line, focus on in-place heading and lateral stabilization
-      command.linear.x = 0.0;
-      if (dx < -align_linear_tolerance_) {
-        // Slight overshoot, pull back gently
-        command.linear.x = std::clamp(0.4 * dx, -0.04, 0.0);
-      }
-      const double k_w = 1.6;
-      command.angular.z = std::clamp(k_w * dtheta, -0.25, 0.25);
-      if (angular_ok) {
-        command.angular.z = 0.0;
+
+    if (!lateral_ok) {
+      // Not yet centered on centerline:
+      if (dx < -0.05) {
+        // Robot overshot too close to dock without centering; gently back up to give run-up room
+        command.linear.x = -0.04;
+        command.angular.z = std::clamp(-1.5 * dy + 1.0 * dtheta, -0.25, 0.25);
+      } else {
+        // Drive forward while steering towards centerline using Stanley formulation
+        const double lookahead = 0.22;
+        const double steer_heading = std::atan2(dy, lookahead) + 0.8 * dtheta;
+        command.linear.x = std::clamp(0.4 * dx, 0.04, 0.07);
+        command.angular.z = std::clamp(1.8 * steer_heading, -0.30, 0.30);
       }
     } else {
-      // Drive forward smoothly while steering towards dock centerline
-      // Linear velocity smoothly ramps down from 0.08 to 0.04 m/s as dx approaches 0
-      command.linear.x = std::clamp(0.45 * dx, 0.04, 0.08);
-      // Angular velocity actively corrects lateral offset dy and heading error dtheta
-      const double k_y = 2.0;
-      const double k_th = 1.2;
-      command.angular.z = std::clamp(k_y * dy + k_th * dtheta, -0.30, 0.30);
+      // Lateral error is already satisfied (|dy| <= tolerance)!
+      if (!angular_ok) {
+        // Centerline reached, align heading in place
+        command.linear.x = 0.0;
+        command.angular.z = std::clamp(1.6 * dtheta, -0.25, 0.25);
+      } else {
+        // Heading and lateral both good, adjust remaining small distance error if any
+        if (dx > align_linear_tolerance_) {
+          command.linear.x = std::clamp(0.4 * dx, 0.03, 0.06);
+          command.angular.z = 0.0;
+        } else if (dx < -align_linear_tolerance_) {
+          command.linear.x = std::clamp(0.4 * dx, -0.04, -0.02);
+          command.angular.z = 0.0;
+        } else {
+          command.linear.x = 0.0;
+          command.angular.z = 0.0;
+        }
+      }
     }
 
     vel_publisher_->publish(command);

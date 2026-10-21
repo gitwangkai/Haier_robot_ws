@@ -16,8 +16,8 @@ docking_server:
     dock_backwards: true
     dock_prestaging_tolerance: 0.5
     use_camera_detector: false
-    align_distance: 0.40
-    align_linear_tolerance: 0.04
+    align_distance: 0.36
+    align_linear_tolerance: 0.05
     align_lateral_tolerance: 0.02
     align_angular_tolerance: 0.04
 
