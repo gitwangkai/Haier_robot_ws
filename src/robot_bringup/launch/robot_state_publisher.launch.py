@@ -276,5 +276,10 @@ def generate_launch_description():
             executable='robot_state_publisher',
             output='screen',
             parameters=[rsp_params, {'use_sim_time': use_sim_time}],
-            remappings=[('joint_states', '/moveit_joint_states')])
+            remappings=[('joint_states', '/moveit_joint_states')]),
+        Node(
+            package='robot_bringup',
+            executable='joint_state_aggregator',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}])
     ])

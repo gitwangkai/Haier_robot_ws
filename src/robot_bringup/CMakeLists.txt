@@ -94,6 +94,10 @@ add_executable(dock_pose_detector src/dock_pose_detector.cpp)
 target_compile_features(dock_pose_detector PRIVATE cxx_std_17)
 ament_target_dependencies(dock_pose_detector ${DEPENDENCIES})
 
+add_executable(joint_state_aggregator src/joint_state_aggregator.cpp)
+target_compile_features(joint_state_aggregator PRIVATE cxx_std_17)
+ament_target_dependencies(joint_state_aggregator ${DEPENDENCIES})
+
 add_executable(editor_map_node src/editor_map.cpp)
 ament_target_dependencies(editor_map_node ${DEPENDENCIES})
 target_link_libraries(editor_map_node robot_bringup_lib)
@@ -125,7 +129,7 @@ install(TARGETS
   RUNTIME DESTINATION bin
 )
 install(TARGETS robot_status_manager_node forbidden_map_create_node 
-ptz_motor_control can_sensor_node editor_map_node dock_pose_detector auto_docking robot_pose_pub_node cartographer_relocalization_bridge release_info_server
+ptz_motor_control can_sensor_node editor_map_node dock_pose_detector joint_state_aggregator auto_docking robot_pose_pub_node cartographer_relocalization_bridge release_info_server
 DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch param script urdf maps config
   DESTINATION share/${PROJECT_NAME}
