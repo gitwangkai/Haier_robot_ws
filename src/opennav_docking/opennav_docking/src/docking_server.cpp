@@ -284,6 +284,15 @@ void DockingServer::dockRobot()
     publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
     const auto initial_staging_pose = dock->getStagingPose();
     const auto robot_pose = getRobotPoseInFrame(initial_staging_pose.header.frame_id);
+    RCLCPP_INFO(
+      get_logger(),
+      "Staging pose: (%0.3f, %0.3f, yaw=%0.3f), Robot pose: (%0.3f, %0.3f, yaw=%0.3f), dist=%0.3f, tolerance=%0.3f",
+      initial_staging_pose.pose.position.x, initial_staging_pose.pose.position.y,
+      tf2::getYaw(initial_staging_pose.pose.orientation),
+      robot_pose.pose.position.x, robot_pose.pose.position.y,
+      tf2::getYaw(robot_pose.pose.orientation),
+      utils::l2Norm(robot_pose.pose, initial_staging_pose.pose),
+      dock_prestaging_tolerance_);
     if (!goal->navigate_to_staging_pose ||
       utils::l2Norm(robot_pose.pose, initial_staging_pose.pose) < dock_prestaging_tolerance_)
     {
