@@ -792,16 +792,16 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
     if (!lateral_ok) {
       // Not yet centered on centerline:
-      if (dx < -0.05) {
+      if (dx < -0.06) {
         // Robot overshot too close to dock without centering; gently back up to give run-up room
         command.linear.x = -0.04;
         command.angular.z = std::clamp(-1.5 * dy + 1.0 * dtheta, -0.25, 0.25);
       } else {
         // Drive forward while steering towards centerline using Stanley formulation
-        const double lookahead = 0.22;
+        const double lookahead = 0.18;
         const double steer_heading = std::atan2(dy, lookahead) + 0.8 * dtheta;
         command.linear.x = std::clamp(0.4 * dx, 0.04, 0.07);
-        command.angular.z = std::clamp(1.8 * steer_heading, -0.30, 0.30);
+        command.angular.z = std::clamp(2.0 * steer_heading, -0.32, 0.32);
       }
     } else {
       // Lateral error is already satisfied (|dy| <= tolerance)!

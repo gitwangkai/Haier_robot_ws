@@ -4,7 +4,7 @@ docking_server:
     controller_frequency: 10.0
     initial_perception_timeout: 30.0
     wait_charge_timeout: 15.0
-    dock_approach_timeout: 30.0
+    dock_approach_timeout: 40.0
     rotate_to_dock_timeout: 15.0
     undock_linear_tolerance: 0.05
     undock_angular_tolerance: 0.1
@@ -16,10 +16,10 @@ docking_server:
     dock_backwards: true
     dock_prestaging_tolerance: 0.5
     use_camera_detector: false
-    align_distance: 0.36
-    align_linear_tolerance: 0.05
-    align_lateral_tolerance: 0.02
-    align_angular_tolerance: 0.04
+    align_distance: 0.38
+    align_linear_tolerance: 0.06
+    align_lateral_tolerance: 0.035
+    align_angular_tolerance: 0.06
 
     # Types of docks
     dock_plugins: ['robot_dock']
