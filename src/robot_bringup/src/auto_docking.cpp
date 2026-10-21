@@ -586,7 +586,7 @@ class DockServiceServer : public rclcpp::Node {
     if (request->data == "set_dock_pose") {
       handleSetDockPoseService(nullptr, response);
       return;
-    } else if (request->data == "dock") {
+    } else if (request->data == "dock" || request->data == "home_dock" || request->data == "auto_dock") {
       handleDockService(response);
       return;
     } else if (request->data == "undock") {
