@@ -34,38 +34,63 @@ public:
     // Publisher for /moveit_joint_states
     pub_ = this->create_publisher<sensor_msgs::msg::JointState>("/moveit_joint_states", 10);
 
-    // /joint_states is standard reliable (chassis, head)
+    // Fast path: subscribe to /joint_states (standard reliable)
     sub_main_ = this->create_subscription<sensor_msgs::msg::JointState>(
       "/joint_states", 10,
       [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
+        auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - last_main_time_).count() < 28) {
+          return;
+        }
+        last_main_time_ = now;
+
         std::lock_guard<std::mutex> lock(mutex_);
-        for (size_t i = 0; i < msg->name.size(); ++i) {
-          const auto &raw_name = msg->name[i];
-          double pos = (i < msg->position.size()) ? msg->position[i] : 0.0;
-          
-          auto alias_it = alias_map_.find(raw_name);
-          const std::string &target_name = (alias_it != alias_map_.end()) ? alias_it->second : raw_name;
-          
-          auto idx_it = name_to_idx_.find(target_name);
-          if (idx_it != name_to_idx_.end()) {
-            positions_[idx_it->second] = pos;
+        if (main_indices_.empty() || main_indices_.size() != msg->name.size()) {
+          main_indices_.clear();
+          for (size_t i = 0; i < msg->name.size(); ++i) {
+            const auto &raw = msg->name[i];
+            auto alias_it = alias_map_.find(raw);
+            const std::string &target = (alias_it != alias_map_.end()) ? alias_it->second : raw;
+            auto idx_it = name_to_idx_.find(target);
+            if (idx_it != name_to_idx_.end()) {
+              main_indices_.push_back({i, idx_it->second});
+            }
+          }
+        }
+
+        for (const auto &pair : main_indices_) {
+          if (pair.first < msg->position.size()) {
+            positions_[pair.second] = msg->position[pair.first];
           }
         }
       });
 
-    // /arm_joint_states is high frequency BEST_EFFORT (dual 7-DoF arms)
-    rclcpp::QoS arm_qos(10);
+    // Fast path: subscribe to /arm_joint_states (high frequency BEST_EFFORT)
+    rclcpp::QoS arm_qos(1);
     arm_qos.best_effort();
     sub_arm_ = this->create_subscription<sensor_msgs::msg::JointState>(
       "/arm_joint_states", arm_qos,
       [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
+        auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - last_arm_time_).count() < 28) {
+          return;
+        }
+        last_arm_time_ = now;
+
         std::lock_guard<std::mutex> lock(mutex_);
-        for (size_t i = 0; i < msg->name.size(); ++i) {
-          const auto &raw_name = msg->name[i];
-          double pos = (i < msg->position.size()) ? msg->position[i] : 0.0;
-          auto idx_it = name_to_idx_.find(raw_name);
-          if (idx_it != name_to_idx_.end()) {
-            positions_[idx_it->second] = pos;
+        if (arm_indices_.empty() || arm_indices_.size() != msg->name.size()) {
+          arm_indices_.clear();
+          for (size_t i = 0; i < msg->name.size(); ++i) {
+            auto idx_it = name_to_idx_.find(msg->name[i]);
+            if (idx_it != name_to_idx_.end()) {
+              arm_indices_.push_back({i, idx_it->second});
+            }
+          }
+        }
+
+        for (const auto &pair : arm_indices_) {
+          if (pair.first < msg->position.size()) {
+            positions_[pair.second] = msg->position[pair.first];
           }
         }
       });
@@ -92,6 +117,10 @@ private:
   std::vector<double> positions_;
   std::unordered_map<std::string, size_t> name_to_idx_;
   std::unordered_map<std::string, std::string> alias_map_;
+  std::vector<std::pair<size_t, size_t>> main_indices_;
+  std::vector<std::pair<size_t, size_t>> arm_indices_;
+  std::chrono::steady_clock::time_point last_main_time_{std::chrono::steady_clock::now()};
+  std::chrono::steady_clock::time_point last_arm_time_{std::chrono::steady_clock::now()};
   std::mutex mutex_;
 
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr pub_;
