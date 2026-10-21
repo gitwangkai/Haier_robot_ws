@@ -46,6 +46,10 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("rotation_angular_tolerance", 0.05);
   declare_parameter("rotate_to_dock", false);
   declare_parameter("use_camera_detector", false);
+  declare_parameter("align_distance", 0.45);
+  declare_parameter("align_linear_tolerance", 0.04);
+  declare_parameter("align_lateral_tolerance", 0.02);
+  declare_parameter("align_angular_tolerance", 0.035);
 }
 
 nav2_util::CallbackReturn
@@ -68,6 +72,10 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("dock_prestaging_tolerance", dock_prestaging_tolerance_);
   get_parameter("rotation_angular_tolerance", rotation_angular_tolerance_);
   get_parameter("use_camera_detector", use_camera_detector_);
+  get_parameter("align_distance", align_distance_);
+  get_parameter("align_linear_tolerance", align_linear_tolerance_);
+  get_parameter("align_lateral_tolerance", align_lateral_tolerance_);
+  get_parameter("align_angular_tolerance", align_angular_tolerance_);
 
   RCLCPP_INFO(get_logger(), "Camera detector enabled: %s", use_camera_detector_ ? "true" : "false");
   RCLCPP_INFO(get_logger(), "Controller frequency set to %.4fHz", controller_frequency_);
@@ -322,8 +330,16 @@ void DockingServer::dockRobot()
     doInitialPerception(dock, dock_pose);
     RCLCPP_INFO(get_logger(), "Successful initial dock detection");
 
-    if (!rotate_to_dock_) {
-      forwdApproachDock(dock, dock_pose);
+    // Perform active forward alignment using live LiDAR perception to center the robot
+    // on the dock's symmetry axis before the 180-degree spin
+    if (!forwdApproachDock(dock, dock_pose)) {
+      RCLCPP_WARN(get_logger(), "Forward dock alignment failed or was cancelled");
+      if (pile_opened) closePile();
+      stashDockData(goal->use_dock_id, dock, false);
+      publishZeroVelocity();
+      docking_action_server_->terminate_all(result);
+      SetApriltagDetector(false);
+      return;
     }
 
     // Keep a fixed retry target. Recomputing it from the current robot pose after
@@ -534,6 +550,8 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
 
     loop_rate.sleep();
   }
+  publishZeroVelocity();
+  rclcpp::sleep_for(std::chrono::milliseconds(200));
 }
 
 bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & dock_pose)
@@ -556,9 +574,11 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
       return false;
     }
 
-    // Update perception
-    if (!dock->plugin->getRefinedPose(dock_pose) && !rotate_to_dock_) {
-      throw opennav_docking_core::FailedToDetectDock("Failed dock detection");
+    // Update perception only when robot is facing the dock
+    if (!rotate_to_dock_) {
+      if (!dock->plugin->getRefinedPose(dock_pose)) {
+        throw opennav_docking_core::FailedToDetectDock("Failed dock detection");
+      }
     }
 
     // Transform target_pose into base_link frame
@@ -689,65 +709,118 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(dock_approach_timeout_);
+
+  RCLCPP_INFO(
+    get_logger(),
+    "Starting forward dock alignment: target dist=%.2fm, lin_tol=%.3fm, lat_tol=%.3fm, ang_tol=%.3frad",
+    align_distance_, align_linear_tolerance_, align_lateral_tolerance_, align_angular_tolerance_);
+
+  int stable_aligned_cycles = 0;
+  const int required_stable_cycles = 4;  // 4 consecutive cycles (0.4s at 10Hz)
+
   while (rclcpp::ok()) {
     publishDockingFeedback(DockRobot::Feedback::CONTROLLING);
     // Stop if cancelled/preempted
     if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
     {
-      RCLCPP_INFO(get_logger(), "cancel dock");
+      RCLCPP_INFO(get_logger(), "Forward dock alignment cancelled");
+      publishZeroVelocity();
       return false;
     }
 
-    // Update perception
-    if (!dock->plugin->getRefinedPose(dock_pose) && !rotate_to_dock_) {
-      throw opennav_docking_core::FailedToDetectDock("Failed dock detection");
+    // Update perception continuously from front LiDAR
+    if (!dock->plugin->getRefinedPose(dock_pose)) {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 1000,
+        "Dock perception drop in forward alignment, holding last known pose");
     }
 
-    // Transform target_pose into base_link frame
+    // Compute target alignment pose in fixed_frame (odom) at align_distance_ in front of dock
+    // OpenNav docking convention: dock X-axis points into the dock (towards wall).
+    // Staging / alignment in front of the dock is at -align_distance_ along dock X-axis.
     geometry_msgs::msg::PoseStamped target_pose = dock_pose;
     target_pose.header.stamp = rclcpp::Time(0);
+    const double dock_yaw = tf2::getYaw(target_pose.pose.orientation);
+    target_pose.pose.position.x += cos(dock_yaw) * (-align_distance_);
+    target_pose.pose.position.y += sin(dock_yaw) * (-align_distance_);
 
-    // The control law can get jittery when close to the end when atan2's can explode.
-    // Thus, we backward project the controller's target pose a little bit after the
-    // dock so that the robot never gets to the end of the spiral before its in contact
-    // with the dock to stop the docking procedure.
-    const double backward_projection = -0.3;
-    const double yaw = tf2::getYaw(target_pose.pose.orientation);
-    target_pose.pose.position.x += cos(yaw) * backward_projection;
-    target_pose.pose.position.y += sin(yaw) * backward_projection;
-
-    tf2_buffer_->transform(target_pose, target_pose, base_frame_);
-
-
-    if (dock_backwards_) {
-      target_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-        tf2::getYaw(target_pose.pose.orientation) + M_PI);
+    // Transform target_pose into base_link frame
+    geometry_msgs::msg::PoseStamped target_in_base;
+    try {
+      tf2_buffer_->transform(target_pose, target_in_base, base_frame_);
+    } catch (const tf2::TransformException & ex) {
+      RCLCPP_WARN(get_logger(), "TF transform error in forward alignment: %s", ex.what());
+      loop_rate.sleep();
+      continue;
     }
-    // Compute and publish controls
+
+    const double dx = target_in_base.pose.position.x;
+    const double dy = target_in_base.pose.position.y;
+    const double dtheta = angles::normalize_angle(tf2::getYaw(target_in_base.pose.orientation));
+
+    // Convergence criteria:
+    // dx: longitudinal distance to alignment point (<= align_linear_tolerance_)
+    // dy: lateral deviation from dock centerline (<= align_lateral_tolerance_)
+    // dtheta: heading deviation from dock normal (<= align_angular_tolerance_)
+    const bool linear_ok = std::fabs(dx) <= align_linear_tolerance_;
+    const bool lateral_ok = std::fabs(dy) <= align_lateral_tolerance_;
+    const bool angular_ok = std::fabs(dtheta) <= align_angular_tolerance_;
+
+    if ((linear_ok || dx <= 0.0) && lateral_ok && angular_ok) {
+      stable_aligned_cycles++;
+      if (stable_aligned_cycles >= required_stable_cycles) {
+        publishZeroVelocity();
+        RCLCPP_INFO(
+          get_logger(),
+          "Forward dock alignment SUCCESS: dx=%.3fm, dy=%.3fm, dtheta=%.3frad (%.2f deg)",
+          dx, dy, dtheta, dtheta * 180.0 / M_PI);
+        // Settle briefly so chassis completely stops before rotation
+        rclcpp::sleep_for(std::chrono::milliseconds(250));
+        // Capture final rock-solid dock pose in fixed_frame
+        dock->plugin->getRefinedPose(dock_pose);
+        return true;
+      }
+    } else {
+      stable_aligned_cycles = 0;
+    }
+
     geometry_msgs::msg::Twist command;
-    
-    if (!controller_->computeVelocityCommand(target_pose.pose, command, true, dock_backwards_)) {
-      throw opennav_docking_core::FailedToControl("Failed to get control");
+    if (linear_ok || dx <= 0.0) {
+      // Robot reached the 0.45m standoff line, focus on in-place heading and lateral stabilization
+      command.linear.x = 0.0;
+      if (dx < -align_linear_tolerance_) {
+        // Slight overshoot, pull back gently
+        command.linear.x = std::clamp(0.4 * dx, -0.04, 0.0);
+      }
+      const double k_w = 1.6;
+      command.angular.z = std::clamp(k_w * dtheta, -0.25, 0.25);
+      if (angular_ok) {
+        command.angular.z = 0.0;
+      }
+    } else {
+      // Drive forward smoothly while steering towards dock centerline
+      // Linear velocity smoothly ramps down from 0.08 to 0.04 m/s as dx approaches 0
+      command.linear.x = std::clamp(0.45 * dx, 0.04, 0.08);
+      // Angular velocity actively corrects lateral offset dy and heading error dtheta
+      const double k_y = 2.0;
+      const double k_th = 1.2;
+      command.angular.z = std::clamp(k_y * dy + k_th * dtheta, -0.30, 0.30);
     }
+
     vel_publisher_->publish(command);
 
-    auto robot_pose = getRobotPoseInFrame(target_pose.header.frame_id);
-
-
-    if (utils::l2Norm(robot_pose.pose, target_pose.pose) < dock_prestaging_tolerance_)
-    {
-      RCLCPP_INFO(get_logger(), "success approach prestaging pose");
-      return true;
-    }
-
     if (this->now() - start > timeout) {
+      publishZeroVelocity();
       throw opennav_docking_core::FailedToControl(
-              "Timed out forwd approach dock; dock nor charging detected");
+        "Timed out forward alignment: dx=" + std::to_string(dx) +
+        ", dy=" + std::to_string(dy) + ", dtheta=" + std::to_string(dtheta));
     }
 
     loop_rate.sleep();
   }
+
+  publishZeroVelocity();
   return false;
 }
 bool DockingServer::waitForCharge(Dock * dock)

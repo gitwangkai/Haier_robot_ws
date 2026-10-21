@@ -16,6 +16,10 @@ docking_server:
     dock_backwards: true
     dock_prestaging_tolerance: 0.5
     use_camera_detector: false
+    align_distance: 0.45
+    align_linear_tolerance: 0.04
+    align_lateral_tolerance: 0.02
+    align_angular_tolerance: 0.035
 
     # Types of docks
     dock_plugins: ['robot_dock']
@@ -23,7 +27,7 @@ docking_server:
       # plugin: 'robot_dock::NovaCarterChargingDock'
       plugin: 'opennav_docking::SimpleChargingDock'
       docking_threshold: 0.08
-      staging_x_offset:  -0.55
+      staging_x_offset:  -0.65
       staging_yaw_offset: 0.0
       use_external_detection_pose: true
       use_battery_status: true # true

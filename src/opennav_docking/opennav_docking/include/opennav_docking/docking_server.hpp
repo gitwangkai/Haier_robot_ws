@@ -264,6 +264,11 @@ protected:
   double dock_prestaging_tolerance_;
   // Angular tolerance to exit the rotation loop when rotate_to_dock is enabled
   double rotation_angular_tolerance_;
+  // Pre-rotation forward alignment parameters
+  double align_distance_;
+  double align_linear_tolerance_;
+  double align_lateral_tolerance_;
+  double align_angular_tolerance_;
 
   // This is a class member so it can be accessed in publish feedback
   rclcpp::Time action_start_time_;
