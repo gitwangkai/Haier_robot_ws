@@ -333,16 +333,19 @@ class LidarDockDetectorCore {
     const double dy_inner = pose.cluster_left.points.front().y - pose.cluster_right.points.back().y;
     pose.inner_gap = std::hypot(dx_inner, dy_inner);
 
-    // Orientation: Normal vector pointing outward from dock towards robot
+    // Orientation: Normal vector pointing INTO the dock surface
+    // Standard opennav_docking convention: dock frame X-axis points into the dock (towards wall).
+    // Sensor is at (0,0), dock is at (pose.x, pose.y).
+    // Vector from dock to sensor is (-pose.x, -pose.y).
     // Baseline vector from Right stripe to Left stripe
     const double vx = pose.cluster_left.center_x - pose.cluster_right.center_x;
     const double vy = pose.cluster_left.center_y - pose.cluster_right.center_y;
 
     // Two possible normals: (-vy, vx) or (vy, -vx)
-    // Dock faces outward toward sensor (0,0), so dot product with (-pose.x, -pose.y) > 0
+    // Dock normal points into dock (away from sensor), so dot product with (-pose.x, -pose.y) < 0
     double nx = -vy;
     double ny = vx;
-    if ((nx * (-pose.x) + ny * (-pose.y)) < 0.0) {
+    if ((nx * (-pose.x) + ny * (-pose.y)) > 0.0) {
       nx = -nx;
       ny = -ny;
     }

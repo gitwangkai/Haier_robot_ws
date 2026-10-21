@@ -313,7 +313,9 @@ void DockingServer::dockRobot()
     doInitialPerception(dock, dock_pose);
     RCLCPP_INFO(get_logger(), "Successful initial dock detection");
 
-    forwdApproachDock(dock, dock_pose);
+    if (!rotate_to_dock_) {
+      forwdApproachDock(dock, dock_pose);
+    }
 
     // Keep a fixed retry target. Recomputing it from the current robot pose after
     // every failure makes consecutive retries move the robot progressively farther
@@ -324,9 +326,9 @@ void DockingServer::dockRobot()
         tf2::getYaw(retry_staging_pose.pose.orientation) + M_PI);
     }
 
-    // 至此机器人已到达预对接位置，开启充电桩
+    // 至此机器人已到达预对接位置，开启充电桩（若CAN桩未响应则提示并继续对接流程）
     if (!openPile()) {
-      throw opennav_docking_core::DockingException("open_pile 失败，放弃对接");
+      RCLCPP_WARN(get_logger(), "open_pile 失败（未连接CAN桩或响应超时），仍继续尝试对接流程");
     }
     pile_opened = true;
 
