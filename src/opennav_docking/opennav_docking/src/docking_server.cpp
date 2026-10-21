@@ -46,6 +46,7 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("rotation_angular_tolerance", 0.05);
   declare_parameter("rotate_to_dock", false);
   declare_parameter("use_camera_detector", false);
+  declare_parameter("enable_pile_control", false);
   declare_parameter("align_distance", 0.45);
   declare_parameter("align_linear_tolerance", 0.04);
   declare_parameter("align_lateral_tolerance", 0.02);
@@ -72,6 +73,7 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("dock_prestaging_tolerance", dock_prestaging_tolerance_);
   get_parameter("rotation_angular_tolerance", rotation_angular_tolerance_);
   get_parameter("use_camera_detector", use_camera_detector_);
+  get_parameter("enable_pile_control", enable_pile_control_);
   get_parameter("align_distance", align_distance_);
   get_parameter("align_linear_tolerance", align_linear_tolerance_);
   get_parameter("align_lateral_tolerance", align_lateral_tolerance_);
@@ -351,11 +353,13 @@ void DockingServer::dockRobot()
         tf2::getYaw(retry_staging_pose.pose.orientation) + M_PI);
     }
 
-    // 至此机器人已到达预对接位置，开启充电桩（若CAN桩未响应则提示并继续对接流程）
-    if (!openPile()) {
-      RCLCPP_WARN(get_logger(), "open_pile 失败（未连接CAN桩或响应超时），仍继续尝试对接流程");
+    // 若配置开启充电桩控制，则请求开启充电桩
+    if (enable_pile_control_) {
+      if (!openPile()) {
+        RCLCPP_WARN(get_logger(), "open_pile 失败（未连接CAN桩或响应超时），仍继续尝试对接流程");
+      }
+      pile_opened = true;
     }
-    pile_opened = true;
 
     // If we performed a rotation before docking backward, we must rotate the staging pose
     // to match the robot orientation
@@ -551,7 +555,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
     loop_rate.sleep();
   }
   publishZeroVelocity();
-  rclcpp::sleep_for(std::chrono::milliseconds(200));
+  rclcpp::sleep_for(std::chrono::milliseconds(50));
 }
 
 bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & dock_pose)
@@ -663,45 +667,47 @@ bool DockingServer::SetApriltagDetector(bool enable) {
 
 bool DockingServer::openPile()
 {
-  while (!open_pile_client_->wait_for_service(std::chrono::seconds(1))) {
-    if (!rclcpp::ok()) {
-      RCLCPP_ERROR(get_logger(), "open_pile 服务等待被中断");
-      return false;
-    }
+  if (!enable_pile_control_) {
+    RCLCPP_INFO(get_logger(), "External charge pile control disabled, bypassing open_pile");
+    return true;
+  }
+  if (!open_pile_client_->wait_for_service(std::chrono::milliseconds(300))) {
+    RCLCPP_WARN(get_logger(), "open_pile service not available, continuing docking");
+    return false;
   }
 
   auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
   auto future = open_pile_client_->async_send_request(request);
-  auto result = callback_group_executor_->spin_until_future_complete(future);
+  auto result = callback_group_executor_->spin_until_future_complete(future, std::chrono::milliseconds(500));
   if (result == rclcpp::FutureReturnCode::SUCCESS) {
     auto response = future.get();
     RCLCPP_INFO(get_logger(), "open_pile success=%s msg=%s",
         response->success ? "true" : "false", response->message.c_str());
     return response->success;
   }
-  RCLCPP_ERROR(get_logger(), "open_pile 调用超时");
+  RCLCPP_WARN(get_logger(), "open_pile 调用超时");
   return false;
 }
 
 bool DockingServer::closePile()
 {
-  while (!close_pile_client_->wait_for_service(std::chrono::seconds(1))) {
-    if (!rclcpp::ok()) {
-      RCLCPP_ERROR(get_logger(), "close_pile 服务等待被中断");
-      return false;
-    }
+  if (!enable_pile_control_) {
+    return true;
+  }
+  if (!close_pile_client_->wait_for_service(std::chrono::milliseconds(300))) {
+    return false;
   }
 
   auto request = std::make_shared<std_srvs::srv::Trigger::Request>();
   auto future = close_pile_client_->async_send_request(request);
-  auto result = callback_group_executor_->spin_until_future_complete(future);
+  auto result = callback_group_executor_->spin_until_future_complete(future, std::chrono::milliseconds(500));
   if (result == rclcpp::FutureReturnCode::SUCCESS) {
     auto response = future.get();
     RCLCPP_INFO(get_logger(), "close_pile success=%s msg=%s",
         response->success ? "true" : "false", response->message.c_str());
     return response->success;
   }
-  RCLCPP_ERROR(get_logger(), "close_pile 调用超时");
+  RCLCPP_WARN(get_logger(), "close_pile 调用超时");
   return false;
 }
 bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamped & dock_pose)
@@ -712,11 +718,13 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
   RCLCPP_INFO(
     get_logger(),
-    "Starting forward dock alignment: target dist=%.2fm, lin_tol=%.3fm, lat_tol=%.3fm, ang_tol=%.3frad",
+    "Starting smooth continuous forward dock alignment: target dist=%.2fm, lin_tol=%.3fm, lat_tol=%.3fm, ang_tol=%.3frad",
     align_distance_, align_linear_tolerance_, align_lateral_tolerance_, align_angular_tolerance_);
 
   int stable_aligned_cycles = 0;
   const int required_stable_cycles = 4;  // 4 consecutive cycles (0.4s at 10Hz)
+  double last_omega = 0.0;
+  const double max_delta_omega = 0.035;   // Slew rate limit: max 0.35 rad/s^2 to eliminate snappy oscillations
 
   while (rclcpp::ok()) {
     publishDockingFeedback(DockRobot::Feedback::CONTROLLING);
@@ -760,11 +768,8 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     const double dtheta = angles::normalize_angle(tf2::getYaw(target_in_base.pose.orientation));
 
     // Check convergence:
-    // 1. Lateral offset from dock centerline must be within tolerance
     const bool lateral_ok = std::fabs(dy) <= align_lateral_tolerance_;
-    // 2. Heading error relative to dock normal must be within tolerance
     const bool angular_ok = std::fabs(dtheta) <= align_angular_tolerance_;
-    // 3. Distance must be close to target (or reached target)
     const bool linear_ok = std::fabs(dx) <= align_linear_tolerance_;
 
     RCLCPP_INFO_THROTTLE(
@@ -772,6 +777,7 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
       "Forward align status: dx=%.3fm, dy=%.3fm, dtheta=%.3frad (ok: lin=%d, lat=%d, ang=%d)",
       dx, dy, dtheta, linear_ok, lateral_ok, angular_ok);
 
+    // If fully within stopping tolerances at or past the target distance line:
     if (lateral_ok && angular_ok && (linear_ok || dx <= 0.0)) {
       stable_aligned_cycles++;
       if (stable_aligned_cycles >= required_stable_cycles) {
@@ -780,7 +786,7 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
           get_logger(),
           "Forward dock alignment SUCCESS: dx=%.3fm, dy=%.3fm, dtheta=%.3frad (%.2f deg)",
           dx, dy, dtheta, dtheta * 180.0 / M_PI);
-        rclcpp::sleep_for(std::chrono::milliseconds(250));
+        rclcpp::sleep_for(std::chrono::milliseconds(100));
         dock->plugin->getRefinedPose(dock_pose);
         return true;
       }
@@ -790,40 +796,31 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
     geometry_msgs::msg::Twist command;
 
-    if (!lateral_ok) {
-      // Not yet centered on centerline:
-      if (dx < -0.06) {
-        // Robot overshot too close to dock without centering; gently back up to give run-up room
-        command.linear.x = -0.04;
-        command.angular.z = std::clamp(-1.5 * dy + 1.0 * dtheta, -0.25, 0.25);
-      } else {
-        // Drive forward while steering towards centerline using Stanley formulation
-        const double lookahead = 0.18;
-        const double steer_heading = std::atan2(dy, lookahead) + 0.8 * dtheta;
-        command.linear.x = std::clamp(0.4 * dx, 0.04, 0.07);
-        command.angular.z = std::clamp(2.0 * steer_heading, -0.32, 0.32);
-      }
+    if (dx < -0.06) {
+      // Over-run protection: gently back up along heading
+      command.linear.x = -0.035;
+      double steer_heading = 0.8 * dtheta - 0.8 * dy;
+      double target_omega = std::clamp(1.2 * steer_heading, -0.18, 0.18);
+      command.angular.z = std::clamp(target_omega, last_omega - max_delta_omega, last_omega + max_delta_omega);
     } else {
-      // Lateral error is already satisfied (|dy| <= tolerance)!
-      if (!angular_ok) {
-        // Centerline reached, align heading in place
-        command.linear.x = 0.0;
-        command.angular.z = std::clamp(1.6 * dtheta, -0.25, 0.25);
-      } else {
-        // Heading and lateral both good, adjust remaining small distance error if any
-        if (dx > align_linear_tolerance_) {
-          command.linear.x = std::clamp(0.4 * dx, 0.03, 0.06);
-          command.angular.z = 0.0;
-        } else if (dx < -align_linear_tolerance_) {
-          command.linear.x = std::clamp(0.4 * dx, -0.04, -0.02);
-          command.angular.z = 0.0;
-        } else {
-          command.linear.x = 0.0;
-          command.angular.z = 0.0;
-        }
-      }
+      // Continuous, unified Stanley line-tracking pursuit:
+      // Linear velocity smoothly scales with distance, maintaining continuous motion
+      double base_v = std::clamp(0.25 * (dx + 0.04), 0.035, 0.07);
+
+      // Smooth steering using lookahead geometry (lookahead=0.28m eliminates twitchiness)
+      const double lookahead = 0.28;
+      double steer_heading = std::atan2(dy, lookahead) + 0.75 * dtheta;
+
+      // Soften linear velocity during large heading corrections without ever stalling
+      double heading_factor = std::max(0.35, std::cos(steer_heading));
+      command.linear.x = base_v * heading_factor;
+
+      // Smooth angular velocity with slew-rate limiting (prevents left-right snapping / oscillation)
+      double target_omega = std::clamp(1.3 * steer_heading, -0.20, 0.20);
+      command.angular.z = std::clamp(target_omega, last_omega - max_delta_omega, last_omega + max_delta_omega);
     }
 
+    last_omega = command.angular.z;
     vel_publisher_->publish(command);
 
     if (this->now() - start > timeout) {

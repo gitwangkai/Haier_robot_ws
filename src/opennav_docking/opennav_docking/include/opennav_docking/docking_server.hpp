@@ -260,6 +260,8 @@ protected:
   bool rotate_to_dock_;
   // Whether to call AprilTag camera enable_detection service (false for pure LiDAR mode)
   bool use_camera_detector_;
+  // Whether to communicate with external CAN charge pile (open_pile/close_pile)
+  bool enable_pile_control_{false};
   // The tolerance to the dock's staging pose not requiring navigation
   double dock_prestaging_tolerance_;
   // Angular tolerance to exit the rotation loop when rotate_to_dock is enabled
