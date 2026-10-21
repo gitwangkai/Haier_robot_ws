@@ -42,7 +42,7 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 robot_bringup_launch_dir,
-                "/robot_docking_with_apriltag_real.launch.py"
+                "/robot_docking_with_lidar.launch.py"
             ])
         ),
         IncludeLaunchDescription(
