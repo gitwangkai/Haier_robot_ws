@@ -41,7 +41,7 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("undock_distance", 0.20);
   declare_parameter("max_retries", 2);
   declare_parameter("total_docking_timeout", 180.0);
-  declare_parameter("min_battery_threshold", 0.08);
+  declare_parameter("min_battery_threshold", 0.0);
   declare_parameter("max_contact_travel", 0.55);
   declare_parameter("base_frame", "base_link");
   declare_parameter("fixed_frame", "odom");
@@ -291,24 +291,8 @@ void DockingServer::dockRobot()
   num_retries_ = 0;
   bool pile_opened = false;
 
-  // Helper lambda for low battery protection check
-  auto checkLowBatteryAbort = [this, &result, &pile_opened, &dock, &goal]() -> bool {
-    std::lock_guard<std::mutex> b_lock(battery_mutex_);
-    if (latest_battery_state_ && latest_battery_state_->percentage > 0.0) {
-      if (latest_battery_state_->percentage < min_battery_threshold_) {
-        RCLCPP_ERROR(
-          get_logger(),
-          "Low battery protection triggered: battery level %.1f%% < %.1f%%. Aborting docking to preserve system power.",
-          latest_battery_state_->percentage * 100.0, min_battery_threshold_ * 100.0);
-        if (pile_opened) closePile();
-        stashDockData(goal->use_dock_id, dock, false);
-        publishZeroVelocity();
-        result->error_code = DockRobot::Result::FAILED_TO_CHARGE;
-        docking_action_server_->terminate_all(result);
-        SetApriltagDetector(false);
-        return true;
-      }
-    }
+  // Helper lambda for low battery protection check: disabled (docking is meant to recharge low battery)
+  auto checkLowBatteryAbort = []() -> bool {
     return false;
   };
 
