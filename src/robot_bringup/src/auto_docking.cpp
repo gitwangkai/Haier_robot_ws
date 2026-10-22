@@ -9,9 +9,16 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.h"
+
+#include <deque>
+#include <mutex>
+#include <cmath>
+#include <vector>
 
 namespace robot_bringup {
 
@@ -33,8 +40,12 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<double>("service_timeout", 5.0);
     this->declare_parameter<double>("action_timeout", 30.0);
     this->declare_parameter<double>("charging_threshold", 0.01);
+    this->declare_parameter<double>("rear_charging_contact_offset", 0.20);
+    this->declare_parameter<std::string>("detected_dock_pose_topic", "detected_dock_pose");
     
     charging_threshold_ = this->get_parameter("charging_threshold").as_double();
+    rear_charging_contact_offset_ = this->get_parameter("rear_charging_contact_offset").as_double();
+    std::string detected_dock_pose_topic = this->get_parameter("detected_dock_pose_topic").as_string();
     
     // Create service servers
     dock_service_ = create_service<aid_robot_msgs::srv::SetString>(
@@ -72,6 +83,20 @@ class DockServiceServer : public rclcpp::Node {
                   std::placeholders::_1, std::placeholders::_2));
     set_robot_action_client_ =
         this->create_client<aid_robot_msgs::srv::SetString>("set_action_srv");
+
+    detected_dock_pose_sub_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
+        detected_dock_pose_topic, 10,
+        [this](const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
+          std::lock_guard<std::mutex> lock(detected_pose_mutex_);
+          latest_detected_dock_pose_ = *msg;
+          last_detected_time_ = this->now();
+          has_detected_dock_pose_ = true;
+          if (detected_poses_history_.size() >= 25) {
+            detected_poses_history_.pop_front();
+          }
+          detected_poses_history_.push_back(*msg);
+        });
+
     // Create action and service clients
     dock_action_client_ =
         rclcpp_action::create_client<Dock>(this, "dock_robot");
@@ -127,6 +152,14 @@ class DockServiceServer : public rclcpp::Node {
   // action actually completes. Not affected by transient battery state flips,
   // so undock remains callable while the robot is still on the dock.
   bool is_docked_ = false;
+
+  double rear_charging_contact_offset_ = 0.20;
+  std::mutex detected_pose_mutex_;
+  geometry_msgs::msg::PoseStamped latest_detected_dock_pose_;
+  rclcpp::Time last_detected_time_{0, 0, RCL_ROS_TIME};
+  bool has_detected_dock_pose_ = false;
+  std::deque<geometry_msgs::msg::PoseStamped> detected_poses_history_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr detected_dock_pose_sub_;
   
   void timer_publish() {
     auto msg = std_msgs::msg::String();
@@ -254,18 +287,11 @@ class DockServiceServer : public rclcpp::Node {
 
     auto request = std::make_shared<aid_robot_msgs::srv::SetDockPose::Request>();
     request->map_id = map_id;
-
-    geometry_msgs::msg::PoseStamped set_pose = pose;
-    const double backward_projection = 0.5;
-    const double yaw = tf2::getYaw(pose.pose.orientation);
-    set_pose.pose.position.x += cos(yaw) * backward_projection;
-    set_pose.pose.position.y += sin(yaw) * backward_projection;
-
-    request->point = set_pose.pose;
+    request->point = pose.pose;
 
     if (!set_dock_pose_client->wait_for_service(std::chrono::duration<double>(
             this->get_parameter("service_timeout").as_double()))) {
-      RCLCPP_ERROR(this->get_logger(), "Service not available");
+      RCLCPP_ERROR(this->get_logger(), "Service set_dock_pose not available");
       return false;
     }
 
@@ -273,15 +299,20 @@ class DockServiceServer : public rclcpp::Node {
     if (rclcpp::spin_until_future_complete(node, future,
                                            std::chrono::seconds(5)) !=
         rclcpp::FutureReturnCode::SUCCESS) {
-      RCLCPP_ERROR(this->get_logger(), "Service call failed");
+      RCLCPP_ERROR(this->get_logger(), "Service set_dock_pose call failed");
       return false;
     }
     auto result = future.get();
     if (!result->success) {
-      RCLCPP_ERROR(this->get_logger(), "Service returned failure: %s",
+      RCLCPP_ERROR(this->get_logger(), "Service set_dock_pose returned failure: %s",
                    result->message.c_str());
       return false;
     }
+
+    RCLCPP_INFO(this->get_logger(),
+                "Successfully saved dock pose for map %d to database: (x=%.4f, y=%.4f, yaw=%.4f rad)",
+                map_id, pose.pose.position.x, pose.pose.position.y,
+                tf2::getYaw(pose.pose.orientation));
 
     return true;
   }
@@ -379,7 +410,7 @@ class DockServiceServer : public rclcpp::Node {
   }
 
   void handleSetDockPoseService(
-      const std::shared_ptr<aid_robot_msgs::srv::SetString::Request>,
+      const std::shared_ptr<aid_robot_msgs::srv::SetString::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
     if (goal_handle_ || current_status_ == "goto_dock_pose") {
       response->success = false;
@@ -387,76 +418,167 @@ class DockServiceServer : public rclcpp::Node {
       return;
     }
 
-    geometry_msgs::msg::PoseStamped current_pose;
     last_dock_result_ = "";
     dock_result_ = "";
-    if (getRobotPose(current_pose) == false) {
-      response->success = false;
-      response->message = "Failed to get current robot pose";
+
+    const std::string req_cmd = (request != nullptr) ? request->data : "";
+    const bool force_lidar = (req_cmd == "set_dock_pose_lidar");
+    const bool force_charging = (req_cmd == "set_dock_pose_charging");
+    const bool currently_charging = is_charging_ || (current_status_ == "charging");
+
+    // Case 1: Robot is physically on dock charging (or forced charging mode)
+    if ((currently_charging && !force_lidar) || force_charging) {
+      RCLCPP_INFO(this->get_logger(),
+                  "[SetDockPose] Mode: ON-DOCK CHARGING. Robot is currently on charger (L_rear=%.3fm)",
+                  rear_charging_contact_offset_);
+      geometry_msgs::msg::PoseStamped current_robot_pose;
+      if (!getRobotPose(current_robot_pose)) {
+        response->success = false;
+        response->message = "Failed to get current robot pose in map frame";
+        this->dock_result_ = "set_dock_pose_failed";
+        return;
+      }
+
+      const double yaw_r = tf2::getYaw(current_robot_pose.pose.orientation);
+      double yaw_dock = yaw_r + M_PI;
+      while (yaw_dock > M_PI) yaw_dock -= 2.0 * M_PI;
+      while (yaw_dock < -M_PI) yaw_dock += 2.0 * M_PI;
+
+      geometry_msgs::msg::PoseStamped dock_pose_map;
+      dock_pose_map.header.frame_id = "map";
+      dock_pose_map.header.stamp = this->now();
+      dock_pose_map.pose.position.x = current_robot_pose.pose.position.x - rear_charging_contact_offset_ * std::cos(yaw_r);
+      dock_pose_map.pose.position.y = current_robot_pose.pose.position.y - rear_charging_contact_offset_ * std::sin(yaw_r);
+      dock_pose_map.pose.position.z = current_robot_pose.pose.position.z;
+      dock_pose_map.pose.orientation.x = 0.0;
+      dock_pose_map.pose.orientation.y = 0.0;
+      dock_pose_map.pose.orientation.z = std::sin(yaw_dock * 0.5);
+      dock_pose_map.pose.orientation.w = std::cos(yaw_dock * 0.5);
+
+      if (!setDockPose(dock_pose_map)) {
+        response->success = false;
+        response->message = "Failed to save dock pose to database";
+        this->dock_result_ = "set_dock_pose_failed";
+        return;
+      }
+
+      this->dock_result_ = "set_dock_pose_succeeded";
+      this->current_status_ = "charging";
+      this->is_docked_ = true;
+      response->success = true;
+      response->message = "Successfully set dock pose from on-dock charging robot: (x=" +
+        std::to_string(dock_pose_map.pose.position.x) + ", y=" +
+        std::to_string(dock_pose_map.pose.position.y) + ", yaw=" +
+        std::to_string(yaw_dock) + " rad)";
+      RCLCPP_INFO(this->get_logger(), "[SetDockPose] %s", response->message.c_str());
       return;
     }
-    if (!dock_action_client_->wait_for_action_server(std::chrono::seconds(5))) {
+
+    // Case 2: Robot is in front of dock, calibrate using 2D LiDAR reflector detection
+    RCLCPP_INFO(this->get_logger(),
+                "[SetDockPose] Mode: 2D LIDAR REFLECTOR DETECTION. Waiting for fresh detections...");
+
+    // Wait up to 2.5 seconds for at least 3 fresh detection samples
+    rclcpp::Time start_wait = this->now();
+    while ((this->now() - start_wait).seconds() < 2.5) {
+      {
+        std::lock_guard<std::mutex> lock(detected_pose_mutex_);
+        if (has_detected_dock_pose_ && (this->now() - last_detected_time_).seconds() < 0.6 && detected_poses_history_.size() >= 3) {
+          break;
+        }
+      }
+      rclcpp::sleep_for(std::chrono::milliseconds(50));
+    }
+
+    std::vector<geometry_msgs::msg::PoseStamped> valid_samples;
+    {
+      std::lock_guard<std::mutex> lock(detected_pose_mutex_);
+      rclcpp::Time now_t = this->now();
+      for (const auto& p : detected_poses_history_) {
+        if ((now_t - p.header.stamp).seconds() < 2.0) {
+          valid_samples.push_back(p);
+        }
+      }
+    }
+
+    if (valid_samples.empty()) {
+      RCLCPP_ERROR(this->get_logger(),
+                   "[SetDockPose] Failed: Robot is not charging and LiDAR does not detect dock reflectors");
       response->success = false;
-      response->message = "Action server not available";
+      response->message = "Failed: Robot is not charging and LiDAR does not detect dock reflectors (ensure robot faces dock within 0.3~2.5m)";
+      this->dock_result_ = "set_dock_pose_failed";
       return;
     }
-    current_status_ = "goto_dock_pose";
 
-    auto goal_msg = Dock::Goal();
-    goal_msg.dock_pose = current_pose;
-    goal_msg.navigate_to_staging_pose = false;
-    goal_msg.use_dock_id = false;
+    // Transform each detected sample from sensor frame (base_scan) into map frame
+    std::vector<geometry_msgs::msg::PoseStamped> map_samples;
+    for (const auto& sample : valid_samples) {
+      try {
+        geometry_msgs::msg::TransformStamped tf_stamped = tf_buffer_->lookupTransform(
+            "map", sample.header.frame_id, rclcpp::Time(sample.header.stamp),
+            rclcpp::Duration::from_seconds(0.1));
+        geometry_msgs::msg::PoseStamped p_map;
+        tf2::doTransform(sample, p_map, tf_stamped);
+        map_samples.push_back(p_map);
+      } catch (const tf2::TransformException& ex) {
+        try {
+          geometry_msgs::msg::TransformStamped tf_stamped = tf_buffer_->lookupTransform(
+              "map", sample.header.frame_id, rclcpp::Time(0),
+              rclcpp::Duration::from_seconds(0.1));
+          geometry_msgs::msg::PoseStamped p_map;
+          tf2::doTransform(sample, p_map, tf_stamped);
+          map_samples.push_back(p_map);
+        } catch (...) {}
+      }
+    }
 
-    auto send_goal_options = rclcpp_action::Client<Dock>::SendGoalOptions();
+    if (map_samples.empty()) {
+      RCLCPP_ERROR(this->get_logger(), "[SetDockPose] Failed: TF transform from %s to map failed",
+                   valid_samples[0].header.frame_id.c_str());
+      response->success = false;
+      response->message = "Failed: TF transform from " + valid_samples[0].header.frame_id + " to map failed";
+      this->dock_result_ = "set_dock_pose_failed";
+      return;
+    }
 
-    send_goal_options.goal_response_callback =
-        [this](const GoalHandleDock::SharedPtr& goal_handle) {
-          if (!goal_handle) {
-            RCLCPP_ERROR(get_logger(), "Goal was rejected by server");
-            this->dock_result_ = "set_dock_pose_failed";
-            this->current_status_ = "undock";
-          } else {
-            RCLCPP_INFO(get_logger(), "Goal accepted by server");
-            goal_handle_ = goal_handle;
-          }
-        };
+    // Average position and circular average for yaw
+    double sum_x = 0.0, sum_y = 0.0, sum_z = 0.0;
+    double sum_sin = 0.0, sum_cos = 0.0;
+    for (const auto& p : map_samples) {
+      sum_x += p.pose.position.x;
+      sum_y += p.pose.position.y;
+      sum_z += p.pose.position.z;
+      const double yaw_i = tf2::getYaw(p.pose.orientation);
+      sum_sin += std::sin(yaw_i);
+      sum_cos += std::cos(yaw_i);
+    }
+    const double cnt = static_cast<double>(map_samples.size());
+    geometry_msgs::msg::PoseStamped averaged_dock_pose;
+    averaged_dock_pose.header.frame_id = "map";
+    averaged_dock_pose.header.stamp = this->now();
+    averaged_dock_pose.pose.position.x = sum_x / cnt;
+    averaged_dock_pose.pose.position.y = sum_y / cnt;
+    averaged_dock_pose.pose.position.z = sum_z / cnt;
+    const double avg_yaw = std::atan2(sum_sin, sum_cos);
+    averaged_dock_pose.pose.orientation.x = 0.0;
+    averaged_dock_pose.pose.orientation.y = 0.0;
+    averaged_dock_pose.pose.orientation.z = std::sin(avg_yaw * 0.5);
+    averaged_dock_pose.pose.orientation.w = std::cos(avg_yaw * 0.5);
 
-    send_goal_options.result_callback =
-        [this](const GoalHandleDock::WrappedResult& result) {
-          if (!goal_handle_ || goal_handle_->get_goal_id() != result.goal_id) {
-            RCLCPP_WARN(this->get_logger(),
-                        "Ignoring result from a stale set-dock-pose goal");
-            return;
-          }
+    if (!setDockPose(averaged_dock_pose)) {
+      response->success = false;
+      response->message = "Failed to save detected dock pose to database";
+      this->dock_result_ = "set_dock_pose_failed";
+      return;
+    }
 
-          std_msgs::msg::String result_topic_msg;
-          if (result.code == rclcpp_action::ResultCode::SUCCEEDED) {
-            geometry_msgs::msg::PoseStamped current_pose;
-            if (!getRobotPose(current_pose)) {
-              this->dock_result_ = "set_dock_pose_failed";
-              this->current_status_ = "undock";
-              goal_handle_.reset();
-              return;
-            }
-            if (!setDockPose(current_pose)) {
-              this->dock_result_ = "set_dock_pose_failed";
-              this->current_status_ = "undock";
-              goal_handle_.reset();
-              return;
-            }
-            this->dock_result_ = "set_dock_pose_succeeded";
-            this->current_status_ = "charging";
-            this->is_docked_ = true;
-          } else {
-            this->dock_result_ = "set_dock_pose_failed";
-            this->current_status_ = "undock";
-          }
-          goal_handle_.reset();
-        };
-
-    dock_action_client_->async_send_goal(goal_msg, send_goal_options);
+    this->dock_result_ = "set_dock_pose_succeeded";
     response->success = true;
-    response->message = "Docking request sent";
+    response->message = "Successfully set dock pose from LiDAR reflector detection (x=" +
+      std::to_string(averaged_dock_pose.pose.position.x) + ", y=" +
+      std::to_string(averaged_dock_pose.pose.position.y) + ", yaw=" +
+      std::to_string(avg_yaw) + " rad, " + std::to_string(map_samples.size()) + " frames averaged)";
+    RCLCPP_INFO(this->get_logger(), "[SetDockPose] %s", response->message.c_str());
   }
 
   void handleUndockService(
@@ -584,8 +706,9 @@ class DockServiceServer : public rclcpp::Node {
       //   return;
       // }
     dock_result_ = "";
-    if (request->data == "set_dock_pose") {
-      handleSetDockPoseService(nullptr, response);
+    if (request->data == "set_dock_pose" || request->data == "detect_set_dock_pose" ||
+        request->data == "set_dock_pose_charging" || request->data == "set_dock_pose_lidar") {
+      handleSetDockPoseService(request, response);
       return;
     } else if (request->data == "dock" || request->data == "home_dock" || request->data == "auto_dock") {
       handleDockService(response);
