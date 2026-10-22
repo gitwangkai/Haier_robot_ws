@@ -382,7 +382,7 @@ void DockingServer::dockRobot()
         initial_staging_pose,
         rclcpp::Duration::from_seconds(goal->max_staging_time),
         isPreempted);
-      RCLCPP_INFO(get_logger(), "Successful navigation to staging pose (~0.65m in front of dock)");
+      RCLCPP_INFO(get_logger(), "Successful navigation to staging pose (~0.42m in front of dock)");
     }
 
     if (SetApriltagDetector(true) == false) {

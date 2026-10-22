@@ -29,7 +29,7 @@ docking_server:
       # plugin: 'robot_dock::NovaCarterChargingDock'
       plugin: 'opennav_docking::SimpleChargingDock'
       docking_threshold: 0.08
-      staging_x_offset:  -0.65
+      staging_x_offset:  -0.42
       staging_yaw_offset: 0.0
       use_external_detection_pose: true
       use_battery_status: true # true
