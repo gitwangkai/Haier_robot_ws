@@ -305,7 +305,7 @@ protected:
   sensor_msgs::msg::BatteryState::SharedPtr latest_battery_state_;
   std::mutex battery_mutex_;
   double total_docking_timeout_{180.0};
-  double min_battery_threshold_{0.08};
+  double min_battery_threshold_{0.0};
   double max_contact_travel_{0.55};
 };
 
