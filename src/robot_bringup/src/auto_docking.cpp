@@ -462,13 +462,10 @@ class DockServiceServer : public rclcpp::Node {
   void handleUndockService(
       const std::shared_ptr<aid_robot_msgs::srv::SetString::Request>,
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
-    if (!is_docked_) {
+    if (!is_docked_ && !is_charging_) {
       RCLCPP_WARN(this->get_logger(),
-                  "Undock rejected: robot is not on the dock (current status: %s)",
-                  current_status_.c_str());
-      response->success = false;
-      response->message = "Robot is not on the dock, undock not allowed";
-      return;
+                  "Undock requested while robot is not registered as docked (status: %s, is_charging: %d), proceeding anyway per explicit command",
+                  current_status_.c_str(), is_charging_);
     }
     if (goal_handle_) {
       try {
@@ -483,6 +480,10 @@ class DockServiceServer : public rclcpp::Node {
     response->success = Undock();
     if (response->success) {
       is_docked_ = false;
+      current_status_ = "undock";
+      response->message = "Undocked successfully";
+    } else {
+      response->message = "Undock failed or timed out";
     }
 
   }
@@ -554,7 +555,7 @@ class DockServiceServer : public rclcpp::Node {
     {
       auto future_result = client->async_get_result(future_goal_handle.get());
       if (rclcpp::spin_until_future_complete(
-          node2, future_result, std::chrono::seconds(10)) == rclcpp::FutureReturnCode::SUCCESS)
+          node2, future_result, std::chrono::seconds(30)) == rclcpp::FutureReturnCode::SUCCESS)
       {
         auto result = future_result.get();
         RCLCPP_INFO(node2->get_logger(), "Undock succeeded");
