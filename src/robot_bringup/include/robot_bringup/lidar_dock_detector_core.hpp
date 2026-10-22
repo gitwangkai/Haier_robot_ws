@@ -167,12 +167,28 @@ class LidarDockDetectorCore {
     clusters = ClusterBeams(high_points);
     last_clusters_ = clusters;
 
-    if (clusters.size() < 2) {
-      return false;
+    // 3. First try dual-reflector pair-wise matching
+    if (clusters.size() >= 2 && FindBestPair(scan, clusters, best_match)) {
+      return true;
     }
 
-    // 3. Pair-wise matching & valley verification
-    return FindBestPair(scan, clusters, best_match);
+    // 4. Fallback: single reflector cluster matching (supports single retro-reflector strip/plate)
+    double min_angle_diff = std::numeric_limits<double>::max();
+    bool found_single = false;
+    for (const auto &c : clusters) {
+      // Frontal field of view (|angle| < 55 deg) and valid distance
+      if (c.center_range >= 0.20 && c.center_range <= config_.max_range &&
+          std::abs(c.center_angle) < (55.0 * M_PI / 180.0) &&
+          c.points.size() >= config_.cluster_min_points) {
+        const double angle_diff = std::abs(c.center_angle);
+        if (angle_diff < min_angle_diff) {
+          min_angle_diff = angle_diff;
+          best_match = ComputePoseFromSingleCluster(c);
+          found_single = true;
+        }
+      }
+    }
+    return found_single;
   }
 
   std::vector<ReflectorCluster> ClusterBeams(const std::vector<ReflectorPoint> &points) {
@@ -351,6 +367,44 @@ class LidarDockDetectorCore {
     }
 
     pose.yaw = std::atan2(ny, nx);
+    pose.qz = std::sin(pose.yaw * 0.5);
+    pose.qw = std::cos(pose.yaw * 0.5);
+    pose.valid = true;
+
+    return pose;
+  }
+
+  DetectedDockPose ComputePoseFromSingleCluster(const ReflectorCluster &c) const {
+    DetectedDockPose pose;
+    pose.cluster_left = c;
+    pose.cluster_right = c;
+
+    pose.x = c.center_x;
+    pose.y = c.center_y;
+    pose.z = 0.0;
+    pose.range = c.center_range;
+    pose.angle = c.center_angle;
+    pose.center_distance = 0.0;
+    pose.score = 0.0;
+    pose.inner_gap = 0.0;
+
+    // Orientation: Normal vector pointing INTO the dock surface
+    // If cluster has at least 3 points and measurable span, compute tangent line across stripe
+    if (c.points.size() >= 3 && c.width > 0.02) {
+      const double vx = c.points.back().x - c.points.front().x;
+      const double vy = c.points.back().y - c.points.front().y;
+      double nx = -vy;
+      double ny = vx;
+      if ((nx * (-pose.x) + ny * (-pose.y)) > 0.0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      pose.yaw = std::atan2(ny, nx);
+    } else {
+      // Normal points directly along line of sight into dock
+      pose.yaw = std::atan2(pose.y, pose.x);
+    }
+
     pose.qz = std::sin(pose.yaw * 0.5);
     pose.qw = std::cos(pose.yaw * 0.5);
     pose.valid = true;

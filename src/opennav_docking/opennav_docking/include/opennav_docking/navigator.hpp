@@ -25,6 +25,7 @@
 #include "pluginlib/class_list_macros.hpp"
 
 #include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "nav2_msgs/action/compute_path_to_pose.hpp"
 #include "nav2_util/node_utils.hpp"
 #include "opennav_docking/utils.hpp"
 #include "opennav_docking/types.hpp"
@@ -40,6 +41,8 @@ class Navigator
 public:
   using Nav2Pose = nav2_msgs::action::NavigateToPose;
   using ActionClient = rclcpp_action::Client<Nav2Pose>;
+  using ComputePath = nav2_msgs::action::ComputePathToPose;
+  using ComputePathClient = rclcpp_action::Client<ComputePath>;
 
   /**
    * @brief A constructor for opennav_docking::Navigator
@@ -63,6 +66,16 @@ public:
   void deactivate();
 
   /**
+   * @brief Check whether a target pose is reachable by the Nav2 global planner without costmap collision
+   * @param pose Pose to evaluate
+   * @param timeout_sec Timeout for path planning request
+   * @return true if valid non-empty path is found
+   */
+  bool isPoseReachable(
+    const geometry_msgs::msg::PoseStamped & pose,
+    double timeout_sec = 2.0);
+
+  /**
    * @brief An method to go to a particular pose
    * May throw exception if fails to navigate or communicate
    * Blocks until completion.
@@ -82,6 +95,7 @@ protected:
   rclcpp::CallbackGroup::SharedPtr callback_group_;
   rclcpp::executors::SingleThreadedExecutor executor_;
   ActionClient::SharedPtr nav_to_pose_client_;
+  ComputePathClient::SharedPtr compute_path_client_;
   std::string navigator_bt_xml_;
 };
 

@@ -34,6 +34,7 @@
 #include "tf2_ros/transform_listener.h"
 #include "std_srvs/srv/trigger.hpp"
 #include "std_srvs/srv/set_bool.hpp"
+#include "sensor_msgs/msg/battery_state.hpp"
 
 namespace opennav_docking
 {
@@ -212,6 +213,8 @@ protected:
   bool openPile();
   bool closePile();
   bool SetApriltagDetector(bool enable);
+  void rotateFacingDock(const geometry_msgs::msg::PoseStamped & dock_pose);
+  bool backOffFromDock(double distance);
   /**
    * @brief Main action callback method to complete docking request
    */
@@ -248,6 +251,8 @@ protected:
   double rotate_to_dock_timeout_;
   // When undocking, these are the tolerances for arriving at the staging pose
   double undock_linear_tolerance_, undock_angular_tolerance_;
+  // Straight forward distance to exit dock without rotation
+  double undock_distance_{0.20};
   // Maximum number of times the robot will return to staging pose and retry docking
   int max_retries_, num_retries_;
   // This is the root frame of the robot - typically "base_link"
@@ -294,6 +299,14 @@ protected:
 
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr open_pile_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr close_pile_client_;
+
+  // Safety limits and battery monitoring
+  rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr battery_sub_;
+  sensor_msgs::msg::BatteryState::SharedPtr latest_battery_state_;
+  std::mutex battery_mutex_;
+  double total_docking_timeout_{180.0};
+  double min_battery_threshold_{0.08};
+  double max_contact_travel_{0.55};
 };
 
 }  // namespace opennav_docking
