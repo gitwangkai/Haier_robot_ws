@@ -16,7 +16,7 @@ def generate_launch_description():
     
     use_sim_time = LaunchConfiguration('use_sim_time', default='False')
     params_file = LaunchConfiguration(
-        'params_file',
+        'docking_params_file',
         default=os.path.join(robot_dock_params_dir, 'robot_docking.yaml'))
 
     # 1. Pure 2D LiDAR Dual-Reflector Detector Node
@@ -64,7 +64,7 @@ def generate_launch_description():
             default_value=use_sim_time,
             description='Use simulation (Gazebo) clock if true'),
         DeclareLaunchArgument(
-            'params_file',
+            'docking_params_file',
             default_value=params_file,
             description='Full path to the ROS2 parameters file for docking'),
         lidar_dock_detector,

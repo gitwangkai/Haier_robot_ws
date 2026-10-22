@@ -14,6 +14,7 @@
 
 #include "angles/angles.h"
 #include "opennav_docking/docking_server.hpp"
+#include "sensor_msgs/msg/battery_state.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.h"
 
@@ -37,7 +38,11 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("rotate_to_dock_timeout", 10.0);
   declare_parameter("undock_linear_tolerance", 0.05);
   declare_parameter("undock_angular_tolerance", 0.05);
-  declare_parameter("max_retries", 3);
+  declare_parameter("undock_distance", 0.20);
+  declare_parameter("max_retries", 2);
+  declare_parameter("total_docking_timeout", 180.0);
+  declare_parameter("min_battery_threshold", 0.08);
+  declare_parameter("max_contact_travel", 0.55);
   declare_parameter("base_frame", "base_link");
   declare_parameter("fixed_frame", "odom");
   declare_parameter("dock_backwards", false);
@@ -66,7 +71,18 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("rotate_to_dock_timeout", rotate_to_dock_timeout_);
   get_parameter("undock_linear_tolerance", undock_linear_tolerance_);
   get_parameter("undock_angular_tolerance", undock_angular_tolerance_);
+  get_parameter("undock_distance", undock_distance_);
   get_parameter("max_retries", max_retries_);
+  get_parameter("total_docking_timeout", total_docking_timeout_);
+  get_parameter("min_battery_threshold", min_battery_threshold_);
+  get_parameter("max_contact_travel", max_contact_travel_);
+
+  battery_sub_ = this->create_subscription<sensor_msgs::msg::BatteryState>(
+    "battery_state", 1,
+    [this](const sensor_msgs::msg::BatteryState::SharedPtr msg) {
+      std::lock_guard<std::mutex> b_lock(battery_mutex_);
+      latest_battery_state_ = msg;
+    });
   get_parameter("base_frame", base_frame_);
   get_parameter("fixed_frame", fixed_frame_);
   get_parameter("dock_backwards", dock_backwards_);
@@ -205,6 +221,7 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   open_pile_client_.reset();
   close_pile_client_.reset();
   callback_group_executor_.reset();
+  battery_sub_.reset();
   return nav2_util::CallbackReturn::SUCCESS;
 }
 
@@ -274,8 +291,52 @@ void DockingServer::dockRobot()
   num_retries_ = 0;
   bool pile_opened = false;
 
+  // Helper lambda for low battery protection check
+  auto checkLowBatteryAbort = [this, &result, &pile_opened, &dock, &goal]() -> bool {
+    std::lock_guard<std::mutex> b_lock(battery_mutex_);
+    if (latest_battery_state_ && latest_battery_state_->percentage > 0.0) {
+      if (latest_battery_state_->percentage < min_battery_threshold_) {
+        RCLCPP_ERROR(
+          get_logger(),
+          "Low battery protection triggered: battery level %.1f%% < %.1f%%. Aborting docking to preserve system power.",
+          latest_battery_state_->percentage * 100.0, min_battery_threshold_ * 100.0);
+        if (pile_opened) closePile();
+        stashDockData(goal->use_dock_id, dock, false);
+        publishZeroVelocity();
+        result->error_code = DockRobot::Result::FAILED_TO_CHARGE;
+        docking_action_server_->terminate_all(result);
+        SetApriltagDetector(false);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Helper lambda for total timeout check
+  auto checkTotalTimeoutAbort = [this, &result, &pile_opened, &dock, &goal]() -> bool {
+    double elapsed = (this->now() - action_start_time_).seconds();
+    if (elapsed > total_docking_timeout_) {
+      RCLCPP_ERROR(
+        get_logger(),
+        "Total docking timeout exceeded (%.1fs > %.1fs). Aborting docking. Robot stopped safely.",
+        elapsed, total_docking_timeout_);
+      if (pile_opened) closePile();
+      stashDockData(goal->use_dock_id, dock, false);
+      publishZeroVelocity();
+      result->error_code = DockRobot::Result::FAILED_TO_CONTROL;
+      docking_action_server_->terminate_all(result);
+      SetApriltagDetector(false);
+      return true;
+    }
+    return false;
+  };
 
   try {
+    // Check low battery right at start
+    if (checkLowBatteryAbort()) {
+      return;
+    }
+
     // Get dock (instance and plugin information) from request
     if (goal->use_dock_id) {
       RCLCPP_INFO(
@@ -290,23 +351,76 @@ void DockingServer::dockRobot()
       dock = generateGoalDock(goal);
     }
 
-    // Send robot to its staging pose
+    // Send robot to its staging pose in front of the dock
     publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
-    const auto initial_staging_pose = dock->getStagingPose();
+
+    // Staging pose geometry:
+    // Staging pose faces INTO the dock (dock_yaw + M_PI), positioned d meters in front of the dock.
+    // If room walls or obstacles block larger distances (e.g. 1.0m),
+    // candidate distances from 1.0m down to 0.45m are evaluated along the dock front vector.
+    // The farthest valid, collision-free pose is dynamically selected.
+    const double dock_yaw = tf2::getYaw(dock->pose.orientation);
+    const double cos_dock = std::cos(dock_yaw);
+    const double sin_dock = std::sin(dock_yaw);
+
+    const std::vector<double> candidate_dists = {1.00, 0.85, 0.70, 0.60, 0.55, 0.50, 0.45};
+    geometry_msgs::msg::PoseStamped initial_staging_pose;
+    bool staging_found = false;
+    double chosen_dist = 0.55;
+
+    for (double d : candidate_dists) {
+      geometry_msgs::msg::PoseStamped candidate;
+      candidate.header.frame_id = dock->frame;
+      candidate.header.stamp = this->now();
+      candidate.pose.position.x = dock->pose.position.x + cos_dock * d;
+      candidate.pose.position.y = dock->pose.position.y + sin_dock * d;
+      candidate.pose.position.z = dock->pose.position.z;
+      candidate.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(dock_yaw + M_PI);
+
+      if (navigator_->isPoseReachable(candidate, 1.5)) {
+        initial_staging_pose = candidate;
+        staging_found = true;
+        chosen_dist = d;
+        RCLCPP_INFO(
+          get_logger(),
+          "选定最佳可达回充前置预设点位: 距离桩前 %.2fm (x=%.3f, y=%.3f, yaw=%.2f°)",
+          d, candidate.pose.position.x, candidate.pose.position.y,
+          (dock_yaw + M_PI) * 180.0 / M_PI);
+        break;
+      } else {
+        RCLCPP_INFO(
+          get_logger(),
+          "前置点 d=%.2fm (%.3f, %.3f) 处于障碍物膨胀层或不可达，尝试更近的前置点...",
+          d, candidate.pose.position.x, candidate.pose.position.y);
+      }
+    }
+
+    if (!staging_found) {
+      initial_staging_pose = dock->getStagingPose();
+      RCLCPP_WARN(get_logger(), "动态前置点候选均未通过路径可达性检查，回退使用插件默认 staging_pose");
+    }
+
     const auto robot_pose = getRobotPoseInFrame(initial_staging_pose.header.frame_id);
+
+    const double linear_dist_to_staging = std::hypot(
+      robot_pose.pose.position.x - initial_staging_pose.pose.position.x,
+      robot_pose.pose.position.y - initial_staging_pose.pose.position.y);
+
     RCLCPP_INFO(
       get_logger(),
-      "Staging pose: (%0.3f, %0.3f, yaw=%0.3f), Robot pose: (%0.3f, %0.3f, yaw=%0.3f), dist=%0.3f, tolerance=%0.3f",
+      "Staging pose: (%0.3f, %0.3f, yaw=%0.3f), Robot pose: (%0.3f, %0.3f, yaw=%0.3f), dist_to_staging=%.3fm, tol=%.3fm",
       initial_staging_pose.pose.position.x, initial_staging_pose.pose.position.y,
       tf2::getYaw(initial_staging_pose.pose.orientation),
       robot_pose.pose.position.x, robot_pose.pose.position.y,
       tf2::getYaw(robot_pose.pose.orientation),
-      utils::l2Norm(robot_pose.pose, initial_staging_pose.pose),
-      dock_prestaging_tolerance_);
-    if (!goal->navigate_to_staging_pose ||
-      utils::l2Norm(robot_pose.pose, initial_staging_pose.pose) < dock_prestaging_tolerance_)
+      linear_dist_to_staging, dock_prestaging_tolerance_);
+
+    if (!goal->navigate_to_staging_pose || linear_dist_to_staging < dock_prestaging_tolerance_)
     {
-      RCLCPP_INFO(get_logger(), "Robot already within pre-staging pose tolerance for dock");
+      RCLCPP_INFO(
+        get_logger(),
+        "Robot already within pre-staging tolerance (dist=%.3fm < %.3fm), proceeding directly to dock perception",
+        linear_dist_to_staging, dock_prestaging_tolerance_);
     } else {
       std::function<bool()> isPreempted = [this]() {
           return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
@@ -317,9 +431,13 @@ void DockingServer::dockRobot()
         initial_staging_pose,
         rclcpp::Duration::from_seconds(goal->max_staging_time),
         isPreempted);
-      RCLCPP_INFO(get_logger(), "Successful navigation to staging pose");
+      RCLCPP_INFO(
+        get_logger(),
+        "已精准到达充电桩前预设停驻点 (距离桩前 %.2fm, 坐标: %.3f, %.3f)，开始执行激光闭环感知与自适应导引对桩流程！",
+        chosen_dist, initial_staging_pose.pose.position.x, initial_staging_pose.pose.position.y);
     }
-    if(SetApriltagDetector(true) == false){
+
+    if (SetApriltagDetector(true) == false) {
       RCLCPP_ERROR(get_logger(), "Failed enable apriltag detector.");
       return;
     }
@@ -328,97 +446,152 @@ void DockingServer::dockRobot()
     auto dock_pose = utils::getDockPoseStamped(dock, rclcpp::Time(0));
     tf2_buffer_->transform(dock_pose, dock_pose, fixed_frame_);
 
-    // Get initial detection of dock before proceeding to move
-    doInitialPerception(dock, dock_pose);
-    RCLCPP_INFO(get_logger(), "Successful initial dock detection");
+    // Canonicalize initial dock orientation: dock X-axis must point INTO the dock surface (towards wall).
+    // In our system, goal->dock_pose was recorded as the parked robot's pose (facing outward into room).
+    // Vector from dock to staging pose points out into the room.
+    // If dock_pose orientation has a positive projection along (staging - dock), it points out, so rotate by 180 deg.
+    const double raw_dock_yaw = tf2::getYaw(dock_pose.pose.orientation);
+    const double to_staging_dx = initial_staging_pose.pose.position.x - dock_pose.pose.position.x;
+    const double to_staging_dy = initial_staging_pose.pose.position.y - dock_pose.pose.position.y;
+    if (std::cos(raw_dock_yaw) * to_staging_dx + std::sin(raw_dock_yaw) * to_staging_dy > 0.0) {
+      dock_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(raw_dock_yaw + M_PI);
+      RCLCPP_INFO(get_logger(), "Canonicalized dock orientation: rotated 180 deg to point INTO dock surface (yaw=%.2f deg)",
+                  tf2::getYaw(dock_pose.pose.orientation) * 180.0 / M_PI);
+    }
 
-    // Perform active forward alignment using live LiDAR perception to center the robot
-    // on the dock's symmetry axis before the 180-degree spin
-    if (!forwdApproachDock(dock, dock_pose)) {
-      RCLCPP_WARN(get_logger(), "Forward dock alignment failed or was cancelled");
+    // Multi-stage Docking Attempt Loop: 1 initial attempt + up to max_retries_ (default 2, total 3)
+    const int max_dock_attempts = max_retries_ + 1;
+    bool docking_cycle_succeeded = false;
+
+    for (int attempt = 1; attempt <= max_dock_attempts; ++attempt) {
+      num_retries_ = attempt - 1;
+      RCLCPP_INFO(
+        get_logger(),
+        "=================== Docking Attempt %d / %d ===================",
+        attempt, max_dock_attempts);
+
+      // Check safety limits before each attempt
+      if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+        return;
+      }
+
+      // Step 1: Initial Perception & dynamic target update from pre-dock point (~1.0m)
+      doInitialPerception(dock, dock_pose);
+
+      if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+        return;
+      }
+
+      // Step 2: Adaptive dual-stage forward alignment (1.0m -> 0.38m)
+      // Handles up to +-20cm lateral offset: large deviation -> large-angle correction; small deviation -> fine optimization
+      if (!forwdApproachDock(dock, dock_pose)) {
+        RCLCPP_WARN(get_logger(), "Forward dock alignment failed or was cancelled on attempt %d", attempt);
+        if (pile_opened) closePile();
+        stashDockData(goal->use_dock_id, dock, false);
+        publishZeroVelocity();
+        docking_action_server_->terminate_all(result);
+        SetApriltagDetector(false);
+        return;
+      }
+
+      if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+        return;
+      }
+
+      // Step 3: Open external charging pile if configured
+      if (enable_pile_control_ && !pile_opened) {
+        if (!openPile()) {
+          RCLCPP_WARN(get_logger(), "open_pile 失败（未连接CAN桩或响应超时），仍继续尝试对接流程");
+        }
+        pile_opened = true;
+      }
+
+      // Step 4: Perform smooth 180º spin on the spot to face away from dock
+      if (rotate_to_dock_) {
+        rotateToDock(dock_pose);
+      }
+
+      if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+        return;
+      }
+
+      // Step 5: Gentle backward approach to physical contacts (<3.2 cm/s) with max travel limit
+      bool approach_ok = false;
+      try {
+        approach_ok = approachDock(dock, dock_pose);
+      } catch (const opennav_docking_core::DockingException & e) {
+        RCLCPP_WARN(get_logger(), "approachDock error: %s", e.what());
+        approach_ok = false;
+      }
+
+      // Step 6: Wait for verified continuous BMS charging feedback (~1.2s stable)
+      bool charge_ok = false;
+      if (approach_ok) {
+        RCLCPP_INFO(get_logger(), "Contacts reached, waiting for BMS continuous charging feedback...");
+        try {
+          charge_ok = waitForCharge(dock);
+        } catch (const opennav_docking_core::FailedToCharge & e) {
+          RCLCPP_WARN(get_logger(), "waitForCharge timeout on attempt %d: %s", attempt, e.what());
+          charge_ok = false;
+        }
+      }
+
+      if (charge_ok) {
+        RCLCPP_INFO(get_logger(), "Robot confirmed charging on attempt %d! Docking SUCCEEDED.", attempt);
+        result->success = true;
+        result->num_retries = num_retries_;
+        stashDockData(goal->use_dock_id, dock, true);
+        publishZeroVelocity();
+        docking_action_server_->succeeded_current(result);
+        SetApriltagDetector(false);
+        docking_cycle_succeeded = true;
+        return;
+      }
+
+      // Step 7: Charging not confirmed - Retry logic:
+      if (attempt < max_dock_attempts) {
+        RCLCPP_WARN(
+          get_logger(),
+          "Attempt %d/%d did not achieve verified charging. Checking limits before retry...",
+          attempt, max_dock_attempts);
+
+        if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+          return;
+        }
+
+        // Step 7a: Drive straight forward 0.65m away from charger without rotation
+        if (!backOffFromDock(0.65)) {
+          RCLCPP_ERROR(get_logger(), "Failed to safely back off from dock contacts during retry");
+          break;
+        }
+
+        // Step 7b: Rotate 180 degrees in open space to face towards the charger
+        rotateFacingDock(dock_pose);
+
+        // Next iteration starts with fresh live LiDAR detection and adaptive alignment
+      } else {
+        RCLCPP_ERROR(
+          get_logger(),
+          "All %d docking attempts exhausted without stable charging confirmation. Disengaging safely.",
+          max_dock_attempts);
+        // Safely drive 0.35m away to not leave robot pushing against dock
+        backOffFromDock(0.35);
+      }
+    }
+
+    if (!docking_cycle_succeeded) {
       if (pile_opened) closePile();
       stashDockData(goal->use_dock_id, dock, false);
       publishZeroVelocity();
+      result->error_code = DockRobot::Result::FAILED_TO_CHARGE;
+      result->success = false;
       docking_action_server_->terminate_all(result);
       SetApriltagDetector(false);
+      RCLCPP_ERROR(
+        get_logger(),
+        "DOCKING FAILED: All %d attempts exhausted. Robot parked safely. Awaiting manual intervention.",
+        max_dock_attempts);
       return;
-    }
-
-    // Keep a fixed retry target. Recomputing it from the current robot pose after
-    // every failure makes consecutive retries move the robot progressively farther
-    // away from the dock.
-    auto retry_staging_pose = getRobotPoseInFrame(fixed_frame_);
-    if (rotate_to_dock_) {
-      retry_staging_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-        tf2::getYaw(retry_staging_pose.pose.orientation) + M_PI);
-    }
-
-    // 若配置开启充电桩控制，则请求开启充电桩
-    if (enable_pile_control_) {
-      if (!openPile()) {
-        RCLCPP_WARN(get_logger(), "open_pile 失败（未连接CAN桩或响应超时），仍继续尝试对接流程");
-      }
-      pile_opened = true;
-    }
-
-    // If we performed a rotation before docking backward, we must rotate the staging pose
-    // to match the robot orientation
-    auto staging_pose = dock->getStagingPose();
-    if (rotate_to_dock_) {
-      staging_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-        tf2::getYaw(staging_pose.pose.orientation) + M_PI);
-    }
-
-    // Docking control loop: while not docked, run controller
-    rclcpp::Time dock_contact_time;
-    while (rclcpp::ok()) {
-      try {
-        // Perform a 180º to face away from the dock if needed
-        if (rotate_to_dock_) {
-          rotateToDock(dock_pose);
-        }
-        // Approach the dock using control law
-        if (approachDock(dock, dock_pose)) {
-          // We are docked, wait for charging to begin
-          RCLCPP_INFO(get_logger(), "Made contact with dock, waiting for charge to start");
-          if (waitForCharge(dock)) {
-            RCLCPP_INFO(get_logger(), "Robot is charging!");
-            result->success = true;
-            result->num_retries = num_retries_;
-            stashDockData(goal->use_dock_id, dock, true);
-            publishZeroVelocity();
-            docking_action_server_->succeeded_current(result);
-            SetApriltagDetector(false);
-            return;
-          }
-        }
-
-        // Cancelled, preempted, or shutting down (recoverable errors throw DockingException)
-        if (pile_opened) closePile();
-        stashDockData(goal->use_dock_id, dock, false);
-        publishZeroVelocity();
-        docking_action_server_->terminate_all(result);
-        SetApriltagDetector(false);
-        return;
-      } catch (opennav_docking_core::DockingException & e) {
-        if (++num_retries_ > max_retries_) {
-          RCLCPP_ERROR(get_logger(), "Failed to dock, all retries have been used");
-          throw;
-        }
-        RCLCPP_WARN(get_logger(), "Docking failed, will retry: %s", e.what());
-      }
-
-      // Reset to staging pose to try again
-      if (!resetApproach(retry_staging_pose)) {
-        // Cancelled, preempted, or shutting down
-        if (pile_opened) closePile();
-        stashDockData(goal->use_dock_id, dock, false);
-        publishZeroVelocity();
-        docking_action_server_->terminate_all(result);
-        SetApriltagDetector(false);
-        return;
-      }
-      RCLCPP_INFO(get_logger(), "Returned to staging pose, attempting docking again");
     }
   } catch (const tf2::TransformException & e) {
     RCLCPP_ERROR(get_logger(), "Transform error: %s", e.what());
@@ -483,36 +656,94 @@ Dock * DockingServer::generateGoalDock(std::shared_ptr<const DockRobot::Goal> go
 void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseStamped & dock_pose)
 {
   publishDockingFeedback(DockRobot::Feedback::INITIAL_PERCEPTION);
+  publishZeroVelocity();
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(initial_perception_timeout_);
-  const auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
-  const double dock_direction = std::atan2(
-    dock_pose.pose.position.y - robot_pose.pose.position.y,
-    dock_pose.pose.position.x - robot_pose.pose.position.x);
-  const double angular_error = angles::shortest_angular_distance(
-    tf2::getYaw(robot_pose.pose.orientation), dock_direction);
-  const double search_direction = angular_error < 0.0 ? -1.0 : 1.0;
 
-  RCLCPP_INFO(
-    get_logger(), "Initial dock search angular error: %.3f rad, rotating %s",
-    angular_error, search_direction < 0.0 ? "clockwise" : "counterclockwise");
+  RCLCPP_INFO(get_logger(), "Starting closed-loop initial dock search & orientation alignment at pre-dock point");
 
   geometry_msgs::msg::Twist command;
-  while (!dock->plugin->getRefinedPose(dock_pose)) {
+  bool aligned_facing_dock = false;
+  rclcpp::Time aligned_time = this->now();
+
+  while (rclcpp::ok()) {
     if (this->now() - start > timeout) {
-      throw opennav_docking_core::FailedToDetectDock("Failed initial dock detection");
+      publishZeroVelocity();
+      RCLCPP_ERROR(get_logger(), "未检测到充电桩: 超时 (%.1fs) 未能识别到充电桩，终止回充避免盲目直行", initial_perception_timeout_);
+      throw opennav_docking_core::FailedToDetectDock("未检测到充电桩");
     }
 
-    int sec = this->now().seconds();
-    command.linear.x = 0;
-    command.angular.z = 0.5 * search_direction * (sec % 2 == 0 ? 0.0 : 1.0);
+    // Check if dock is already detected by LiDAR
+    if (dock->plugin->getRefinedPose(dock_pose)) {
+      publishZeroVelocity();
+      // Inspect measured dock pose in base_link frame
+      geometry_msgs::msg::PoseStamped dock_in_base = dock_pose;
+      dock_in_base.header.stamp = rclcpp::Time(0);
+      try {
+        tf2_buffer_->transform(dock_in_base, dock_in_base, base_frame_);
+        double dy = dock_in_base.pose.position.y;
+        double dx = dock_in_base.pose.position.x;
+        double dtheta = angles::normalize_angle(tf2::getYaw(dock_in_base.pose.orientation));
+        RCLCPP_INFO(
+          get_logger(),
+          "Initial dock detection SUCCESS: dist=%.3fm, dy=%.3fm (%s), dtheta=%.2f deg",
+          dx, dy, (std::fabs(dy) > 0.10 ? "OFFSET >10cm" : "nominal"), dtheta * 180.0 / M_PI);
+        if (std::fabs(dy) > 0.10) {
+          RCLCPP_WARN(
+            get_logger(),
+            "充电桩向%s偏移超过10cm (横向偏差 dy=%.3fm)! 触发目标位置动态更新，使用实测桩位重新计算对接目标！",
+            (dy > 0 ? "左" : "右"), dy);
+        }
+      } catch (const tf2::TransformException & ex) {
+        RCLCPP_WARN(get_logger(), "TF error inspecting detected dock in base_link: %s", ex.what());
+      }
+      return;
+    }
+
+    // Dynamic robot pose and dock direction
+    const auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
+    const double dock_direction = std::atan2(
+      dock_pose.pose.position.y - robot_pose.pose.position.y,
+      dock_pose.pose.position.x - robot_pose.pose.position.x);
+    const double current_angular_error = angles::shortest_angular_distance(
+      tf2::getYaw(robot_pose.pose.orientation), dock_direction);
+
+    // If angular error is more than 0.12 rad (~6.8 deg), rotate smoothly towards dock
+    if (std::fabs(current_angular_error) > 0.12) {
+      command.linear.x = 0.0;
+      // Proportional rotation clamped to gentle 0.22 rad/s to avoid LiDAR point distortion
+      command.angular.z = std::clamp(0.8 * current_angular_error, -0.22, 0.22);
+      aligned_facing_dock = false;
+    } else {
+      // Robot is now facing directly towards the dock position
+      if (!aligned_facing_dock) {
+        aligned_facing_dock = true;
+        aligned_time = this->now();
+        publishZeroVelocity();
+        RCLCPP_INFO(get_logger(), "Faced dock direction (error %.2f deg), holding steady for laser lock",
+                    current_angular_error * 180.0 / M_PI);
+      }
+
+      double hold_time = (this->now() - aligned_time).seconds();
+      if (hold_time < 2.0) {
+        // Hold completely still for 2s to let stationary 2D LiDAR obtain crisp point cloud
+        command.linear.x = 0.0;
+        command.angular.z = 0.0;
+      } else {
+        // If not locked within 2s, gently oscillate +/- 22 deg around dock direction
+        double sweep = 0.15 * std::sin((hold_time - 2.0) * 1.0);
+        command.linear.x = 0.0;
+        command.angular.z = sweep;
+      }
+    }
 
     vel_publisher_->publish(command);
 
     if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
     {
+      publishZeroVelocity();
       return;
     }
 
@@ -546,16 +777,79 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
     auto command = controller_->computeRotateToHeadingCommand(
       angular_distance_to_heading, current_vel, dt);
 
+    // Prevent deceleration stall in the last few degrees (keep crisp spin speed >= 0.08 rad/s)
+    if (fabs(angular_distance_to_heading) > rotation_angular_tolerance_) {
+      const double min_spin_speed = 0.08;
+      if (fabs(command.angular.z) < min_spin_speed) {
+        command.angular.z = (angular_distance_to_heading > 0.0 ? 1.0 : -1.0) * min_spin_speed;
+      }
+    }
+
     vel_publisher_->publish(command);
 
     if (this->now() - start > timeout) {
       throw opennav_docking_core::FailedToControl("Timed out rotating to dock");
     }
 
+    if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+      checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+    {
+      publishZeroVelocity();
+      return;
+    }
+
     loop_rate.sleep();
   }
   publishZeroVelocity();
-  rclcpp::sleep_for(std::chrono::milliseconds(50));
+}
+
+void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & dock_pose)
+{
+  const double dt = 1.0 / controller_frequency_;
+  // In fixed_frame, dock_pose orientation points into the dock
+  const double target_yaw = tf2::getYaw(dock_pose.pose.orientation);
+
+  rclcpp::Rate loop_rate(controller_frequency_);
+  auto start = this->now();
+  auto timeout = rclcpp::Duration::from_seconds(rotate_to_dock_timeout_);
+
+  while (rclcpp::ok()) {
+    auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
+    auto angular_distance_to_heading = angles::shortest_angular_distance(
+      tf2::getYaw(robot_pose.pose.orientation), target_yaw);
+    if (fabs(angular_distance_to_heading) < rotation_angular_tolerance_) {
+      break;
+    }
+
+    geometry_msgs::msg::Twist current_vel;
+    current_vel.angular.z = odom_sub_->getTwist().theta;
+
+    auto command = controller_->computeRotateToHeadingCommand(
+      angular_distance_to_heading, current_vel, dt);
+
+    if (fabs(angular_distance_to_heading) > rotation_angular_tolerance_) {
+      const double min_spin_speed = 0.08;
+      if (fabs(command.angular.z) < min_spin_speed) {
+        command.angular.z = (angular_distance_to_heading > 0.0 ? 1.0 : -1.0) * min_spin_speed;
+      }
+    }
+
+    vel_publisher_->publish(command);
+
+    if (this->now() - start > timeout) {
+      throw opennav_docking_core::FailedToControl("Timed out rotating to face dock");
+    }
+
+    if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+      checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+    {
+      publishZeroVelocity();
+      return;
+    }
+
+    loop_rate.sleep();
+  }
+  publishZeroVelocity();
 }
 
 bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & dock_pose)
@@ -563,11 +857,15 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(dock_approach_timeout_);
+  rclcpp::Time dock_contact_time(0, 0, this->get_clock()->get_clock_type());
+  geometry_msgs::msg::PoseStamped reverse_start_pose = getRobotPoseInFrame(fixed_frame_);
+
   while (rclcpp::ok()) {
     publishDockingFeedback(DockRobot::Feedback::CONTROLLING);
 
     // Stop and report success if connected to dock
     if (dock->plugin->isDocked() || dock->plugin->isCharging()) {
+      publishZeroVelocity();
       return true;
     }
 
@@ -575,6 +873,28 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
     if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
     {
+      publishZeroVelocity();
+      return false;
+    }
+
+    // Check total docking timeout
+    if ((this->now() - action_start_time_).seconds() > total_docking_timeout_) {
+      publishZeroVelocity();
+      RCLCPP_ERROR(get_logger(), "Total docking timeout exceeded in approachDock");
+      return false;
+    }
+
+    // Maximum contact travel limit (最大接触行程保护)
+    geometry_msgs::msg::PoseStamped cur_pose = getRobotPoseInFrame(fixed_frame_);
+    double backward_travel = std::hypot(
+      cur_pose.pose.position.x - reverse_start_pose.pose.position.x,
+      cur_pose.pose.position.y - reverse_start_pose.pose.position.y);
+    if (backward_travel > max_contact_travel_) {
+      publishZeroVelocity();
+      RCLCPP_WARN(
+        get_logger(),
+        "Exceeded maximum contact travel limit (%.3fm > %.3fm) without electrical contact. Stopping backward approach.",
+        backward_travel, max_contact_travel_);
       return false;
     }
 
@@ -607,7 +927,6 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
     tf2_buffer_->transform(target_pose, target_pose, base_frame_);
 
     // Make sure that the target pose is pointing at the robot when moving backwards
-    // This is to ensure that the robot doesn't try to dock from the wrong side
     if (dock_backwards_) {
       target_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
         tf2::getYaw(target_pose.pose.orientation) + M_PI);
@@ -620,32 +939,47 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
     }
 
     // 缓慢对桩策略（参考视觉高精对接柔和压紧控制）：
-    // 在倒车对接后半程（距离小于 0.25m），将线速度平滑压低至 2.0 ~ 3.5 cm/s 微动爬行，
-    // 并严格约束角速度，确保底盘以极其柔和、平稳的姿态切入并压紧充电极板，消灭撞击与过大顶撞力
+    // 在倒车对接后半程（距离小于 0.25m），将线速度平滑压低至 1.8 ~ 3.0 cm/s 微动爬行，
+    // 约束角速度，确保底盘以极其柔和、平稳的姿态切入并压紧充电极板，消灭撞击与过大顶撞力
     if (dock_backwards_) {
       if (dist_to_dock < 0.25) {
-        double max_reverse_speed = std::clamp(0.12 * dist_to_dock, 0.020, 0.035);
+        double max_reverse_speed = std::clamp(0.10 * dist_to_dock, 0.018, 0.030);
         if (command.linear.x < -max_reverse_speed) {
           command.linear.x = -max_reverse_speed;
         }
-        command.angular.z = std::clamp(command.angular.z, -0.06, 0.06);
+        command.angular.z = std::clamp(command.angular.z, -0.04, 0.04);
       } else {
-        if (command.linear.x < -0.045) {
-          command.linear.x = -0.045;
+        if (command.linear.x < -0.040) {
+          command.linear.x = -0.040;
         }
-        command.angular.z = std::clamp(command.angular.z, -0.15, 0.15);
+        command.angular.z = std::clamp(command.angular.z, -0.12, 0.12);
+      }
+
+      // 接触行程与持续时间限幅：在距离小于 0.06m 持续顶桩超过 4.5s 时主动制动停车，转入充电判定
+      if (dist_to_dock < 0.06) {
+        if (dock_contact_time.nanoseconds() == 0) {
+          dock_contact_time = this->now();
+        } else if ((this->now() - dock_contact_time).seconds() > 4.5) {
+          RCLCPP_INFO(get_logger(), "Reached physical dock contacts (steady 4.5s contact). Braking to verify charge.");
+          publishZeroVelocity();
+          return true;
+        }
+      } else {
+        dock_contact_time = rclcpp::Time(0, 0, this->get_clock()->get_clock_type());
       }
     }
 
     vel_publisher_->publish(command);
 
     if (this->now() - start > timeout) {
+      publishZeroVelocity();
       throw opennav_docking_core::FailedToControl(
               "Timed out approaching dock; dock nor charging detected");
     }
 
     loop_rate.sleep();
   }
+  publishZeroVelocity();
   return false;
 }
 
@@ -744,16 +1078,16 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
   RCLCPP_INFO(
     get_logger(),
-    "Starting smooth continuous forward dock alignment: target dist=%.2fm, lin_tol=%.3fm, lat_tol=%.3fm, ang_tol=%.3frad",
-    align_distance_, align_linear_tolerance_, align_lateral_tolerance_, align_angular_tolerance_);
+    "Starting adaptive dual-stage forward dock alignment: align_dist=%.2fm, lat_tol=%.3fm, ang_tol=%.3frad",
+    align_distance_, align_lateral_tolerance_, align_angular_tolerance_);
 
   int stable_aligned_cycles = 0;
-  const int required_stable_cycles = 4;  // 4 consecutive cycles (0.4s at 10Hz)
+  const int required_stable_cycles = 3;  // 3 consecutive cycles (0.3s at 10Hz)
   double last_omega = 0.0;
-  const double max_delta_omega = 0.035;   // Slew rate limit: max 0.35 rad/s^2 to eliminate snappy oscillations
 
   while (rclcpp::ok()) {
     publishDockingFeedback(DockRobot::Feedback::CONTROLLING);
+
     // Stop if cancelled/preempted
     if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
@@ -763,55 +1097,87 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
       return false;
     }
 
-    // Update perception continuously from front LiDAR
+    // Check total docking timeout limit
+    if ((this->now() - action_start_time_).seconds() > total_docking_timeout_) {
+      publishZeroVelocity();
+      throw opennav_docking_core::FailedToControl("Total docking timeout exceeded in forwdApproachDock");
+    }
+
+    // Refresh live perception from front LiDAR
     if (!dock->plugin->getRefinedPose(dock_pose)) {
       RCLCPP_WARN_THROTTLE(
         get_logger(), *get_clock(), 1000,
         "Dock perception drop in forward alignment, holding last known pose");
     }
 
-    // Compute target alignment pose in fixed_frame (odom) at align_distance_ in front of dock
-    // OpenNav docking convention: dock X-axis points into the dock (towards wall).
-    // Staging / alignment in front of the dock is at -align_distance_ along dock X-axis.
-    geometry_msgs::msg::PoseStamped target_pose = dock_pose;
-    target_pose.header.stamp = rclcpp::Time(0);
-    const double dock_yaw = tf2::getYaw(target_pose.pose.orientation);
-    target_pose.pose.position.x += cos(dock_yaw) * (-align_distance_);
-    target_pose.pose.position.y += sin(dock_yaw) * (-align_distance_);
-
-    // Transform target_pose into base_link frame
-    geometry_msgs::msg::PoseStamped target_in_base;
+    // Transform dock_pose to fixed_frame (odom) to evaluate geometry in invariant coordinates
+    geometry_msgs::msg::PoseStamped dock_in_fixed = dock_pose;
     try {
-      tf2_buffer_->transform(target_pose, target_in_base, base_frame_);
+      tf2_buffer_->transform(dock_in_fixed, dock_in_fixed, fixed_frame_);
     } catch (const tf2::TransformException & ex) {
-      RCLCPP_WARN(get_logger(), "TF transform error in forward alignment: %s", ex.what());
-      loop_rate.sleep();
-      continue;
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "TF error transforming dock_pose: %s", ex.what());
     }
 
-    const double dx = target_in_base.pose.position.x;
-    const double dy = target_in_base.pose.position.y;
-    const double dtheta = angles::normalize_angle(tf2::getYaw(target_in_base.pose.orientation));
+    geometry_msgs::msg::PoseStamped robot_pose = getRobotPoseInFrame(fixed_frame_);
 
-    // Check convergence:
-    const bool lateral_ok = std::fabs(dy) <= align_lateral_tolerance_;
-    const bool angular_ok = std::fabs(dtheta) <= align_angular_tolerance_;
-    const bool linear_ok = std::fabs(dx) <= align_linear_tolerance_;
+    // Relative state in dock frame:
+    // Origin at dock contact, X_dock points INTO dock, Y_dock points left perpendicular to dock axis
+    const double dock_yaw = tf2::getYaw(dock_in_fixed.pose.orientation);
+    const double robot_yaw = tf2::getYaw(robot_pose.pose.orientation);
+
+    const double dx_world = robot_pose.pose.position.x - dock_in_fixed.pose.position.x;
+    const double dy_world = robot_pose.pose.position.y - dock_in_fixed.pose.position.y;
+
+    const double cos_dock = std::cos(dock_yaw);
+    const double sin_dock = std::sin(dock_yaw);
+
+    // x_dock: along dock X axis. Robot is in front, so x_dock < 0.
+    const double x_dock = dx_world * cos_dock + dy_world * sin_dock;
+    // D: forward distance from robot to dock contact plane (> 0)
+    const double D = -x_dock;
+
+    // y_dock: lateral cross-track error to dock symmetry line.
+    // > 0 means robot is to the left of dock axis, < 0 means to the right
+    const double y_dock = -dx_world * sin_dock + dy_world * cos_dock;
+
+    // e_theta: heading error between robot heading and dock axis (pointing into dock)
+    const double e_theta = angles::normalize_angle(robot_yaw - dock_yaw);
+
+    // Remaining longitudinal travel to alignment line
+    const double s_remaining = D - align_distance_;
 
     RCLCPP_INFO_THROTTLE(
       get_logger(), *get_clock(), 1000,
-      "Forward align status: dx=%.3fm, dy=%.3fm, dtheta=%.3frad (ok: lin=%d, lat=%d, ang=%d)",
-      dx, dy, dtheta, linear_ok, lateral_ok, angular_ok);
+      "Forward align status: D=%.3fm, s_rem=%.3fm, e_y=%.3fm (%.1fcm), e_theta=%.2f deg",
+      D, s_remaining, y_dock, y_dock * 100.0, e_theta * 180.0 / M_PI);
 
-    // If fully within stopping tolerances at or past the target distance line:
-    if (lateral_ok && angular_ok && (linear_ok || dx <= 0.0)) {
+    // Convergence check:
+    const bool lateral_ok = std::fabs(y_dock) <= align_lateral_tolerance_;
+    const bool angular_ok = std::fabs(e_theta) <= align_angular_tolerance_;
+    const bool dist_reached = (s_remaining <= 0.02);
+
+    if (lateral_ok && angular_ok && dist_reached) {
       stable_aligned_cycles++;
       if (stable_aligned_cycles >= required_stable_cycles) {
         publishZeroVelocity();
         RCLCPP_INFO(
           get_logger(),
-          "Forward dock alignment SUCCESS: dx=%.3fm, dy=%.3fm, dtheta=%.3frad (%.2f deg)",
-          dx, dy, dtheta, dtheta * 180.0 / M_PI);
+          "Forward dock alignment SUCCESS: D=%.3fm, e_y=%.3fm (%.1fcm), e_theta=%.2f deg. Ready for 180 spin.",
+          D, y_dock, y_dock * 100.0, e_theta * 180.0 / M_PI);
+        rclcpp::sleep_for(std::chrono::milliseconds(100));
+        dock->plugin->getRefinedPose(dock_pose);
+        return true;
+      }
+    } else if (dist_reached && angular_ok && std::fabs(y_dock) <= 0.080) {
+      // Near-dock fallback: if reached or slightly past target distance line (s_remaining <= 0)
+      // and parallel to the dock, do NOT oscillate back and forth! Complete cleanly.
+      stable_aligned_cycles++;
+      if (stable_aligned_cycles >= 2) {
+        publishZeroVelocity();
+        RCLCPP_INFO(
+          get_logger(),
+          "Forward dock alignment completed at staging boundary: D=%.3fm, e_y=%.3fm, e_theta=%.2f deg",
+          D, y_dock, e_theta * 180.0 / M_PI);
         rclcpp::sleep_for(std::chrono::milliseconds(100));
         dock->plugin->getRefinedPose(dock_pose);
         return true;
@@ -822,42 +1188,70 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
     geometry_msgs::msg::Twist command;
 
-    if (dx < -0.06) {
-      // Over-run protection: gently back up along heading
-      command.linear.x = -0.030;
-      double steer_heading = 0.7 * dtheta;
-      double target_omega = std::clamp(1.0 * steer_heading, -0.15, 0.15);
-      command.angular.z = std::clamp(target_omega, last_omega - max_delta_omega, last_omega + max_delta_omega);
+    if (s_remaining < -0.05) {
+      // Overrun protection: zero linear advance, but allow in-place orientation alignment
+      command.linear.x = 0.0;
+      if (!angular_ok) {
+        command.angular.z = std::clamp(-1.2 * e_theta, -0.15, 0.15);
+      } else {
+        command.angular.z = 0.0;
+      }
     } else {
-      // 1. 横向偏差死区过滤（充电桩铜片宽达 50mm，横偏在 2cm 以内即为完全对中，消除传感器毫米级噪点诱发的微幅摇摆）
-      double effective_dy = 0.0;
-      if (std::fabs(dy) > 0.020) {
-        effective_dy = dy > 0 ? (dy - 0.020) : (dy + 0.020);
+      // Dynamic lookahead distance for cross-track pursuit:
+      const double lookahead = std::clamp(0.60 * std::max(s_remaining, 0.10), 0.25, 0.50);
+
+      // Desired intercept heading in dock frame to eliminate lateral offset y_dock
+      // If y_dock > 0 (robot on left), psi_desired < 0 (turn right towards dock axis)
+      const double psi_desired = std::clamp(-std::atan2(1.8 * y_dock, lookahead), -0.65, 0.65);
+
+      // Heading error: angle between desired intercept heading and current robot heading
+      const double psi_err = angles::normalize_angle(psi_desired - e_theta);
+
+      // Dual-stage policy:
+      // Stage A (大幅度调整): large lateral error (|y_dock| > 0.05m) or large heading deviation (|psi_err| > 0.18 rad ≈ 10.3 deg)
+      // Stage B (小幅度优化): small lateral error and small heading error
+      const bool large_deviation = (std::fabs(y_dock) > 0.050) || (std::fabs(psi_err) > 0.18);
+
+      if (large_deviation) {
+        // === Stage A: 大幅度调整阶段 ===
+        // 1. 若偏角或切向航向偏差较大（> 18°），将前进线速度大幅压低至 0.015 m/s，优先原地/微速大角度切向回正
+        if (std::fabs(psi_err) > 0.32) {
+          command.linear.x = 0.015;
+        } else {
+          // 偏向航向已基本对准切入线，以平缓线速度向前推进切入中心线
+          double cos_err = std::max(0.0, std::cos(psi_err));
+          double v_scale = cos_err * cos_err;
+          double v_base = std::clamp(0.16 * s_remaining, 0.025, 0.065);
+          command.linear.x = v_base * v_scale;
+        }
+
+        // 2. 较强角速度权限 (最高 0.35 rad/s，角加速度 0.045)，迅速消除横向偏差与航向偏角
+        double target_omega = std::clamp(1.6 * psi_err, -0.35, 0.35);
+        command.angular.z = std::clamp(target_omega, last_omega - 0.045, last_omega + 0.045);
+      } else {
+        // === Stage B: 小幅度平滑优化阶段 ===
+        // 1. 死区滤波：横向 1.2cm 以内、偏角 1.5° 以内滤除传感器毫米级噪声
+        double eff_y = 0.0;
+        if (std::fabs(y_dock) > 0.012) {
+          eff_y = y_dock > 0 ? (y_dock - 0.012) : (y_dock + 0.012);
+        }
+        double eff_e_theta = 0.0;
+        if (std::fabs(e_theta) > 0.025) {
+          eff_e_theta = e_theta > 0 ? (e_theta - 0.025) : (e_theta + 0.025);
+        }
+
+        // 2. 临近停靠线横向增益平滑衰减：在最后 15cm，横向修正权重平滑归零，确保严格笔直前行
+        double lat_gain = std::clamp(s_remaining / 0.15, 0.0, 1.0);
+        double fine_steer = lat_gain * std::clamp(-std::atan2(1.5 * eff_y, 0.30), -0.20, 0.20) - 0.70 * eff_e_theta;
+
+        // 3. 稳态巡航线速度：平滑减速至停靠线
+        command.linear.x = std::clamp(0.14 * s_remaining, 0.020, 0.045);
+
+        // 4. 引入角速度阻尼抑制左右晃动，严格限幅 +/- 0.12 rad/s，角加速度限制 0.025
+        double cur_omega = odom_sub_->getTwist().theta;
+        double target_omega = std::clamp(1.0 * fine_steer - 0.22 * cur_omega, -0.12, 0.12);
+        command.angular.z = std::clamp(target_omega, last_omega - 0.025, last_omega + 0.025);
       }
-
-      // 2. 朝向角度死区过滤（< 1.7° 视为完全平行）
-      double effective_dtheta = 0.0;
-      if (std::fabs(dtheta) > 0.030) {
-        effective_dtheta = dtheta > 0 ? (dtheta - 0.030) : (dtheta + 0.030);
-      }
-
-      // 3. 临近停靠线横向导引衰减（Near-goal lateral gain tapering）：
-      // 当 dx <= 0.15m 时，差速底盘在此短距离内已无法侧移，将横偏导引权重平滑衰减至 0，
-      // 促使机器人在最后 15cm 严格沿笔直轨道平稳滑行，彻底消灭 180° 自转前的左右摆动！
-      double lat_gain = std::clamp(dx / 0.15, 0.0, 1.0);
-
-      const double lookahead = 0.32;
-      double steer_heading = lat_gain * std::atan2(effective_dy, lookahead) + 0.70 * effective_dtheta;
-
-      // 4. 平滑线速度：临近目标线降为 3.0 cm/s 平稳微动
-      double base_v = std::clamp(0.20 * (dx + 0.03), 0.030, 0.060);
-      double heading_factor = std::max(0.40, std::cos(steer_heading));
-      command.linear.x = base_v * heading_factor;
-
-      // 5. 角速度阻尼（引入底盘当前真实自旋速度作为 D 项抑制超调振荡）
-      double current_omega = odom_sub_->getTwist().theta;
-      double target_omega = std::clamp(1.2 * steer_heading - 0.20 * current_omega, -0.18, 0.18);
-      command.angular.z = std::clamp(target_omega, last_omega - max_delta_omega, last_omega + max_delta_omega);
     }
 
     last_omega = command.angular.z;
@@ -866,8 +1260,8 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     if (this->now() - start > timeout) {
       publishZeroVelocity();
       throw opennav_docking_core::FailedToControl(
-        "Timed out forward alignment: dx=" + std::to_string(dx) +
-        ", dy=" + std::to_string(dy) + ", dtheta=" + std::to_string(dtheta));
+        "Timed out forward alignment: D=" + std::to_string(D) +
+        ", y_dock=" + std::to_string(y_dock) + ", e_theta=" + std::to_string(e_theta));
     }
 
     loop_rate.sleep();
@@ -876,30 +1270,100 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
   publishZeroVelocity();
   return false;
 }
+
 bool DockingServer::waitForCharge(Dock * dock)
 {
+  publishZeroVelocity();
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(wait_charge_timeout_);
+  int stable_charge_cycles = 0;
+  const int required_charge_cycles = 12;  // 1.2s continuous stable feedback
+
+  RCLCPP_INFO(get_logger(), "Waiting for confirmed continuous BMS charging feedback (timeout: %.1fs)...", wait_charge_timeout_);
+
   while (rclcpp::ok()) {
     publishDockingFeedback(DockRobot::Feedback::WAIT_FOR_CHARGE);
 
     if (dock->plugin->isCharging()) {
-      return true;
+      stable_charge_cycles++;
+      if (stable_charge_cycles >= required_charge_cycles) {
+        RCLCPP_INFO(
+          get_logger(),
+          "Continuous stable charging confirmed by BMS feedback (%d cycles, ~1.2s)! Docking SUCCESS.",
+          stable_charge_cycles);
+        return true;
+      }
+    } else {
+      if (stable_charge_cycles > 0) {
+        RCLCPP_WARN(get_logger(), "Charging feedback dropped (was stable for %d cycles), resetting check", stable_charge_cycles);
+      }
+      stable_charge_cycles = 0;
     }
 
     if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
     {
+      publishZeroVelocity();
       return false;
     }
 
     if (this->now() - start > timeout) {
+      publishZeroVelocity();
+      RCLCPP_WARN(get_logger(), "Timed out waiting for verified continuous charge after %.1fs", wait_charge_timeout_);
       throw opennav_docking_core::FailedToCharge("Timed out waiting for charge to start");
     }
 
     loop_rate.sleep();
   }
+  publishZeroVelocity();
+  return false;
+}
+
+bool DockingServer::backOffFromDock(double distance)
+{
+  rclcpp::Rate loop_rate(controller_frequency_);
+  geometry_msgs::msg::PoseStamped start_pose = getRobotPoseInFrame(fixed_frame_);
+  auto start_time = this->now();
+  const double timeout = std::max(8.0, distance / 0.04 + 3.0);
+
+  RCLCPP_INFO(get_logger(), "Safely backing off straight from dock contacts: target distance=%.2fm", distance);
+
+  while (rclcpp::ok()) {
+    if (this->now() - start_time > rclcpp::Duration::from_seconds(timeout)) {
+      publishZeroVelocity();
+      RCLCPP_WARN(get_logger(), "Timed out backing off from dock");
+      return false;
+    }
+
+    if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+      checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+    {
+      publishZeroVelocity();
+      return false;
+    }
+
+    geometry_msgs::msg::PoseStamped current_pose = getRobotPoseInFrame(fixed_frame_);
+    double traveled = std::hypot(
+      current_pose.pose.position.x - start_pose.pose.position.x,
+      current_pose.pose.position.y - start_pose.pose.position.y);
+
+    if (traveled >= distance) {
+      publishZeroVelocity();
+      RCLCPP_INFO(get_logger(), "Successfully backed off from dock: traveled=%.3fm", traveled);
+      return true;
+    }
+
+    // Robot is facing away from dock, positive linear.x moves forward away from contacts
+    geometry_msgs::msg::Twist cmd;
+    double remaining = distance - traveled;
+    cmd.linear.x = std::clamp(0.20 * remaining, 0.035, 0.080);
+    cmd.angular.z = 0.0;
+    vel_publisher_->publish(cmd);
+
+    loop_rate.sleep();
+  }
+  publishZeroVelocity();
   return false;
 }
 
@@ -997,7 +1461,6 @@ void DockingServer::undockRobot()
   }
 
   getPreemptedGoalIfRequested(goal, undocking_action_server_);
-  auto max_duration = rclcpp::Duration::from_seconds(goal->max_undocking_time);
 
   try {
     // Get dock plugin information from request or docked state, reset state.
@@ -1014,41 +1477,37 @@ void DockingServer::undockRobot()
       get_logger(),
       "Attempting to undock robot from charger of type %s.", dock->getName().c_str());
 
-    // Get "dock pose" by finding the robot pose
-    geometry_msgs::msg::PoseStamped dock_pose = getRobotPoseInFrame(fixed_frame_);
-
-    // Make sure that the staging pose is pointing in the same direction when moving backwards
-    if (dock_backwards_) {
-      dock_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-        tf2::getYaw(dock_pose.pose.orientation) + M_PI);
-    }
-
-    // Get staging pose (in fixed frame)
-    geometry_msgs::msg::PoseStamped staging_pose =
-      dock->getStagingPose(dock_pose.pose, dock_pose.header.frame_id);
-
-    // If we performed a rotation before docking backward, we must rotate the staging pose
-    // to match the robot orientation
-    //if (rotate_to_dock_) 
-    {
-      staging_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-        tf2::getYaw(staging_pose.pose.orientation) + M_PI);
-    }
-
-    // Control robot to staging pose
-    // 先关闭充电桩，再让机器人开始后退
+    // 1. 先关闭充电桩电源
     if (!closePile()) {
       RCLCPP_WARN(get_logger(), "close_pile 失败，仍继续离开");
     }
+
+    // 2. 禁用充电
+    rclcpp::Time disable_start = this->now();
+    while (rclcpp::ok() && !dock->disableCharging()) {
+      if ((this->now() - disable_start).seconds() > 5.0) {
+        RCLCPP_WARN(get_logger(), "disableCharging timed out, proceeding with undock anyway");
+        break;
+      }
+      loop_rate.sleep();
+    }
+
+    // 3. 严格直线纯平稳前进 undock_distance_ (0.20m)，绝不旋转，消灭卡在膨胀层问题
+    geometry_msgs::msg::PoseStamped start_pose = getRobotPoseInFrame(fixed_frame_);
     rclcpp::Time loop_start = this->now();
+    const auto timeout = rclcpp::Duration::from_seconds(goal->max_undocking_time);
+
+    RCLCPP_INFO(
+      get_logger(),
+      "Starting straight forward undock: distance=%.2fm, strictly ZERO rotation",
+      undock_distance_);
+
     while (rclcpp::ok()) {
-      // Stop if we exceed max duration
-      auto timeout = rclcpp::Duration::from_seconds(goal->max_undocking_time);
       if (this->now() - loop_start > timeout) {
+        publishZeroVelocity();
         throw opennav_docking_core::FailedToControl("Undocking timed out");
       }
 
-      // Stop if cancelled/preempted
       if (checkAndWarnIfCancelled(undocking_action_server_, "undock_robot") ||
         checkAndWarnIfPreempted(undocking_action_server_, "undock_robot"))
       {
@@ -1057,40 +1516,47 @@ void DockingServer::undockRobot()
         return;
       }
 
-      // Don't control the robot until charging is disabled
-      if (!dock->disableCharging()) {
-        loop_rate.sleep();
-        continue;
-      }
+      geometry_msgs::msg::PoseStamped current_pose = getRobotPoseInFrame(fixed_frame_);
+      double traveled = std::hypot(
+        current_pose.pose.position.x - start_pose.pose.position.x,
+        current_pose.pose.position.y - start_pose.pose.position.y);
 
-      // Get command to approach staging pose
-      geometry_msgs::msg::Twist command;
-      if (getCommandToPose(
-          command, staging_pose, undock_linear_tolerance_, undock_angular_tolerance_, false,
-          !dock_backwards_))
-      {
-        // Perform a 180º to the original staging pose
-        if (rotate_to_dock_) {
-          rotateToDock(staging_pose);
-        }
+      if (traveled >= undock_distance_) {
+        publishZeroVelocity();
+        RCLCPP_INFO(
+          get_logger(),
+          "Robot reached undock distance: traveled=%.3fm (target=%.2fm). Pure straight exit complete, NO rotation.",
+          traveled, undock_distance_);
 
-        // Have reached staging_pose
-        RCLCPP_INFO(get_logger(), "Robot has reached staging pose");
-        vel_publisher_->publish(command);
         if (dock->hasStoppedCharging()) {
-          RCLCPP_INFO(get_logger(), "Robot has undocked!");
+          RCLCPP_INFO(get_logger(), "Robot has successfully undocked and verified charging stopped!");
           result->success = true;
           curr_dock_type_.clear();
           publishZeroVelocity();
           undocking_action_server_->succeeded_current(result);
           return;
+        } else {
+          // If BMS feedback lags slightly, give 0.5s pause to verify
+          rclcpp::sleep_for(std::chrono::milliseconds(500));
+          if (dock->hasStoppedCharging()) {
+            RCLCPP_INFO(get_logger(), "Robot undocked and verified charging stopped!");
+            result->success = true;
+            curr_dock_type_.clear();
+            publishZeroVelocity();
+            undocking_action_server_->succeeded_current(result);
+            return;
+          }
+          throw opennav_docking_core::FailedToControl("Failed to control off dock, still charging");
         }
-        // Haven't stopped charging?
-        throw opennav_docking_core::FailedToControl("Failed to control off dock, still charging");
       }
 
-      // Publish command and sleep
+      // 严格直线前行速度规划：平稳 4~6 cm/s，角速度严格为 0
+      geometry_msgs::msg::Twist command;
+      double remaining = undock_distance_ - traveled;
+      command.linear.x = std::clamp(0.25 * remaining, 0.035, 0.060);
+      command.angular.z = 0.0;
       vel_publisher_->publish(command);
+
       loop_rate.sleep();
     }
   } catch (const tf2::TransformException & e) {
@@ -1158,6 +1624,14 @@ DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramete
         undock_linear_tolerance_ = parameter.as_double();
       } else if (name == "undock_angular_tolerance") {
         undock_angular_tolerance_ = parameter.as_double();
+      } else if (name == "undock_distance") {
+        undock_distance_ = parameter.as_double();
+      } else if (name == "total_docking_timeout") {
+        total_docking_timeout_ = parameter.as_double();
+      } else if (name == "min_battery_threshold") {
+        min_battery_threshold_ = parameter.as_double();
+      } else if (name == "max_contact_travel") {
+        max_contact_travel_ = parameter.as_double();
       } else if (name == "rotation_angular_tolerance") {
         rotation_angular_tolerance_ = parameter.as_double();
       }

@@ -11,7 +11,7 @@ rear_camera/usb_cam_node:
       image_height: 480
       camera_name: "rear_camera"
       camera_info_url: "package://robot_bringup/param/camera_info.yaml"
-      brightness: 0
+      brightness: -20
       contrast: 60  # 1bca:207a real range is 0-255, default 67 (the old "max=64" note was wrong)
       saturation: 0
       hue: 10
@@ -23,5 +23,5 @@ rear_camera/usb_cam_node:
       auto_white_balance: false
       white_balance: 4600
       autoexposure: false
-      exposure: 10
+      exposure: 1
       exposure_dynamic_framerate: false

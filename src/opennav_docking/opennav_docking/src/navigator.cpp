@@ -42,11 +42,62 @@ void Navigator::activate()
     node->get_node_logging_interface(),
     node->get_node_waitables_interface(),
     "navigate_to_pose", callback_group_);
+  compute_path_client_ = rclcpp_action::create_client<ComputePath>(
+    node->get_node_base_interface(),
+    node->get_node_graph_interface(),
+    node->get_node_logging_interface(),
+    node->get_node_waitables_interface(),
+    "compute_path_to_pose", callback_group_);
 }
 
 void Navigator::deactivate()
 {
   nav_to_pose_client_.reset();
+  compute_path_client_.reset();
+}
+
+bool Navigator::isPoseReachable(
+  const geometry_msgs::msg::PoseStamped & pose,
+  double timeout_sec)
+{
+  auto node = node_.lock();
+  if (!compute_path_client_ || !node) {
+    return false;
+  }
+
+  if (!compute_path_client_->wait_for_action_server(std::chrono::duration<double>(timeout_sec))) {
+    RCLCPP_WARN(node->get_logger(), "compute_path_to_pose action server not available for reachability check");
+    return false;
+  }
+
+  ComputePath::Goal goal;
+  goal.goal = pose;
+  goal.use_start = false;
+
+  auto future_goal_handle = compute_path_client_->async_send_goal(goal);
+  if (executor_.spin_until_future_complete(
+      future_goal_handle, std::chrono::duration<double>(timeout_sec)) != rclcpp::FutureReturnCode::SUCCESS)
+  {
+    return false;
+  }
+
+  auto goal_handle = future_goal_handle.get();
+  if (!goal_handle) {
+    return false;
+  }
+
+  auto future_result = compute_path_client_->async_get_result(goal_handle);
+  if (executor_.spin_until_future_complete(
+      future_result, std::chrono::duration<double>(timeout_sec)) != rclcpp::FutureReturnCode::SUCCESS)
+  {
+    return false;
+  }
+
+  auto result = future_result.get();
+  if (result.code == rclcpp_action::ResultCode::SUCCEEDED && result.result) {
+    return !result.result->path.poses.empty();
+  }
+  return false;
 }
 
 void Navigator::goToPose(
@@ -81,6 +132,10 @@ void Navigator::goToPose(
     auto future_result = client->async_get_result(goal_handle);
 
     while (rclcpp::ok()) {
+      RCLCPP_INFO_THROTTLE(
+        node->get_logger(), *node->get_clock(), 3000,
+        "正在全局导航前往充电桩前预设停驻点，请稍候...");
+
       if (executor_.spin_until_future_complete(
           future_result, 10ms) == rclcpp::FutureReturnCode::SUCCESS)
       {
