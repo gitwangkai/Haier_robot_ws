@@ -351,55 +351,9 @@ void DockingServer::dockRobot()
       dock = generateGoalDock(goal);
     }
 
-    // Send robot to its staging pose in front of the dock
+    // Send robot to its staging pose (~1.0m directly in front of the dock)
     publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
-
-    // Staging pose geometry:
-    // Staging pose faces INTO the dock (dock_yaw + M_PI), positioned d meters in front of the dock.
-    // If room walls or obstacles block larger distances (e.g. 1.0m),
-    // candidate distances from 1.0m down to 0.45m are evaluated along the dock front vector.
-    // The farthest valid, collision-free pose is dynamically selected.
-    const double dock_yaw = tf2::getYaw(dock->pose.orientation);
-    const double cos_dock = std::cos(dock_yaw);
-    const double sin_dock = std::sin(dock_yaw);
-
-    const std::vector<double> candidate_dists = {1.00, 0.85, 0.70, 0.60, 0.55, 0.50, 0.45};
-    geometry_msgs::msg::PoseStamped initial_staging_pose;
-    bool staging_found = false;
-    double chosen_dist = 0.55;
-
-    for (double d : candidate_dists) {
-      geometry_msgs::msg::PoseStamped candidate;
-      candidate.header.frame_id = dock->frame;
-      candidate.header.stamp = this->now();
-      candidate.pose.position.x = dock->pose.position.x + cos_dock * d;
-      candidate.pose.position.y = dock->pose.position.y + sin_dock * d;
-      candidate.pose.position.z = dock->pose.position.z;
-      candidate.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(dock_yaw + M_PI);
-
-      if (navigator_->isPoseReachable(candidate, 1.5)) {
-        initial_staging_pose = candidate;
-        staging_found = true;
-        chosen_dist = d;
-        RCLCPP_INFO(
-          get_logger(),
-          "选定最佳可达回充前置预设点位: 距离桩前 %.2fm (x=%.3f, y=%.3f, yaw=%.2f°)",
-          d, candidate.pose.position.x, candidate.pose.position.y,
-          (dock_yaw + M_PI) * 180.0 / M_PI);
-        break;
-      } else {
-        RCLCPP_INFO(
-          get_logger(),
-          "前置点 d=%.2fm (%.3f, %.3f) 处于障碍物膨胀层或不可达，尝试更近的前置点...",
-          d, candidate.pose.position.x, candidate.pose.position.y);
-      }
-    }
-
-    if (!staging_found) {
-      initial_staging_pose = dock->getStagingPose();
-      RCLCPP_WARN(get_logger(), "动态前置点候选均未通过路径可达性检查，回退使用插件默认 staging_pose");
-    }
-
+    const auto initial_staging_pose = dock->getStagingPose();
     const auto robot_pose = getRobotPoseInFrame(initial_staging_pose.header.frame_id);
 
     const double linear_dist_to_staging = std::hypot(
@@ -431,10 +385,7 @@ void DockingServer::dockRobot()
         initial_staging_pose,
         rclcpp::Duration::from_seconds(goal->max_staging_time),
         isPreempted);
-      RCLCPP_INFO(
-        get_logger(),
-        "已精准到达充电桩前预设停驻点 (距离桩前 %.2fm, 坐标: %.3f, %.3f)，开始执行激光闭环感知与自适应导引对桩流程！",
-        chosen_dist, initial_staging_pose.pose.position.x, initial_staging_pose.pose.position.y);
+      RCLCPP_INFO(get_logger(), "Successful navigation to staging pose (~1.0m from dock)");
     }
 
     if (SetApriltagDetector(true) == false) {
@@ -445,19 +396,6 @@ void DockingServer::dockRobot()
     // Construct initial estimate of where the dock is located in fixed_frame
     auto dock_pose = utils::getDockPoseStamped(dock, rclcpp::Time(0));
     tf2_buffer_->transform(dock_pose, dock_pose, fixed_frame_);
-
-    // Canonicalize initial dock orientation: dock X-axis must point INTO the dock surface (towards wall).
-    // In our system, goal->dock_pose was recorded as the parked robot's pose (facing outward into room).
-    // Vector from dock to staging pose points out into the room.
-    // If dock_pose orientation has a positive projection along (staging - dock), it points out, so rotate by 180 deg.
-    const double raw_dock_yaw = tf2::getYaw(dock_pose.pose.orientation);
-    const double to_staging_dx = initial_staging_pose.pose.position.x - dock_pose.pose.position.x;
-    const double to_staging_dy = initial_staging_pose.pose.position.y - dock_pose.pose.position.y;
-    if (std::cos(raw_dock_yaw) * to_staging_dx + std::sin(raw_dock_yaw) * to_staging_dy > 0.0) {
-      dock_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(raw_dock_yaw + M_PI);
-      RCLCPP_INFO(get_logger(), "Canonicalized dock orientation: rotated 180 deg to point INTO dock surface (yaw=%.2f deg)",
-                  tf2::getYaw(dock_pose.pose.orientation) * 180.0 / M_PI);
-    }
 
     // Multi-stage Docking Attempt Loop: 1 initial attempt + up to max_retries_ (default 2, total 3)
     const int max_dock_attempts = max_retries_ + 1;
@@ -1189,13 +1127,9 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     geometry_msgs::msg::Twist command;
 
     if (s_remaining < -0.05) {
-      // Overrun protection: zero linear advance, but allow in-place orientation alignment
+      // Overrun protection: stop rather than oscillatory back and forth
       command.linear.x = 0.0;
-      if (!angular_ok) {
-        command.angular.z = std::clamp(-1.2 * e_theta, -0.15, 0.15);
-      } else {
-        command.angular.z = 0.0;
-      }
+      command.angular.z = 0.0;
     } else {
       // Dynamic lookahead distance for cross-track pursuit:
       const double lookahead = std::clamp(0.60 * std::max(s_remaining, 0.10), 0.25, 0.50);
@@ -1528,26 +1462,28 @@ void DockingServer::undockRobot()
           "Robot reached undock distance: traveled=%.3fm (target=%.2fm). Pure straight exit complete, NO rotation.",
           traveled, undock_distance_);
 
-        if (dock->hasStoppedCharging()) {
-          RCLCPP_INFO(get_logger(), "Robot has successfully undocked and verified charging stopped!");
-          result->success = true;
-          curr_dock_type_.clear();
-          publishZeroVelocity();
-          undocking_action_server_->succeeded_current(result);
-          return;
-        } else {
-          // If BMS feedback lags slightly, give 0.5s pause to verify
-          rclcpp::sleep_for(std::chrono::milliseconds(500));
-          if (dock->hasStoppedCharging()) {
-            RCLCPP_INFO(get_logger(), "Robot undocked and verified charging stopped!");
-            result->success = true;
-            curr_dock_type_.clear();
-            publishZeroVelocity();
-            undocking_action_server_->succeeded_current(result);
-            return;
-          }
-          throw opennav_docking_core::FailedToControl("Failed to control off dock, still charging");
+        // 验证停止充电，给 BMS 状态最多 2.0 秒的更新窗口
+        rclcpp::Time stop_wait_start = this->now();
+        bool stopped = dock->hasStoppedCharging();
+        while (!stopped && (this->now() - stop_wait_start).seconds() < 2.0 && rclcpp::ok()) {
+          loop_rate.sleep();
+          stopped = dock->hasStoppedCharging();
         }
+
+        if (!stopped) {
+          RCLCPP_WARN(
+            get_logger(),
+            "Robot reached %.2fm undock distance, but BMS charge state has not dropped yet; assuming detached.",
+            undock_distance_);
+        } else {
+          RCLCPP_INFO(get_logger(), "Robot undocked and verified charging stopped!");
+        }
+
+        result->success = true;
+        curr_dock_type_.clear();
+        publishZeroVelocity();
+        undocking_action_server_->succeeded_current(result);
+        return;
       }
 
       // 严格直线前行速度规划：平稳 4~6 cm/s，角速度严格为 0

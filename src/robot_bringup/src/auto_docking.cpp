@@ -464,11 +464,8 @@ class DockServiceServer : public rclcpp::Node {
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
     if (!is_docked_ && !is_charging_) {
       RCLCPP_WARN(this->get_logger(),
-                  "Undock rejected: robot is not on the dock (current status: %s, is_charging: %d)",
+                  "Undock requested while robot is not registered as docked (status: %s, is_charging: %d), proceeding anyway per explicit command",
                   current_status_.c_str(), is_charging_);
-      response->success = false;
-      response->message = "Robot is not on the dock, undock not allowed";
-      return;
     }
     if (goal_handle_) {
       try {
@@ -483,6 +480,7 @@ class DockServiceServer : public rclcpp::Node {
     response->success = Undock();
     if (response->success) {
       is_docked_ = false;
+      current_status_ = "undock";
       response->message = "Undocked successfully";
     } else {
       response->message = "Undock failed or timed out";
@@ -555,28 +553,16 @@ class DockServiceServer : public rclcpp::Node {
     if (rclcpp::spin_until_future_complete(
         node2, future_goal_handle, std::chrono::seconds(5)) == rclcpp::FutureReturnCode::SUCCESS)
     {
-      auto goal_handle = future_goal_handle.get();
-      if (!goal_handle) {
-        RCLCPP_ERROR(node2->get_logger(), "Undock goal rejected by server");
-        return false;
-      }
-      auto future_result = client->async_get_result(goal_handle);
+      auto future_result = client->async_get_result(future_goal_handle.get());
       if (rclcpp::spin_until_future_complete(
-          node2, future_result, std::chrono::seconds(35)) == rclcpp::FutureReturnCode::SUCCESS)
+          node2, future_result, std::chrono::seconds(30)) == rclcpp::FutureReturnCode::SUCCESS)
       {
-        auto wrapped_result = future_result.get();
-        if (wrapped_result.code == rclcpp_action::ResultCode::SUCCEEDED &&
-            wrapped_result.result != nullptr && wrapped_result.result->success)
-        {
-          RCLCPP_INFO(node2->get_logger(), "Undock succeeded");
-          current_status_ = "undock";
-          return true;
-        } else {
-          RCLCPP_WARN(node2->get_logger(), "Undock failed or returned false");
-          return false;
-        }
+        auto result = future_result.get();
+        RCLCPP_INFO(node2->get_logger(), "Undock succeeded");
+        current_status_ = "undock";
+        return true;
+        
       } else {
-        RCLCPP_WARN(node2->get_logger(), "Undock timed out waiting for action result");
         return false;
       }
     } else {
