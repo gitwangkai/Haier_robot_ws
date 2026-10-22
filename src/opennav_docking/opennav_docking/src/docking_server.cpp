@@ -343,33 +343,46 @@ void DockingServer::dockRobot()
     const double linear_dist_to_staging = std::hypot(
       robot_pose.pose.position.x - initial_staging_pose.pose.position.x,
       robot_pose.pose.position.y - initial_staging_pose.pose.position.y);
+    const double angular_dist_to_staging = std::fabs(angles::shortest_angular_distance(
+      tf2::getYaw(robot_pose.pose.orientation),
+      tf2::getYaw(initial_staging_pose.pose.orientation)));
 
     RCLCPP_INFO(
       get_logger(),
-      "Staging pose: (%0.3f, %0.3f, yaw=%0.3f), Robot pose: (%0.3f, %0.3f, yaw=%0.3f), dist_to_staging=%.3fm, tol=%.3fm",
+      "Staging pose: (%0.3f, %0.3f, yaw=%0.3f), Robot pose: (%0.3f, %0.3f, yaw=%0.3f), dist_to_staging=%.3fm (tol=%.3fm), ang_err=%.2f deg",
       initial_staging_pose.pose.position.x, initial_staging_pose.pose.position.y,
       tf2::getYaw(initial_staging_pose.pose.orientation),
       robot_pose.pose.position.x, robot_pose.pose.position.y,
       tf2::getYaw(robot_pose.pose.orientation),
-      linear_dist_to_staging, dock_prestaging_tolerance_);
+      linear_dist_to_staging, dock_prestaging_tolerance_,
+      angular_dist_to_staging * 180.0 / M_PI);
 
-    if (!goal->navigate_to_staging_pose || linear_dist_to_staging < dock_prestaging_tolerance_)
+    // Robot is ONLY considered already at staging if BOTH distance is within tolerance AND heading is aligned with staging pose (< 25 deg)
+    bool already_at_staging = (linear_dist_to_staging < dock_prestaging_tolerance_) &&
+                             (angular_dist_to_staging < 0.44);
+
+    if (!goal->navigate_to_staging_pose || already_at_staging)
     {
       RCLCPP_INFO(
         get_logger(),
-        "Robot already within pre-staging tolerance (dist=%.3fm < %.3fm), proceeding directly to dock perception",
-        linear_dist_to_staging, dock_prestaging_tolerance_);
+        "Robot already at pre-staging pose (dist=%.3fm, ang_err=%.2f deg), proceeding directly to dock perception",
+        linear_dist_to_staging, angular_dist_to_staging * 180.0 / M_PI);
     } else {
       std::function<bool()> isPreempted = [this]() {
           return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
                  checkAndWarnIfPreempted<DockRobot>(docking_action_server_, "dock_robot");
         };
 
+      RCLCPP_INFO(
+        get_logger(),
+        "Navigating to staging pose in front of dock (target dist=%.3fm, ang_err=%.2f deg)...",
+        linear_dist_to_staging, angular_dist_to_staging * 180.0 / M_PI);
+
       navigator_->goToPose(
         initial_staging_pose,
         rclcpp::Duration::from_seconds(goal->max_staging_time),
         isPreempted);
-      RCLCPP_INFO(get_logger(), "Successful navigation to staging pose (~1.0m from dock)");
+      RCLCPP_INFO(get_logger(), "Successful navigation to staging pose (~0.65m in front of dock)");
     }
 
     if (SetApriltagDetector(true) == false) {
