@@ -56,6 +56,9 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("align_linear_tolerance", 0.04);
   declare_parameter("align_lateral_tolerance", 0.02);
   declare_parameter("align_angular_tolerance", 0.035);
+  declare_parameter("dock_reverse_speed_fast", 0.08);
+  declare_parameter("dock_reverse_speed_slow", 0.04);
+  declare_parameter("dock_reverse_slowdown_dist", 0.20);
 }
 
 nav2_util::CallbackReturn
@@ -94,6 +97,9 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("align_linear_tolerance", align_linear_tolerance_);
   get_parameter("align_lateral_tolerance", align_lateral_tolerance_);
   get_parameter("align_angular_tolerance", align_angular_tolerance_);
+  get_parameter("dock_reverse_speed_fast", dock_reverse_speed_fast_);
+  get_parameter("dock_reverse_speed_slow", dock_reverse_speed_slow_);
+  get_parameter("dock_reverse_slowdown_dist", dock_reverse_slowdown_dist_);
 
   RCLCPP_INFO(get_logger(), "Camera detector enabled: %s", use_camera_detector_ ? "true" : "false");
   RCLCPP_INFO(get_logger(), "Controller frequency set to %.4fHz", controller_frequency_);
@@ -894,21 +900,23 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
       throw opennav_docking_core::FailedToControl("Failed to get control");
     }
 
-    // 缓慢对桩策略（参考视觉高精对接柔和压紧控制）：
-    // 在倒车对接后半程（距离小于 0.25m），将线速度平滑压低至 1.8 ~ 3.0 cm/s 微动爬行，
-    // 约束角速度，确保底盘以极其柔和、平稳的姿态切入并压紧充电极板，消灭撞击与过大顶撞力
+    // 可配置倒车对桩速度策略：
+    // 在倒车对接后半程（距离小于 dock_reverse_slowdown_dist_），将线速度平滑过渡至微动爬行，
+    // 前半程使用 dock_reverse_speed_fast_ 快速倒退，缩短回充总耗时
     if (dock_backwards_) {
-      if (dist_to_dock < 0.25) {
-        double max_reverse_speed = std::clamp(0.10 * dist_to_dock, 0.018, 0.030);
+      if (dist_to_dock < dock_reverse_slowdown_dist_) {
+        double max_reverse_speed = std::clamp(
+          (dock_reverse_speed_slow_ / std::max(dock_reverse_slowdown_dist_, 0.05)) * dist_to_dock,
+          0.025, dock_reverse_speed_slow_);
         if (command.linear.x < -max_reverse_speed) {
           command.linear.x = -max_reverse_speed;
         }
-        command.angular.z = std::clamp(command.angular.z, -0.04, 0.04);
+        command.angular.z = std::clamp(command.angular.z, -0.06, 0.06);
       } else {
-        if (command.linear.x < -0.040) {
-          command.linear.x = -0.040;
+        if (command.linear.x < -dock_reverse_speed_fast_) {
+          command.linear.x = -dock_reverse_speed_fast_;
         }
-        command.angular.z = std::clamp(command.angular.z, -0.12, 0.12);
+        command.angular.z = std::clamp(command.angular.z, -0.15, 0.15);
       }
 
       // 接触行程与持续时间限幅：在距离小于 0.06m 持续顶桩超过 4.5s 时主动制动停车，转入充电判定
@@ -1142,12 +1150,37 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
       stable_aligned_cycles = 0;
     }
 
+    // 15° 阈值与中心位置校验：
+    // 若中心位置偏角 atan2(|y_dock|, D) 或航向偏差 e_theta 超过 15°，且距离充电桩过近（D < 0.43m），
+    // 无法在狭窄近场通过前行完成纠偏（前移将碰撞桩体），必须主动后撤拉开纵向距离重返对准走廊
+    const double center_pos_angle_deg = std::fabs(std::atan2(y_dock, std::max(D, 0.10))) * 180.0 / M_PI;
+    const double heading_angle_deg = std::fabs(e_theta) * 180.0 / M_PI;
+    const double max_angle_dev = std::max(center_pos_angle_deg, heading_angle_deg);
+
+    if (max_angle_dev > 15.0 && s_remaining < 0.05) {
+      RCLCPP_WARN(
+        get_logger(),
+        "[forwdApproachDock] 中心偏角/航向角 (%.2f deg) 超过 15 度且距桩过近 (D=%.3fm < 0.43m)，主动后撤 0.40m 退出盲区重返对准走廊...",
+        max_angle_dev, D);
+      backAwayFromDockFacing(0.40);
+      rotateFacingDock(dock_pose);
+      continue;
+    }
+
     geometry_msgs::msg::Twist command;
 
-    if (s_remaining < -0.05) {
-      // Overrun protection: stop rather than oscillatory back and forth
+    if (s_remaining < -0.02) {
+      // 距离已达或轻微超越对准线：禁止继续前冲（防止撞桩），但在原地旋转纠正 e_theta 航向偏角！
       command.linear.x = 0.0;
-      command.angular.z = 0.0;
+      if (!angular_ok) {
+        double rot_speed = std::clamp(-1.2 * e_theta, -0.22, 0.22);
+        if (std::fabs(rot_speed) < 0.08) {
+          rot_speed = (rot_speed > 0 ? 1.0 : -1.0) * 0.08;
+        }
+        command.angular.z = rot_speed;
+      } else {
+        command.angular.z = 0.0;
+      }
     } else {
       // Dynamic lookahead distance for cross-track pursuit:
       const double lookahead = std::clamp(0.60 * std::max(s_remaining, 0.10), 0.25, 0.50);
@@ -1310,6 +1343,53 @@ bool DockingServer::backOffFromDock(double distance)
     geometry_msgs::msg::Twist cmd;
     double remaining = distance - traveled;
     cmd.linear.x = std::clamp(0.20 * remaining, 0.035, 0.080);
+    cmd.angular.z = 0.0;
+    vel_publisher_->publish(cmd);
+
+    loop_rate.sleep();
+  }
+  publishZeroVelocity();
+  return false;
+}
+
+bool DockingServer::backAwayFromDockFacing(double distance)
+{
+  rclcpp::Rate loop_rate(controller_frequency_);
+  geometry_msgs::msg::PoseStamped start_pose = getRobotPoseInFrame(fixed_frame_);
+  auto start_time = this->now();
+  const double timeout = std::max(8.0, distance / 0.04 + 3.0);
+
+  RCLCPP_INFO(get_logger(), "Backing away from dock while facing it: target distance=%.2fm", distance);
+
+  while (rclcpp::ok()) {
+    if (this->now() - start_time > rclcpp::Duration::from_seconds(timeout)) {
+      publishZeroVelocity();
+      RCLCPP_WARN(get_logger(), "Timed out backing away from dock");
+      return false;
+    }
+
+    if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+      checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+    {
+      publishZeroVelocity();
+      return false;
+    }
+
+    geometry_msgs::msg::PoseStamped current_pose = getRobotPoseInFrame(fixed_frame_);
+    double traveled = std::hypot(
+      current_pose.pose.position.x - start_pose.pose.position.x,
+      current_pose.pose.position.y - start_pose.pose.position.y);
+
+    if (traveled >= distance) {
+      publishZeroVelocity();
+      RCLCPP_INFO(get_logger(), "Successfully backed away from dock: traveled=%.3fm", traveled);
+      return true;
+    }
+
+    // Robot is facing towards dock, negative linear.x moves backwards away from dock
+    geometry_msgs::msg::Twist cmd;
+    double remaining = distance - traveled;
+    cmd.linear.x = -std::clamp(0.20 * remaining, 0.035, 0.080);
     cmd.angular.z = 0.0;
     vel_publisher_->publish(cmd);
 
