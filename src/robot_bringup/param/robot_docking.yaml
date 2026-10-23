@@ -23,6 +23,11 @@ docking_server:
     align_lateral_tolerance: 0.080
     align_angular_tolerance: 0.080
 
+    # Backward docking approach velocity settings (可配置倒车对桩速度)
+    dock_reverse_speed_fast: 0.08       # Fast approach speed before contact zone (m/s)
+    dock_reverse_speed_slow: 0.04       # Final crawl speed into contacts (m/s)
+    dock_reverse_slowdown_dist: 0.20    # Distance to switch to slow crawl (m)
+
     # Types of docks
     dock_plugins: ['robot_dock']
     robot_dock:

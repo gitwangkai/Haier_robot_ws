@@ -215,6 +215,7 @@ protected:
   bool SetApriltagDetector(bool enable);
   void rotateFacingDock(const geometry_msgs::msg::PoseStamped & dock_pose);
   bool backOffFromDock(double distance);
+  bool backAwayFromDockFacing(double distance);
   /**
    * @brief Main action callback method to complete docking request
    */
@@ -276,6 +277,11 @@ protected:
   double align_linear_tolerance_;
   double align_lateral_tolerance_;
   double align_angular_tolerance_;
+
+  // Configurable reverse docking approach speeds
+  double dock_reverse_speed_fast_{0.08};
+  double dock_reverse_speed_slow_{0.04};
+  double dock_reverse_slowdown_dist_{0.20};
 
   // This is a class member so it can be accessed in publish feedback
   rclcpp::Time action_start_time_;
