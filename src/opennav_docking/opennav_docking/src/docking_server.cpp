@@ -335,38 +335,56 @@ void DockingServer::dockRobot()
       dock = generateGoalDock(goal);
     }
 
-    // Send robot to its staging pose (~1.0m directly in front of the dock)
-    publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
-    const auto initial_staging_pose = dock->getStagingPose();
-    const auto robot_pose = getRobotPoseInFrame(initial_staging_pose.header.frame_id);
+    // Construct initial estimate of where the dock is located in fixed_frame
+    auto dock_pose = utils::getDockPoseStamped(dock, rclcpp::Time(0));
+    tf2_buffer_->transform(dock_pose, dock_pose, fixed_frame_);
 
-    const double linear_dist_to_staging = std::hypot(
-      robot_pose.pose.position.x - initial_staging_pose.pose.position.x,
-      robot_pose.pose.position.y - initial_staging_pose.pose.position.y);
-    const double angular_dist_to_staging = std::fabs(angles::shortest_angular_distance(
-      tf2::getYaw(robot_pose.pose.orientation),
-      tf2::getYaw(initial_staging_pose.pose.orientation)));
+    // 1. First, smoothly turn the robot in place to face towards the charging dock
+    publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
+    RCLCPP_INFO(get_logger(), "Executing in-place rotation to face towards dock...");
+    rotateFacingDock(dock_pose);
+
+    // 2. Evaluate robot's position and angular alignment relative to the dock's frontal corridor
+    const auto initial_staging_pose = dock->getStagingPose();
+    const auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
+
+    const double dx = robot_pose.pose.position.x - dock_pose.pose.position.x;
+    const double dy = robot_pose.pose.position.y - dock_pose.pose.position.y;
+    const double dist_to_dock = std::hypot(dx, dy);
+
+    // In fixed_frame, dock orientation vector points INTO the dock.
+    // The outward-facing normal axis into the room is dock_yaw + PI
+    const double dock_yaw = tf2::getYaw(dock_pose.pose.orientation);
+    const double dock_normal_yaw = angles::normalize_angle(dock_yaw + M_PI);
+
+    // Vector from dock to robot
+    const double angle_dock_to_robot = std::atan2(dy, dx);
+    const double corridor_angle_dev = std::fabs(
+      angles::shortest_angular_distance(angle_dock_to_robot, dock_normal_yaw));
+
+    // Heading error of robot relative to facing dock normal (robot should face dock_yaw)
+    const double robot_yaw = tf2::getYaw(robot_pose.pose.orientation);
+    const double heading_err_to_dock = std::fabs(
+      angles::shortest_angular_distance(robot_yaw, dock_yaw));
+
+    const double max_angle_dev_rad = std::max(corridor_angle_dev, heading_err_to_dock);
+    const double max_angle_dev_deg = max_angle_dev_rad * 180.0 / M_PI;
 
     RCLCPP_INFO(
       get_logger(),
-      "Staging pose: (%0.3f, %0.3f, yaw=%0.3f), Robot pose: (%0.3f, %0.3f, yaw=%0.3f), dist_to_staging=%.3fm (tol=%.3fm), ang_err=%.2f deg",
-      initial_staging_pose.pose.position.x, initial_staging_pose.pose.position.y,
-      tf2::getYaw(initial_staging_pose.pose.orientation),
-      robot_pose.pose.position.x, robot_pose.pose.position.y,
-      tf2::getYaw(robot_pose.pose.orientation),
-      linear_dist_to_staging, dock_prestaging_tolerance_,
-      angular_dist_to_staging * 180.0 / M_PI);
+      "[Pre-Dock Check] Robot at D=%.3fm from dock. Corridor dev=%.2f deg, Heading dev=%.2f deg (Max=%.2f deg, Threshold=15.0 deg)",
+      dist_to_dock, corridor_angle_dev * 180.0 / M_PI, heading_err_to_dock * 180.0 / M_PI, max_angle_dev_deg);
 
-    // Robot is ONLY considered already at staging if BOTH distance is within tolerance AND heading is aligned with staging pose (< 25 deg)
-    bool already_at_staging = (linear_dist_to_staging < dock_prestaging_tolerance_) &&
-                             (angular_dist_to_staging < 0.44);
+    // 15 degrees threshold (~0.2618 rad)
+    const double angle_threshold_rad = 15.0 * M_PI / 180.0;
+    const bool within_15_deg = (max_angle_dev_rad <= angle_threshold_rad);
+    const bool within_micro_dock_range = (dist_to_dock >= 0.15 && dist_to_dock <= 1.30);
 
-    if (!goal->navigate_to_staging_pose || already_at_staging)
-    {
+    if (!goal->navigate_to_staging_pose || (within_15_deg && within_micro_dock_range)) {
       RCLCPP_INFO(
         get_logger(),
-        "Robot already at pre-staging pose (dist=%.3fm, ang_err=%.2f deg), proceeding directly to dock perception",
-        linear_dist_to_staging, angular_dist_to_staging * 180.0 / M_PI);
+        "[Pre-Dock Check] 机器人已面向充电桩且角度偏差 %.2f deg <= 15 deg (D=%.3fm)，跳过全局导航，按原逻辑直接执行激光微调！",
+        max_angle_dev_deg, dist_to_dock);
     } else {
       std::function<bool()> isPreempted = [this]() {
           return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
@@ -375,24 +393,23 @@ void DockingServer::dockRobot()
 
       RCLCPP_INFO(
         get_logger(),
-        "Navigating to staging pose in front of dock (target dist=%.3fm, ang_err=%.2f deg)...",
-        linear_dist_to_staging, angular_dist_to_staging * 180.0 / M_PI);
+        "[Pre-Dock Check] 角度偏差 %.2f deg > 15 deg 或超出微调视距 (D=%.3fm)，启动全局导航前往预设停驻点...",
+        max_angle_dev_deg, dist_to_dock);
 
       navigator_->goToPose(
         initial_staging_pose,
         rclcpp::Duration::from_seconds(goal->max_staging_time),
         isPreempted);
       RCLCPP_INFO(get_logger(), "Successful navigation to staging pose (~0.42m in front of dock)");
+
+      // Re-align facing dock from staging pose
+      rotateFacingDock(dock_pose);
     }
 
     if (SetApriltagDetector(true) == false) {
       RCLCPP_ERROR(get_logger(), "Failed enable apriltag detector.");
       return;
     }
-
-    // Construct initial estimate of where the dock is located in fixed_frame
-    auto dock_pose = utils::getDockPoseStamped(dock, rclcpp::Time(0));
-    tf2_buffer_->transform(dock_pose, dock_pose, fixed_frame_);
 
     // Multi-stage Docking Attempt Loop: 1 initial attempt + up to max_retries_ (default 2, total 3)
     const int max_dock_attempts = max_retries_ + 1;
@@ -741,18 +758,20 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
 void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & dock_pose)
 {
   const double dt = 1.0 / controller_frequency_;
-  // In fixed_frame, dock_pose orientation points into the dock
-  const double target_yaw = tf2::getYaw(dock_pose.pose.orientation);
-
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(rotate_to_dock_timeout_);
 
   while (rclcpp::ok()) {
     auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
+    const double dx = dock_pose.pose.position.x - robot_pose.pose.position.x;
+    const double dy = dock_pose.pose.position.y - robot_pose.pose.position.y;
+    // Calculate angle from current robot position directly towards the dock
+    const double target_yaw = std::atan2(dy, dx);
+
     auto angular_distance_to_heading = angles::shortest_angular_distance(
       tf2::getYaw(robot_pose.pose.orientation), target_yaw);
-    if (fabs(angular_distance_to_heading) < rotation_angular_tolerance_) {
+    if (std::fabs(angular_distance_to_heading) < rotation_angular_tolerance_) {
       break;
     }
 
@@ -762,9 +781,9 @@ void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & doc
     auto command = controller_->computeRotateToHeadingCommand(
       angular_distance_to_heading, current_vel, dt);
 
-    if (fabs(angular_distance_to_heading) > rotation_angular_tolerance_) {
+    if (std::fabs(angular_distance_to_heading) > rotation_angular_tolerance_) {
       const double min_spin_speed = 0.08;
-      if (fabs(command.angular.z) < min_spin_speed) {
+      if (std::fabs(command.angular.z) < min_spin_speed) {
         command.angular.z = (angular_distance_to_heading > 0.0 ? 1.0 : -1.0) * min_spin_speed;
       }
     }
@@ -772,7 +791,8 @@ void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & doc
     vel_publisher_->publish(command);
 
     if (this->now() - start > timeout) {
-      throw opennav_docking_core::FailedToControl("Timed out rotating to face dock");
+      RCLCPP_WARN(get_logger(), "Timed out rotating to face dock, continuing with current heading");
+      break;
     }
 
     if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
@@ -785,6 +805,7 @@ void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & doc
     loop_rate.sleep();
   }
   publishZeroVelocity();
+  rclcpp::sleep_for(std::chrono::milliseconds(100));
 }
 
 bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & dock_pose)
