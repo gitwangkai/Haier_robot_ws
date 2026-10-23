@@ -281,6 +281,10 @@ protected:
   double align_lateral_tolerance_;
   double align_angular_tolerance_;
 
+  // Pre-dock check threshold parameters (对准前偏差门禁参数: 偏角阈值 10.0°, 横偏阈值 10cm)
+  double pre_dock_max_angle_deg_{10.0};
+  double pre_dock_max_lateral_offset_{0.10};
+
   // Configurable reverse docking approach speeds
   double dock_reverse_speed_fast_{0.08};
   double dock_reverse_speed_slow_{0.04};

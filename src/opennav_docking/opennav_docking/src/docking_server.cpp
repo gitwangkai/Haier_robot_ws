@@ -62,6 +62,8 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("dock_charging_holding_enable", true);
   declare_parameter("dock_charging_holding_velocity", -0.015);
   declare_parameter("dock_charging_holding_timeout", 0.0);
+  declare_parameter("pre_dock_max_angle_deg", 10.0);
+  declare_parameter("pre_dock_max_lateral_offset", 0.10);
 }
 
 nav2_util::CallbackReturn
@@ -106,6 +108,13 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("dock_charging_holding_enable", dock_charging_holding_enable_);
   get_parameter("dock_charging_holding_velocity", dock_charging_holding_velocity_);
   get_parameter("dock_charging_holding_timeout", dock_charging_holding_timeout_);
+  get_parameter("pre_dock_max_angle_deg", pre_dock_max_angle_deg_);
+  get_parameter("pre_dock_max_lateral_offset", pre_dock_max_lateral_offset_);
+
+  RCLCPP_INFO(
+    get_logger(),
+    "Pre-dock check thresholds: max_angle=%.1f deg, max_lateral=%.3fm (%.1fcm)",
+    pre_dock_max_angle_deg_, pre_dock_max_lateral_offset_, pre_dock_max_lateral_offset_ * 100.0);
 
   RCLCPP_INFO(
     get_logger(),
@@ -415,21 +424,22 @@ void DockingServer::dockRobot()
 
     RCLCPP_INFO(
       get_logger(),
-      "[Pre-Dock Check] Robot at D=%.3fm from dock. Corridor dev=%.2f deg, Heading dev=%.2f deg (Max=%.2f deg, Threshold=15.0 deg), Lateral offset=%.3fm (Threshold=0.12m)",
-      dist_to_dock, corridor_angle_dev * 180.0 / M_PI, heading_err_to_dock * 180.0 / M_PI, max_angle_dev_deg, lateral_offset);
+      "[Pre-Dock Check] Robot at D=%.3fm from dock. Corridor dev=%.2f deg, Heading dev=%.2f deg (Max=%.2f deg, Threshold=%.1f deg), Lateral offset=%.3fm (Threshold=%.2fm / %.0fcm)",
+      dist_to_dock, corridor_angle_dev * 180.0 / M_PI, heading_err_to_dock * 180.0 / M_PI, max_angle_dev_deg,
+      pre_dock_max_angle_deg_, lateral_offset, pre_dock_max_lateral_offset_, pre_dock_max_lateral_offset_ * 100.0);
 
-    // 15 degrees threshold (~0.2618 rad) and lateral offset <= 12cm (0.12m)
-    const double angle_threshold_rad = 15.0 * M_PI / 180.0;
-    const bool within_15_deg = (max_angle_dev_rad <= angle_threshold_rad);
-    const bool within_lateral_corridor = (lateral_offset <= 0.12);
+    // 门禁阈值：偏角阈值 (默认 10.0°)，横向走廊偏差阈值 (默认 0.10m / 10cm)
+    const double angle_threshold_rad = pre_dock_max_angle_deg_ * M_PI / 180.0;
+    const bool within_angle = (max_angle_dev_rad <= angle_threshold_rad);
+    const bool within_lateral_corridor = (lateral_offset <= pre_dock_max_lateral_offset_);
     const bool within_micro_dock_range = (dist_to_dock >= 0.15 && dist_to_dock <= 1.30);
-    const bool deviation_too_large = (!within_15_deg || !within_lateral_corridor || !within_micro_dock_range);
+    const bool deviation_too_large = (!within_angle || !within_lateral_corridor || !within_micro_dock_range);
 
     if (!goal->navigate_to_staging_pose || !deviation_too_large) {
       RCLCPP_INFO(
         get_logger(),
-        "[Pre-Dock Check] 机器人对桩良好 (偏角 %.2f deg <= 15 deg, 横偏 %.3fm <= 0.12m, D=%.3fm)，按原逻辑直接执行激光微调！",
-        max_angle_dev_deg, lateral_offset, dist_to_dock);
+        "[Pre-Dock Check] 机器人对桩良好 (偏角 %.2f deg <= %.1f deg, 横偏 %.3fm <= %.2fm / %.0fcm, D=%.3fm)，按原逻辑直接执行激光微调！",
+        max_angle_dev_deg, pre_dock_max_angle_deg_, lateral_offset, pre_dock_max_lateral_offset_, pre_dock_max_lateral_offset_ * 100.0, dist_to_dock);
       // 如果机器人贴桩过近 (<0.40m)，在保持当前对准朝向下轻微笔直后退以提供 180° 旋转安全半径
       if (dist_to_dock < 0.40) {
         const double gentle_pullback = std::clamp(0.48 - dist_to_dock, 0.10, 0.25);
@@ -441,14 +451,16 @@ void DockingServer::dockRobot()
         rotateFacingDock(dock_pose);
       }
     } else {
-      // 激光检测到偏差过大 (偏角 > 15° 或 横差 > 0.12m 或 距离异常)：
+      // 激光检测到偏差过大 (偏角 > 10.0° 或 横差 > 0.10m 或 距离异常)：
       // 首次：先导航至预设点位 (~0.85m 开阔中心线)，而不是后退，然后尝试一次！
       // 后续第 2 次及以后：再执行后退调整
       if (!has_navigated_to_staging) {
         RCLCPP_INFO(
           get_logger(),
-          "[Pre-Dock Check] 激光检测到偏差过大 (偏角: %.2f deg, 横偏: %.3fm, 距桩: %.3fm)，首次优先启动全局导航前往预设点位 (0.85m 开阔中心线)...",
-          max_angle_dev_deg, lateral_offset, dist_to_dock);
+          "[Pre-Dock Check] 激光检测到偏差过大 (偏角: %.2f deg %s %.1f deg, 横偏: %.3fm %s %.2fm, 距桩: %.3fm)，首次优先启动全局导航前往预设点位 (0.85m 开阔中心线)...",
+          max_angle_dev_deg, (max_angle_dev_deg > pre_dock_max_angle_deg_ ? ">" : "<="), pre_dock_max_angle_deg_,
+          lateral_offset, (lateral_offset > pre_dock_max_lateral_offset_ ? ">" : "<="), pre_dock_max_lateral_offset_,
+          dist_to_dock);
 
         std::function<bool()> isPreempted = [this]() {
           return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
