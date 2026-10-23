@@ -1384,7 +1384,7 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
       RCLCPP_WARN(
         get_logger(),
         "Timed out forward alignment (%.1fs): D=%.3fm, y_dock=%.3fm, e_theta=%.2f deg",
-        forward_align_timeout_, D, y_dock, e_theta * 180.0 / M_PI);
+        dock_approach_timeout_, D, y_dock, e_theta * 180.0 / M_PI);
       return false;
     }
 
