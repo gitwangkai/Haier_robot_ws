@@ -1358,10 +1358,12 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
       // Desired intercept heading in dock frame to eliminate lateral offset y_dock
       // If y_dock > 0 (robot on left), psi_desired < 0 (turn right towards dock axis)
-      // 开阔区切向角自适应放宽：在远场开阔区（D > 0.60m 且 s_rem > 0.25m）时，放宽至 28° (0.49 rad)；
-      // 近场（D <= 0.60m 或 s_rem <= 0.25m）限制在 16° (0.28 rad)，杜绝近距离大角度偏离
-      const double max_intercept_upper = (D > 0.60 && s_remaining > 0.25) ? 0.49 : 0.28;
-      const double max_intercept = std::clamp(0.16 + 0.45 * s_remaining, 0.10, max_intercept_upper);
+      // 开阔区切向角自适应放宽：在远场开阔区（D > 0.60m 且 s_rem > 0.25m）时放宽至 40° (0.70 rad)；
+      // 近场（D <= 0.60m 或 s_rem <= 0.25m）严格收紧至 16° (0.28 rad)，杜绝近桩大幅晃动与视野脱落
+      const bool in_open_space = (D > 0.60 && s_remaining > 0.25);
+      const double max_intercept_upper = in_open_space ? 0.70 : 0.28;
+      const double intercept_scale = in_open_space ? 0.75 : 0.40;
+      const double max_intercept = std::clamp(0.16 + intercept_scale * s_remaining, 0.10, max_intercept_upper);
       const double psi_desired = std::clamp(-std::atan2(1.2 * y_dock, lookahead), -max_intercept, max_intercept);
 
       // Heading error: angle between desired intercept heading and current robot heading
@@ -1374,21 +1376,23 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
       if (large_deviation) {
         // === Stage A: 大幅度调整阶段 ===
-        // 1. 若偏角或切向航向偏差较大（> 15°），以 0.025 m/s 保持平稳前进速度，优先回正
-        if (std::fabs(psi_err) > 0.26) {
-          command.linear.x = 0.025;
+        // 1. 远场巡航速度增加且平滑收敛：保证在大视野内能够快速消除大范围位移，越近越平稳收敛
+        if (std::fabs(psi_err) > 0.35) {
+          // 转向偏角较大时保持自适应转向推进速度（远场 5.5cm/s，近场平缓降至 3.0cm/s）
+          command.linear.x = std::clamp(0.08 * s_remaining, 0.030, 0.055);
         } else {
-          // 偏向航向已基本对准切入线，以平缓线速度向前推进切入中心线
+          // 偏向航向已切向对准，远场提速至最高 0.095 m/s (~10 cm/s)，随距离平滑收敛至 0.035 m/s
           double cos_err = std::max(0.0, std::cos(psi_err));
           double v_scale = cos_err * cos_err;
-          double v_base = std::clamp(0.15 * s_remaining, 0.030, 0.065);
+          double v_base = std::clamp(0.16 * s_remaining, 0.035, 0.095);
           command.linear.x = v_base * v_scale;
         }
 
-        // 2. 引入角速度阻尼抑制左右晃动超调，角速度上限压制到 0.20 rad/s，加速度 0.035
+        // 2. 引入角速度阻尼抑制左右晃动超调；在开阔区角速度上限放宽至 0.28 rad/s 保证快速切向响应
+        const double omega_max = in_open_space ? 0.28 : 0.20;
         double cur_omega = odom_sub_->getTwist().theta;
-        double target_omega = std::clamp(1.2 * psi_err - 0.25 * cur_omega, -0.20, 0.20);
-        command.angular.z = std::clamp(target_omega, last_omega - 0.035, last_omega + 0.035);
+        double target_omega = std::clamp(1.3 * psi_err - 0.25 * cur_omega, -omega_max, omega_max);
+        command.angular.z = std::clamp(target_omega, last_omega - 0.040, last_omega + 0.040);
       } else {
         // === Stage B: 小幅度平滑优化阶段 ===
         // 1. 死区滤波：横向 1.2cm 以内、偏角 1.5° 以内滤除传感器毫米级噪声
@@ -1405,8 +1409,8 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
         double lat_gain = std::clamp(s_remaining / 0.15, 0.0, 1.0);
         double fine_steer = lat_gain * std::clamp(-std::atan2(1.2 * eff_y, 0.35), -0.15, 0.15) - 0.70 * eff_e_theta;
 
-        // 3. 稳态巡航线速度：平滑减速至停靠线
-        command.linear.x = std::clamp(0.14 * s_remaining, 0.020, 0.045);
+        // 3. 稳态巡航线速度：平滑减速至停靠线 (2.5 ~ 5.5 cm/s)
+        command.linear.x = std::clamp(0.15 * s_remaining, 0.025, 0.055);
 
         // 4. 引入角速度阻尼抑制左右晃动，严格限幅 +/- 0.12 rad/s，角加速度限制 0.025
         double cur_omega = odom_sub_->getTwist().theta;
