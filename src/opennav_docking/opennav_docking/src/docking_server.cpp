@@ -59,6 +59,9 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("dock_reverse_speed_fast", 0.08);
   declare_parameter("dock_reverse_speed_slow", 0.04);
   declare_parameter("dock_reverse_slowdown_dist", 0.20);
+  declare_parameter("dock_charging_holding_enable", true);
+  declare_parameter("dock_charging_holding_velocity", -0.015);
+  declare_parameter("dock_charging_holding_timeout", 0.0);
 }
 
 nav2_util::CallbackReturn
@@ -100,6 +103,15 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("dock_reverse_speed_fast", dock_reverse_speed_fast_);
   get_parameter("dock_reverse_speed_slow", dock_reverse_speed_slow_);
   get_parameter("dock_reverse_slowdown_dist", dock_reverse_slowdown_dist_);
+  get_parameter("dock_charging_holding_enable", dock_charging_holding_enable_);
+  get_parameter("dock_charging_holding_velocity", dock_charging_holding_velocity_);
+  get_parameter("dock_charging_holding_timeout", dock_charging_holding_timeout_);
+
+  RCLCPP_INFO(
+    get_logger(),
+    "Charging holding settings: enable=%s, velocity=%.3f m/s, timeout=%.1fs",
+    dock_charging_holding_enable_ ? "true" : "false",
+    dock_charging_holding_velocity_, dock_charging_holding_timeout_);
 
   RCLCPP_INFO(get_logger(), "Camera detector enabled: %s", use_camera_detector_ ? "true" : "false");
   RCLCPP_INFO(get_logger(), "Controller frequency set to %.4fHz", controller_frequency_);
@@ -185,6 +197,10 @@ DockingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   dyn_params_handler_ = node->add_on_set_parameters_callback(
     std::bind(&DockingServer::dynamicParametersCallback, this, _1));
 
+  charging_holding_timer_ = node->create_wall_timer(
+    std::chrono::milliseconds(static_cast<int>(1000.0 / std::max(1.0, controller_frequency_))),
+    std::bind(&DockingServer::chargingHoldingLoop, this));
+
   // Create bond connection
   createBond();
 
@@ -195,6 +211,12 @@ nav2_util::CallbackReturn
 DockingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Deactivating %s", get_name());
+
+  stopChargingHolding();
+  if (charging_holding_timer_) {
+    charging_holding_timer_->cancel();
+    charging_holding_timer_.reset();
+  }
 
   docking_action_server_->deactivate();
   undocking_action_server_->deactivate();
@@ -215,6 +237,11 @@ nav2_util::CallbackReturn
 DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Cleaning up %s", get_name());
+  stopChargingHolding();
+  if (charging_holding_timer_) {
+    charging_holding_timer_->cancel();
+    charging_holding_timer_.reset();
+  }
   tf2_buffer_.reset();
   docking_action_server_.reset();
   undocking_action_server_.reset();
@@ -275,6 +302,7 @@ bool DockingServer::checkAndWarnIfPreempted(
 void DockingServer::dockRobot()
 {
   std::lock_guard<std::mutex> lock(*mutex_);
+  stopChargingHolding();
   action_start_time_ = this->now();
   rclcpp::Rate loop_rate(controller_frequency_);
 
@@ -499,7 +527,11 @@ void DockingServer::dockRobot()
         result->success = true;
         result->num_retries = num_retries_;
         stashDockData(goal->use_dock_id, dock, true);
-        publishZeroVelocity();
+        if (dock_charging_holding_enable_) {
+          startChargingHolding();
+        } else {
+          publishZeroVelocity();
+        }
         docking_action_server_->succeeded_current(result);
         SetApriltagDetector(false);
         docking_cycle_succeeded = true;
@@ -1258,7 +1290,11 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
 bool DockingServer::waitForCharge(Dock * dock)
 {
-  publishZeroVelocity();
+  if (dock_charging_holding_enable_) {
+    startChargingHolding();
+  } else {
+    publishZeroVelocity();
+  }
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(wait_charge_timeout_);
@@ -1289,11 +1325,13 @@ bool DockingServer::waitForCharge(Dock * dock)
     if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
     {
+      stopChargingHolding();
       publishZeroVelocity();
       return false;
     }
 
     if (this->now() - start > timeout) {
+      stopChargingHolding();
       publishZeroVelocity();
       RCLCPP_WARN(get_logger(), "Timed out waiting for verified continuous charge after %.1fs", wait_charge_timeout_);
       throw opennav_docking_core::FailedToCharge("Timed out waiting for charge to start");
@@ -1301,6 +1339,7 @@ bool DockingServer::waitForCharge(Dock * dock)
 
     loop_rate.sleep();
   }
+  stopChargingHolding();
   publishZeroVelocity();
   return false;
 }
@@ -1475,6 +1514,7 @@ bool DockingServer::getCommandToPose(
 void DockingServer::undockRobot()
 {
   std::lock_guard<std::mutex> lock(*mutex_);
+  stopChargingHolding();
   action_start_time_ = this->now();
   rclcpp::Rate loop_rate(controller_frequency_);
 
@@ -1628,6 +1668,69 @@ void DockingServer::publishZeroVelocity()
   vel_publisher_->publish(geometry_msgs::msg::Twist());
 }
 
+void DockingServer::startChargingHolding()
+{
+  std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  if (!dock_charging_holding_enable_) {
+    return;
+  }
+  charging_holding_active_ = true;
+  charging_holding_start_time_ = this->now();
+  RCLCPP_INFO(
+    get_logger(),
+    "Active dock holding enabled: maintaining continuous contact pressure (vx=%.3f m/s, timeout=%.1fs) to prevent wheel release",
+    dock_charging_holding_velocity_, dock_charging_holding_timeout_);
+}
+
+void DockingServer::stopChargingHolding()
+{
+  std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  if (charging_holding_active_) {
+    charging_holding_active_ = false;
+    publishZeroVelocity();
+    RCLCPP_INFO(get_logger(), "Active dock holding stopped, published zero velocity");
+  }
+}
+
+void DockingServer::chargingHoldingLoop()
+{
+  double vx = 0.0;
+  {
+    std::lock_guard<std::mutex> h_lock(holding_mutex_);
+    if (!charging_holding_active_) {
+      return;
+    }
+
+    // Check timeout if configured (> 0.0)
+    if (dock_charging_holding_timeout_ > 0.0) {
+      double elapsed = (this->now() - charging_holding_start_time_).seconds();
+      if (elapsed > dock_charging_holding_timeout_) {
+        RCLCPP_INFO(
+          get_logger(),
+          "Dock charging holding timeout reached (%.1fs). Stopping holding pressure.",
+          dock_charging_holding_timeout_);
+        charging_holding_active_ = false;
+        publishZeroVelocity();
+        return;
+      }
+    }
+
+    vx = dock_charging_holding_velocity_;
+    if (dock_backwards_) {
+      vx = -std::abs(vx);
+    } else {
+      vx = std::abs(vx);
+    }
+  }
+
+  geometry_msgs::msg::Twist cmd;
+  cmd.linear.x = vx;
+  cmd.angular.z = 0.0;
+  if (vel_publisher_ && vel_publisher_->is_activated()) {
+    vel_publisher_->publish(cmd);
+  }
+}
+
 void DockingServer::publishDockingFeedback(uint16_t state)
 {
   auto feedback = std::make_shared<DockRobot::Feedback>();
@@ -1668,6 +1771,27 @@ DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramete
         max_contact_travel_ = parameter.as_double();
       } else if (name == "rotation_angular_tolerance") {
         rotation_angular_tolerance_ = parameter.as_double();
+      } else if (name == "dock_reverse_speed_fast") {
+        dock_reverse_speed_fast_ = parameter.as_double();
+      } else if (name == "dock_reverse_speed_slow") {
+        dock_reverse_speed_slow_ = parameter.as_double();
+      } else if (name == "dock_reverse_slowdown_dist") {
+        dock_reverse_slowdown_dist_ = parameter.as_double();
+      } else if (name == "dock_charging_holding_velocity") {
+        std::lock_guard<std::mutex> h_lock(holding_mutex_);
+        dock_charging_holding_velocity_ = parameter.as_double();
+      } else if (name == "dock_charging_holding_timeout") {
+        std::lock_guard<std::mutex> h_lock(holding_mutex_);
+        dock_charging_holding_timeout_ = parameter.as_double();
+      }
+    } else if (type == ParameterType::PARAMETER_BOOL) {
+      if (name == "dock_charging_holding_enable") {
+        std::lock_guard<std::mutex> h_lock(holding_mutex_);
+        dock_charging_holding_enable_ = parameter.as_bool();
+        if (!dock_charging_holding_enable_) {
+          charging_holding_active_ = false;
+          publishZeroVelocity();
+        }
       }
     } else if (type == ParameterType::PARAMETER_STRING) {
       if (name == "base_frame") {

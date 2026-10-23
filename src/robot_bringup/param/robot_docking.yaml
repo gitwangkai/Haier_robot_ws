@@ -28,6 +28,11 @@ docking_server:
     dock_reverse_speed_slow: 0.04       # Final crawl speed into contacts (m/s)
     dock_reverse_slowdown_dist: 0.20    # Distance to switch to slow crawl (m)
 
+    # Charging station contact holding settings (回充成功后充电桩保压顶紧参数，防止驱动轮掉使能导致前移脱落)
+    dock_charging_holding_enable: true        # 是否开启在桩保压顶紧 (true/false)
+    dock_charging_holding_velocity: -0.015    # 顶紧微速/力大小 (m/s，负数表示向桩倒车顶紧，可根据弹簧硬度调节，如 -0.01 ~ -0.03)
+    dock_charging_holding_timeout: 0.0        # 顶紧持续时间 (秒，0.0 表示在桩充电期间一直保持顶紧，直到调用 undock)
+
     # Types of docks
     dock_plugins: ['robot_dock']
     robot_dock:
