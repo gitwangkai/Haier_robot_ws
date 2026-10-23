@@ -1267,22 +1267,47 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
         dock->plugin->getRefinedPose(dock_pose);
         return true;
       }
-    } else if (dist_reached && angular_ok && std::fabs(y_dock) <= 0.080) {
-      // Near-dock fallback: if reached or slightly past target distance line (s_remaining <= 0)
-      // and parallel to the dock, do NOT oscillate back and forth! Complete cleanly.
+    } else if (dist_reached && angular_ok && std::fabs(y_dock) <= 0.120) {
+      // Near-dock fallback: if reached or slightly past target distance line (s_remaining <= 0.02)
+      // and parallel to dock (angular_ok <= 4.5 deg):
+      // If lateral offset is within physical funnel margin (<= 0.12m / 12cm),
+      // allow completing cleanly so the robot can spin 180 and reverse into dock!
       stable_aligned_cycles++;
       if (stable_aligned_cycles >= 2) {
         publishZeroVelocity();
         RCLCPP_INFO(
           get_logger(),
-          "Forward dock alignment completed at staging boundary: D=%.3fm, e_y=%.3fm, e_theta=%.2f deg",
-          D, y_dock, e_theta * 180.0 / M_PI);
+          "Forward dock alignment completed at staging boundary (funnel margin e_y=%.3fm <= 0.12m): D=%.3fm, e_theta=%.2f deg. Ready for 180 spin.",
+          y_dock, D, e_theta * 180.0 / M_PI);
         rclcpp::sleep_for(std::chrono::milliseconds(100));
         dock->plugin->getRefinedPose(dock_pose);
         return true;
       }
     } else {
       stable_aligned_cycles = 0;
+    }
+
+    // 终点死区检测：到达或轻微超越停靠线 (s_remaining < -0.02m)
+    // 若横偏过大 (|y_dock| > 0.12m)，超出物理喇叭口纠偏裕度，杜绝输出零速度死等60秒僵死，立即主动后撤！
+    if (s_remaining < -0.02 && std::fabs(y_dock) > 0.120) {
+      if (auto_backup_count < max_auto_backups) {
+        auto_backup_count++;
+        RCLCPP_WARN(
+          get_logger(),
+          "[forwdApproachDock] 已达停靠线 (s_rem=%.3fm) 且横偏过大 (e_y=%.3fm > 0.12m)，超出导向片物理纠偏范围，立即主动后撤 0.40m 重新切入 (第 %d/%d 次)...",
+          s_remaining, y_dock, auto_backup_count, max_auto_backups);
+        backAwayFromDockFacing(0.40);
+        rotateFacingDock(dock_pose);
+        start = this->now();  // 重置对准计时器
+        continue;
+      } else {
+        publishZeroVelocity();
+        RCLCPP_WARN(
+          get_logger(),
+          "[forwdApproachDock] 已达最大近场后撤次数 (%d)，终点横偏 (%.3fm) 超标，退出交由外层重试策略处理",
+          max_auto_backups, y_dock);
+        return false;
+      }
     }
 
     // 18° 阈值与中心位置校验：
@@ -1333,8 +1358,10 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
       // Desired intercept heading in dock frame to eliminate lateral offset y_dock
       // If y_dock > 0 (robot on left), psi_desired < 0 (turn right towards dock axis)
-      // 严格限制最大期望切向角不超过 16° (0.28 rad)，彻底杜绝控制器指令将机器人大角导向盲区触发反复后撤死循环！
-      const double max_intercept = std::clamp(0.16 + 0.35 * s_remaining, 0.10, 0.28);
+      // 开阔区切向角自适应放宽：在远场开阔区（D > 0.60m 且 s_rem > 0.25m）时，放宽至 28° (0.49 rad)；
+      // 近场（D <= 0.60m 或 s_rem <= 0.25m）限制在 16° (0.28 rad)，杜绝近距离大角度偏离
+      const double max_intercept_upper = (D > 0.60 && s_remaining > 0.25) ? 0.49 : 0.28;
+      const double max_intercept = std::clamp(0.16 + 0.45 * s_remaining, 0.10, max_intercept_upper);
       const double psi_desired = std::clamp(-std::atan2(1.2 * y_dock, lookahead), -max_intercept, max_intercept);
 
       // Heading error: angle between desired intercept heading and current robot heading
