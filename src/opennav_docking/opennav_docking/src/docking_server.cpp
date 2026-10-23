@@ -404,21 +404,26 @@ void DockingServer::dockRobot()
     const double max_angle_dev_rad = std::max(corridor_angle_dev, heading_err_to_dock);
     const double max_angle_dev_deg = max_angle_dev_rad * 180.0 / M_PI;
 
+    // Calculate lateral distance to dock central axis:
+    // dock_yaw points into dock. Lateral offset: y_dock = -dx * sin(dock_yaw) + dy * cos(dock_yaw)
+    const double lateral_offset = std::fabs(-dx * std::sin(dock_yaw) + dy * std::cos(dock_yaw));
+
     RCLCPP_INFO(
       get_logger(),
-      "[Pre-Dock Check] Robot at D=%.3fm from dock. Corridor dev=%.2f deg, Heading dev=%.2f deg (Max=%.2f deg, Threshold=15.0 deg)",
-      dist_to_dock, corridor_angle_dev * 180.0 / M_PI, heading_err_to_dock * 180.0 / M_PI, max_angle_dev_deg);
+      "[Pre-Dock Check] Robot at D=%.3fm from dock. Corridor dev=%.2f deg, Heading dev=%.2f deg (Max=%.2f deg, Threshold=15.0 deg), Lateral offset=%.3fm (Threshold=0.18m)",
+      dist_to_dock, corridor_angle_dev * 180.0 / M_PI, heading_err_to_dock * 180.0 / M_PI, max_angle_dev_deg, lateral_offset);
 
-    // 15 degrees threshold (~0.2618 rad)
+    // 15 degrees threshold (~0.2618 rad) and lateral offset <= 18cm (0.18m)
     const double angle_threshold_rad = 15.0 * M_PI / 180.0;
     const bool within_15_deg = (max_angle_dev_rad <= angle_threshold_rad);
+    const bool within_lateral_corridor = (lateral_offset <= 0.18);
     const bool within_micro_dock_range = (dist_to_dock >= 0.15 && dist_to_dock <= 1.30);
 
-    if (!goal->navigate_to_staging_pose || (within_15_deg && within_micro_dock_range)) {
+    if (!goal->navigate_to_staging_pose || (within_15_deg && within_lateral_corridor && within_micro_dock_range)) {
       RCLCPP_INFO(
         get_logger(),
-        "[Pre-Dock Check] 机器人已面向充电桩且角度偏差 %.2f deg <= 15 deg (D=%.3fm)，跳过全局导航，按原逻辑直接执行激光微调！",
-        max_angle_dev_deg, dist_to_dock);
+        "[Pre-Dock Check] 机器人已面向充电桩且在对准走廊内 (偏角 %.2f deg <= 15 deg, 横向偏差 %.3fm <= 0.18m, D=%.3fm)，跳过全局导航，按原逻辑直接执行激光微调！",
+        max_angle_dev_deg, lateral_offset, dist_to_dock);
     } else {
       std::function<bool()> isPreempted = [this]() {
           return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
@@ -427,8 +432,8 @@ void DockingServer::dockRobot()
 
       RCLCPP_INFO(
         get_logger(),
-        "[Pre-Dock Check] 角度偏差 %.2f deg > 15 deg 或超出微调视距 (D=%.3fm)，启动全局导航前往预设停驻点...",
-        max_angle_dev_deg, dist_to_dock);
+        "[Pre-Dock Check] 角度偏差 %.2f deg > 15 deg 或横向偏差 %.3fm > 0.18m 或超出微调视距 (D=%.3fm)，启动全局导航前往预设停驻点...",
+        max_angle_dev_deg, lateral_offset, dist_to_dock);
 
       navigator_->goToPose(
         initial_staging_pose,
@@ -1080,6 +1085,8 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
   int stable_aligned_cycles = 0;
   const int required_stable_cycles = 3;  // 3 consecutive cycles (0.3s at 10Hz)
   double last_omega = 0.0;
+  int auto_backup_count = 0;
+  const int max_auto_backups = 2;
 
   while (rclcpp::ok()) {
     publishDockingFeedback(DockRobot::Feedback::CONTROLLING);
@@ -1189,13 +1196,15 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     const double heading_angle_deg = std::fabs(e_theta) * 180.0 / M_PI;
     const double max_angle_dev = std::max(center_pos_angle_deg, heading_angle_deg);
 
-    if (max_angle_dev > 15.0 && s_remaining < 0.05) {
+    if (max_angle_dev > 15.0 && s_remaining < 0.05 && auto_backup_count < max_auto_backups) {
+      auto_backup_count++;
       RCLCPP_WARN(
         get_logger(),
-        "[forwdApproachDock] 中心偏角/航向角 (%.2f deg) 超过 15 度且距桩过近 (D=%.3fm < 0.43m)，主动后撤 0.40m 退出盲区重返对准走廊...",
-        max_angle_dev, D);
+        "[forwdApproachDock] 中心偏角/航向角 (%.2f deg) 超过 15 度且距桩过近 (D=%.3fm < 0.43m)，主动后撤 0.40m 退出盲区重返对准走廊 (第 %d/%d 次)...",
+        max_angle_dev, D, auto_backup_count, max_auto_backups);
       backAwayFromDockFacing(0.40);
       rotateFacingDock(dock_pose);
+      start = this->now();  // 重置前向对准计时器，避免后撤耗时累加导致超时误判
       continue;
     }
 
@@ -1231,14 +1240,14 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
       if (large_deviation) {
         // === Stage A: 大幅度调整阶段 ===
-        // 1. 若偏角或切向航向偏差较大（> 18°），将前进线速度大幅压低至 0.015 m/s，优先原地/微速大角度切向回正
+        // 1. 若偏角或切向航向偏差较大（> 18°），以 0.025 m/s 保持适面前进速度，优先原地/微速大角度切向回正
         if (std::fabs(psi_err) > 0.32) {
-          command.linear.x = 0.015;
+          command.linear.x = 0.025;
         } else {
           // 偏向航向已基本对准切入线，以平缓线速度向前推进切入中心线
           double cos_err = std::max(0.0, std::cos(psi_err));
           double v_scale = cos_err * cos_err;
-          double v_base = std::clamp(0.16 * s_remaining, 0.025, 0.065);
+          double v_base = std::clamp(0.16 * s_remaining, 0.030, 0.070);
           command.linear.x = v_base * v_scale;
         }
 
