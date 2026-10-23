@@ -413,17 +413,29 @@ void DockingServer::dockRobot()
       "[Pre-Dock Check] Robot at D=%.3fm from dock. Corridor dev=%.2f deg, Heading dev=%.2f deg (Max=%.2f deg, Threshold=15.0 deg), Lateral offset=%.3fm (Threshold=0.18m)",
       dist_to_dock, corridor_angle_dev * 180.0 / M_PI, heading_err_to_dock * 180.0 / M_PI, max_angle_dev_deg, lateral_offset);
 
-    // 15 degrees threshold (~0.2618 rad) and lateral offset <= 18cm (0.18m)
+    // 15 degrees threshold (~0.2618 rad) and lateral offset <= 15cm (0.15m)
     const double angle_threshold_rad = 15.0 * M_PI / 180.0;
     const bool within_15_deg = (max_angle_dev_rad <= angle_threshold_rad);
-    const bool within_lateral_corridor = (lateral_offset <= 0.18);
+    const bool within_lateral_corridor = (lateral_offset <= 0.15);
     const bool within_micro_dock_range = (dist_to_dock >= 0.15 && dist_to_dock <= 1.30);
 
     if (!goal->navigate_to_staging_pose || (within_15_deg && within_lateral_corridor && within_micro_dock_range)) {
       RCLCPP_INFO(
         get_logger(),
-        "[Pre-Dock Check] 机器人已面向充电桩且在对准走廊内 (偏角 %.2f deg <= 15 deg, 横向偏差 %.3fm <= 0.18m, D=%.3fm)，跳过全局导航，按原逻辑直接执行激光微调！",
+        "[Pre-Dock Check] 机器人已面向充电桩且在对准走廊内 (偏角 %.2f deg <= 15 deg, 横向偏差 %.3fm <= 0.15m, D=%.3fm)，跳过全局导航，按原逻辑直接执行激光微调！",
         max_angle_dev_deg, lateral_offset, dist_to_dock);
+    } else if (dist_to_dock < 0.85) {
+      // 机器人近桩（如出桩 20cm 或在桩前微移），但角度或横偏超标：
+      // 严禁在此近场区域调用 Nav2 全局导航（目标位于贴墙膨胀层，Nav2 会左右剧烈晃动卡死 100 多秒）！
+      // 稳健策略：直接利用开阔后方直行倒退拉开距离（0.85m），然后原地旋转面向充电桩重返对准走廊！
+      const double backup_needed = std::clamp(0.85 - dist_to_dock, 0.35, 0.55);
+      RCLCPP_WARN(
+        get_logger(),
+        "[Pre-Dock Check] 机器人位于近场 (D=%.3fm < 0.85m) 且偏差超标 (偏角 %.2f deg, 横差 %.3fm)，避免 Nav2 贴墙震荡，直接后撤 %.2fm 拉开开阔视距...",
+        dist_to_dock, max_angle_dev_deg, lateral_offset, backup_needed);
+      backAwayFromDockFacing(backup_needed);
+      rotateFacingDock(dock_pose);
+      RCLCPP_INFO(get_logger(), "[Pre-Dock Check] 近场后撤与朝向重对准完成，进入激光微调！");
     } else {
       std::function<bool()> isPreempted = [this]() {
           return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
@@ -432,14 +444,14 @@ void DockingServer::dockRobot()
 
       RCLCPP_INFO(
         get_logger(),
-        "[Pre-Dock Check] 角度偏差 %.2f deg > 15 deg 或横向偏差 %.3fm > 0.18m 或超出微调视距 (D=%.3fm)，启动全局导航前往预设停驻点...",
-        max_angle_dev_deg, lateral_offset, dist_to_dock);
+        "[Pre-Dock Check] 机器人在远场开阔区 (D=%.3fm >= 0.85m)，启动全局导航前往预设停驻点...",
+        dist_to_dock);
 
       navigator_->goToPose(
         initial_staging_pose,
         rclcpp::Duration::from_seconds(goal->max_staging_time),
         isPreempted);
-      RCLCPP_INFO(get_logger(), "Successful navigation to staging pose (~0.42m in front of dock)");
+      RCLCPP_INFO(get_logger(), "Successful navigation to staging pose in front of dock");
 
       // Re-align facing dock from staging pose
       rotateFacingDock(dock_pose);
@@ -1189,19 +1201,19 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
       stable_aligned_cycles = 0;
     }
 
-    // 15° 阈值与中心位置校验：
-    // 若中心位置偏角 atan2(|y_dock|, D) 或航向偏差 e_theta 超过 15°，且距离充电桩过近（D < 0.43m），
-    // 无法在狭窄近场通过前行完成纠偏（前移将碰撞桩体），必须主动后撤拉开纵向距离重返对准走廊
+    // 18° 阈值与中心位置校验：
+    // 若中心位置偏角 atan2(|y_dock|, D) 或航向偏差 e_theta 超过 18°，且横偏显著超标（|y_dock| > 0.05m），
+    // 且距离充电桩过近（D < 0.43m），无法在狭窄近场通过前行完成纠偏（前移将碰撞桩体），才主动后撤拉开距离
     const double center_pos_angle_deg = std::fabs(std::atan2(y_dock, std::max(D, 0.10))) * 180.0 / M_PI;
     const double heading_angle_deg = std::fabs(e_theta) * 180.0 / M_PI;
     const double max_angle_dev = std::max(center_pos_angle_deg, heading_angle_deg);
 
-    if (max_angle_dev > 15.0 && s_remaining < 0.05 && auto_backup_count < max_auto_backups) {
+    if (max_angle_dev > 18.0 && std::fabs(y_dock) > 0.050 && s_remaining < 0.05 && auto_backup_count < max_auto_backups) {
       auto_backup_count++;
       RCLCPP_WARN(
         get_logger(),
-        "[forwdApproachDock] 中心偏角/航向角 (%.2f deg) 超过 15 度且距桩过近 (D=%.3fm < 0.43m)，主动后撤 0.40m 退出盲区重返对准走廊 (第 %d/%d 次)...",
-        max_angle_dev, D, auto_backup_count, max_auto_backups);
+        "[forwdApproachDock] 中心偏角/航向角 (%.2f deg) 且横偏 (%.3fm) 超过安全范围且距桩过近 (D=%.3fm < 0.43m)，主动后撤 0.40m 退出盲区重返对准走廊 (第 %d/%d 次)...",
+        max_angle_dev, y_dock, D, auto_backup_count, max_auto_backups);
       backAwayFromDockFacing(0.40);
       rotateFacingDock(dock_pose);
       start = this->now();  // 重置前向对准计时器，避免后撤耗时累加导致超时误判
@@ -1214,7 +1226,7 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
       // 距离已达或轻微超越对准线：禁止继续前冲（防止撞桩），但在原地旋转纠正 e_theta 航向偏角！
       command.linear.x = 0.0;
       if (!angular_ok) {
-        double rot_speed = std::clamp(-1.2 * e_theta, -0.22, 0.22);
+        double rot_speed = std::clamp(-1.2 * e_theta, -0.20, 0.20);
         if (std::fabs(rot_speed) < 0.08) {
           rot_speed = (rot_speed > 0 ? 1.0 : -1.0) * 0.08;
         }
@@ -1228,32 +1240,35 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
       // Desired intercept heading in dock frame to eliminate lateral offset y_dock
       // If y_dock > 0 (robot on left), psi_desired < 0 (turn right towards dock axis)
-      const double psi_desired = std::clamp(-std::atan2(1.8 * y_dock, lookahead), -0.65, 0.65);
+      // 严格限制最大期望切向角不超过 16° (0.28 rad)，彻底杜绝控制器指令将机器人大角导向盲区触发反复后撤死循环！
+      const double max_intercept = std::clamp(0.16 + 0.35 * s_remaining, 0.10, 0.28);
+      const double psi_desired = std::clamp(-std::atan2(1.2 * y_dock, lookahead), -max_intercept, max_intercept);
 
       // Heading error: angle between desired intercept heading and current robot heading
       const double psi_err = angles::normalize_angle(psi_desired - e_theta);
 
       // Dual-stage policy:
-      // Stage A (大幅度调整): large lateral error (|y_dock| > 0.05m) or large heading deviation (|psi_err| > 0.18 rad ≈ 10.3 deg)
+      // Stage A (大幅度调整): large lateral error (|y_dock| > 0.04m) or large heading deviation (|psi_err| > 0.14 rad ≈ 8.0 deg)
       // Stage B (小幅度优化): small lateral error and small heading error
-      const bool large_deviation = (std::fabs(y_dock) > 0.050) || (std::fabs(psi_err) > 0.18);
+      const bool large_deviation = (std::fabs(y_dock) > 0.040) || (std::fabs(psi_err) > 0.14);
 
       if (large_deviation) {
         // === Stage A: 大幅度调整阶段 ===
-        // 1. 若偏角或切向航向偏差较大（> 18°），以 0.025 m/s 保持适面前进速度，优先原地/微速大角度切向回正
-        if (std::fabs(psi_err) > 0.32) {
+        // 1. 若偏角或切向航向偏差较大（> 15°），以 0.025 m/s 保持平稳前进速度，优先回正
+        if (std::fabs(psi_err) > 0.26) {
           command.linear.x = 0.025;
         } else {
           // 偏向航向已基本对准切入线，以平缓线速度向前推进切入中心线
           double cos_err = std::max(0.0, std::cos(psi_err));
           double v_scale = cos_err * cos_err;
-          double v_base = std::clamp(0.16 * s_remaining, 0.030, 0.070);
+          double v_base = std::clamp(0.15 * s_remaining, 0.030, 0.065);
           command.linear.x = v_base * v_scale;
         }
 
-        // 2. 较强角速度权限 (最高 0.35 rad/s，角加速度 0.045)，迅速消除横向偏差与航向偏角
-        double target_omega = std::clamp(1.6 * psi_err, -0.35, 0.35);
-        command.angular.z = std::clamp(target_omega, last_omega - 0.045, last_omega + 0.045);
+        // 2. 引入角速度阻尼抑制左右晃动超调，角速度上限压制到 0.20 rad/s，加速度 0.035
+        double cur_omega = odom_sub_->getTwist().theta;
+        double target_omega = std::clamp(1.2 * psi_err - 0.25 * cur_omega, -0.20, 0.20);
+        command.angular.z = std::clamp(target_omega, last_omega - 0.035, last_omega + 0.035);
       } else {
         // === Stage B: 小幅度平滑优化阶段 ===
         // 1. 死区滤波：横向 1.2cm 以内、偏角 1.5° 以内滤除传感器毫米级噪声
@@ -1268,14 +1283,14 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
         // 2. 临近停靠线横向增益平滑衰减：在最后 15cm，横向修正权重平滑归零，确保严格笔直前行
         double lat_gain = std::clamp(s_remaining / 0.15, 0.0, 1.0);
-        double fine_steer = lat_gain * std::clamp(-std::atan2(1.5 * eff_y, 0.30), -0.20, 0.20) - 0.70 * eff_e_theta;
+        double fine_steer = lat_gain * std::clamp(-std::atan2(1.2 * eff_y, 0.35), -0.15, 0.15) - 0.70 * eff_e_theta;
 
         // 3. 稳态巡航线速度：平滑减速至停靠线
         command.linear.x = std::clamp(0.14 * s_remaining, 0.020, 0.045);
 
         // 4. 引入角速度阻尼抑制左右晃动，严格限幅 +/- 0.12 rad/s，角加速度限制 0.025
         double cur_omega = odom_sub_->getTwist().theta;
-        double target_omega = std::clamp(1.0 * fine_steer - 0.22 * cur_omega, -0.12, 0.12);
+        double target_omega = std::clamp(1.0 * fine_steer - 0.25 * cur_omega, -0.12, 0.12);
         command.angular.z = std::clamp(target_omega, last_omega - 0.025, last_omega + 0.025);
       }
     }

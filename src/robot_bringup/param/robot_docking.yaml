@@ -22,6 +22,7 @@ docking_server:
     align_linear_tolerance: 0.06
     align_lateral_tolerance: 0.080
     align_angular_tolerance: 0.080
+    total_docking_timeout: 240.0
 
     # Backward docking approach velocity settings (可配置倒车对桩速度)
     dock_reverse_speed_fast: 0.08       # Fast approach speed before contact zone (m/s)
@@ -39,7 +40,7 @@ docking_server:
       # plugin: 'robot_dock::NovaCarterChargingDock'
       plugin: 'opennav_docking::SimpleChargingDock'
       docking_threshold: 0.08
-      staging_x_offset:  -0.42
+      staging_x_offset:  -0.85
       staging_yaw_offset: 0.0
       use_external_detection_pose: true
       use_battery_status: true # true
