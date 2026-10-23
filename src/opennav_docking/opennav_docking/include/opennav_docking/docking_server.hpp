@@ -216,6 +216,9 @@ protected:
   void rotateFacingDock(const geometry_msgs::msg::PoseStamped & dock_pose);
   bool backOffFromDock(double distance);
   bool backAwayFromDockFacing(double distance);
+  void startChargingHolding();
+  void stopChargingHolding();
+  void chargingHoldingLoop();
   /**
    * @brief Main action callback method to complete docking request
    */
@@ -282,6 +285,15 @@ protected:
   double dock_reverse_speed_fast_{0.08};
   double dock_reverse_speed_slow_{0.04};
   double dock_reverse_slowdown_dist_{0.20};
+
+  // Charging station contact holding settings (回充成功后充电桩保压顶紧)
+  bool dock_charging_holding_enable_{true};
+  double dock_charging_holding_velocity_{-0.015};
+  double dock_charging_holding_timeout_{0.0};
+  bool charging_holding_active_{false};
+  rclcpp::Time charging_holding_start_time_;
+  rclcpp::TimerBase::SharedPtr charging_holding_timer_;
+  std::mutex holding_mutex_;
 
   // This is a class member so it can be accessed in publish feedback
   rclcpp::Time action_start_time_;
