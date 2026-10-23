@@ -476,19 +476,7 @@ class DockServiceServer : public rclcpp::Node {
 
     // Case 2: Robot is in front of dock, calibrate using 2D LiDAR reflector detection
     RCLCPP_INFO(this->get_logger(),
-                "[SetDockPose] Mode: 2D LIDAR REFLECTOR DETECTION. Waiting for fresh detections...");
-
-    // Wait up to 2.5 seconds for at least 3 fresh detection samples
-    rclcpp::Time start_wait = this->now();
-    while ((this->now() - start_wait).seconds() < 2.5) {
-      {
-        std::lock_guard<std::mutex> lock(detected_pose_mutex_);
-        if (has_detected_dock_pose_ && (this->now() - last_detected_time_).seconds() < 0.6 && detected_poses_history_.size() >= 3) {
-          break;
-        }
-      }
-      rclcpp::sleep_for(std::chrono::milliseconds(50));
-    }
+                "[SetDockPose] Mode: 2D LIDAR REFLECTOR DETECTION. Checking detection samples...");
 
     std::vector<geometry_msgs::msg::PoseStamped> valid_samples;
     {
@@ -497,6 +485,30 @@ class DockServiceServer : public rclcpp::Node {
       for (const auto& p : detected_poses_history_) {
         if ((now_t - p.header.stamp).seconds() < 2.0) {
           valid_samples.push_back(p);
+        }
+      }
+    }
+
+    // If history does not yet have enough fresh samples, wait briefly (up to 1.0s)
+    if (valid_samples.size() < 3) {
+      rclcpp::Time start_wait = this->now();
+      while ((this->now() - start_wait).seconds() < 1.0) {
+        {
+          std::lock_guard<std::mutex> lock(detected_pose_mutex_);
+          if (has_detected_dock_pose_ && (this->now() - last_detected_time_).seconds() < 0.6 && detected_poses_history_.size() >= 3) {
+            break;
+          }
+        }
+        rclcpp::sleep_for(std::chrono::milliseconds(30));
+      }
+      valid_samples.clear();
+      {
+        std::lock_guard<std::mutex> lock(detected_pose_mutex_);
+        rclcpp::Time now_t = this->now();
+        for (const auto& p : detected_poses_history_) {
+          if ((now_t - p.header.stamp).seconds() < 2.0) {
+            valid_samples.push_back(p);
+          }
         }
       }
     }
@@ -510,26 +522,26 @@ class DockServiceServer : public rclcpp::Node {
       return;
     }
 
-    // Transform each detected sample from sensor frame (base_scan) into map frame
+    // Look up TF from sensor frame to map ONCE (instant, <1ms)
+    geometry_msgs::msg::TransformStamped tf_stamped;
+    try {
+      tf_stamped = tf_buffer_->lookupTransform(
+          "map", valid_samples.back().header.frame_id, rclcpp::Time(0),
+          rclcpp::Duration::from_seconds(0.2));
+    } catch (const tf2::TransformException& ex) {
+      RCLCPP_ERROR(this->get_logger(), "[SetDockPose] Failed: TF transform from %s to map failed: %s",
+                   valid_samples.back().header.frame_id.c_str(), ex.what());
+      response->success = false;
+      response->message = "Failed: TF transform from " + valid_samples.back().header.frame_id + " to map failed";
+      this->dock_result_ = "set_dock_pose_failed";
+      return;
+    }
+
     std::vector<geometry_msgs::msg::PoseStamped> map_samples;
     for (const auto& sample : valid_samples) {
-      try {
-        geometry_msgs::msg::TransformStamped tf_stamped = tf_buffer_->lookupTransform(
-            "map", sample.header.frame_id, rclcpp::Time(sample.header.stamp),
-            rclcpp::Duration::from_seconds(0.1));
-        geometry_msgs::msg::PoseStamped p_map;
-        tf2::doTransform(sample, p_map, tf_stamped);
-        map_samples.push_back(p_map);
-      } catch (const tf2::TransformException& ex) {
-        try {
-          geometry_msgs::msg::TransformStamped tf_stamped = tf_buffer_->lookupTransform(
-              "map", sample.header.frame_id, rclcpp::Time(0),
-              rclcpp::Duration::from_seconds(0.1));
-          geometry_msgs::msg::PoseStamped p_map;
-          tf2::doTransform(sample, p_map, tf_stamped);
-          map_samples.push_back(p_map);
-        } catch (...) {}
-      }
+      geometry_msgs::msg::PoseStamped p_map;
+      tf2::doTransform(sample, p_map, tf_stamped);
+      map_samples.push_back(p_map);
     }
 
     if (map_samples.empty()) {
@@ -732,7 +744,9 @@ class DockServiceServer : public rclcpp::Node {
 int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
   auto node = std::make_shared<robot_bringup::DockServiceServer>();
-  rclcpp::spin(node);
+  rclcpp::executors::MultiThreadedExecutor executor;
+  executor.add_node(node);
+  executor.spin();
   rclcpp::shutdown();
   return 0;
 }
