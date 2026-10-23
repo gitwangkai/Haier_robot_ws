@@ -4,7 +4,7 @@ docking_server:
     controller_frequency: 10.0
     initial_perception_timeout: 30.0
     wait_charge_timeout: 15.0
-    dock_approach_timeout: 40.0
+    dock_approach_timeout: 60.0
     rotate_to_dock_timeout: 15.0
     undock_linear_tolerance: 0.05
     undock_angular_tolerance: 0.1
