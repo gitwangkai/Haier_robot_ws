@@ -52,7 +52,7 @@ void SimpleChargingDock::configure(
   nav2_util::declare_parameter_if_not_declared(
     node_, name + ".external_detection_rotation_roll", rclcpp::ParameterValue(-1.57));
   nav2_util::declare_parameter_if_not_declared(
-    node_, name + ".filter_coef", rclcpp::ParameterValue(0.1));
+    node_, name + ".filter_coef", rclcpp::ParameterValue(0.75));
 
   // Charging threshold from BatteryState message
   nav2_util::declare_parameter_if_not_declared(
@@ -251,6 +251,11 @@ bool SimpleChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
 
 bool SimpleChargingDock::isDocked()
 {
+  if (use_battery_status_) {
+    // When battery status monitoring is enabled, docking requires verified electrical charging
+    return is_charging_;
+  }
+
   if (joint_state_sub_) {
     // Using stall detection
     return is_stalled_;

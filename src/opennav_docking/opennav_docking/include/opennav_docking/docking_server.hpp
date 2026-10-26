@@ -271,13 +271,10 @@ protected:
   bool use_camera_detector_;
   // Whether to communicate with external CAN charge pile (open_pile/close_pile)
   bool enable_pile_control_{false};
-  // The tolerance to the dock's staging pose not requiring navigation
-  double dock_prestaging_tolerance_;
   // Angular tolerance to exit the rotation loop when rotate_to_dock is enabled
   double rotation_angular_tolerance_;
   // Pre-rotation forward alignment parameters
   double align_distance_;
-  double align_linear_tolerance_;
   double align_lateral_tolerance_;
   double align_angular_tolerance_;
 
@@ -327,8 +324,10 @@ protected:
   sensor_msgs::msg::BatteryState::SharedPtr latest_battery_state_;
   std::mutex battery_mutex_;
   double total_docking_timeout_{180.0};
-  double min_battery_threshold_{0.0};
   double max_contact_travel_{0.55};
+
+  // Nav2 goal subscription to cancel holding when navigation starts
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr goal_sub_;
 };
 
 }  // namespace opennav_docking

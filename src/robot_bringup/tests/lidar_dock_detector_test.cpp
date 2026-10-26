@@ -168,6 +168,8 @@ int main() {
   config.check_valley = true;
   config.valley_max_intensity = 140.0;
   config.ema_alpha = 0.35;
+  config.cluster_min_points = 1;
+  config.enable_single_fallback = false;
 
   LidarDockDetectorCore detector(config);
 

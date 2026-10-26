@@ -41,19 +41,16 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("undock_distance", 0.20);
   declare_parameter("max_retries", 2);
   declare_parameter("total_docking_timeout", 180.0);
-  declare_parameter("min_battery_threshold", 0.0);
   declare_parameter("max_contact_travel", 0.55);
   declare_parameter("base_frame", "base_link");
   declare_parameter("fixed_frame", "odom");
   declare_parameter("dock_backwards", false);
-  declare_parameter("dock_prestaging_tolerance", 0.5);
   declare_parameter("odom_topic", "odom");
   declare_parameter("rotation_angular_tolerance", 0.05);
   declare_parameter("rotate_to_dock", false);
   declare_parameter("use_camera_detector", false);
   declare_parameter("enable_pile_control", false);
   declare_parameter("align_distance", 0.45);
-  declare_parameter("align_linear_tolerance", 0.04);
   declare_parameter("align_lateral_tolerance", 0.02);
   declare_parameter("align_angular_tolerance", 0.035);
   declare_parameter("dock_reverse_speed_fast", 0.08);
@@ -82,7 +79,6 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("undock_distance", undock_distance_);
   get_parameter("max_retries", max_retries_);
   get_parameter("total_docking_timeout", total_docking_timeout_);
-  get_parameter("min_battery_threshold", min_battery_threshold_);
   get_parameter("max_contact_travel", max_contact_travel_);
 
   battery_sub_ = this->create_subscription<sensor_msgs::msg::BatteryState>(
@@ -91,15 +87,23 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
       std::lock_guard<std::mutex> b_lock(battery_mutex_);
       latest_battery_state_ = msg;
     });
+
+  goal_sub_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
+    "goal_pose", rclcpp::SystemDefaultsQoS(),
+    [this](const geometry_msgs::msg::PoseStamped::SharedPtr /*msg*/) {
+      if (charging_holding_active_) {
+        RCLCPP_INFO(get_logger(), "New navigation goal received on goal_pose. Stopping dock holding to yield cmd_vel.");
+        stopChargingHolding();
+      }
+    });
+
   get_parameter("base_frame", base_frame_);
   get_parameter("fixed_frame", fixed_frame_);
   get_parameter("dock_backwards", dock_backwards_);
-  get_parameter("dock_prestaging_tolerance", dock_prestaging_tolerance_);
   get_parameter("rotation_angular_tolerance", rotation_angular_tolerance_);
   get_parameter("use_camera_detector", use_camera_detector_);
   get_parameter("enable_pile_control", enable_pile_control_);
   get_parameter("align_distance", align_distance_);
-  get_parameter("align_linear_tolerance", align_linear_tolerance_);
   get_parameter("align_lateral_tolerance", align_lateral_tolerance_);
   get_parameter("align_angular_tolerance", align_angular_tolerance_);
   get_parameter("dock_reverse_speed_fast", dock_reverse_speed_fast_);
@@ -264,6 +268,7 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   close_pile_client_.reset();
   callback_group_executor_.reset();
   battery_sub_.reset();
+  goal_sub_.reset();
   return nav2_util::CallbackReturn::SUCCESS;
 }
 
@@ -496,6 +501,10 @@ void DockingServer::dockRobot()
 
     if (SetApriltagDetector(true) == false) {
       RCLCPP_ERROR(get_logger(), "Failed enable apriltag detector.");
+      stashDockData(goal->use_dock_id, dock, false);
+      publishZeroVelocity();
+      result->error_code = DockRobot::Result::FAILED_TO_DETECT_DOCK;
+      docking_action_server_->terminate_all(result);
       return;
     }
 
@@ -835,7 +844,7 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
     {
       publishZeroVelocity();
-      return;
+      throw opennav_docking_core::FailedToControl("Action cancelled during initial perception");
     }
 
     loop_rate.sleep();
@@ -886,7 +895,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
     {
       publishZeroVelocity();
-      return;
+      throw opennav_docking_core::FailedToControl("Action cancelled during rotate to dock");
     }
 
     loop_rate.sleep();
@@ -938,7 +947,7 @@ void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & doc
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
     {
       publishZeroVelocity();
-      return;
+      throw opennav_docking_core::FailedToControl("Action cancelled during rotate facing dock");
     }
 
     loop_rate.sleep();
@@ -1183,6 +1192,7 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
   double last_omega = 0.0;
   int auto_backup_count = 0;
   const int max_auto_backups = 2;
+  rclcpp::Time last_detection_time = this->now();
 
   while (rclcpp::ok()) {
     publishDockingFeedback(DockRobot::Feedback::CONTROLLING);
@@ -1203,10 +1213,20 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     }
 
     // Refresh live perception from front LiDAR
-    if (!dock->plugin->getRefinedPose(dock_pose)) {
+    if (dock->plugin->getRefinedPose(dock_pose)) {
+      last_detection_time = this->now();
+    } else {
       RCLCPP_WARN_THROTTLE(
         get_logger(), *get_clock(), 1000,
         "Dock perception drop in forward alignment, holding last known pose");
+      if ((this->now() - last_detection_time).seconds() > 1.0) {
+        publishZeroVelocity();
+        RCLCPP_ERROR(
+          get_logger(),
+          "Lost dock perception in forward alignment for >1.0s (stale for %.2fs). Emergency stop.",
+          (this->now() - last_detection_time).seconds());
+        throw opennav_docking_core::FailedToControl("Lost dock perception in forward alignment for >1.0s");
+      }
     }
 
     // Transform dock_pose to fixed_frame (odom) to evaluate geometry in invariant coordinates
@@ -1699,9 +1719,11 @@ void DockingServer::undockRobot()
       get_logger(),
       "Attempting to undock robot from charger of type %s.", dock->getName().c_str());
 
-    // 1. 先关闭充电桩电源
-    if (!closePile()) {
-      RCLCPP_WARN(get_logger(), "close_pile 失败，仍继续离开");
+    // 1. 先关闭充电桩电源 (若启用桩控)
+    if (enable_pile_control_) {
+      if (!closePile()) {
+        RCLCPP_WARN(get_logger(), "close_pile 失败，仍继续离开");
+      }
     }
 
     // 2. 禁用充电
@@ -1915,8 +1937,6 @@ DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramete
         undock_distance_ = parameter.as_double();
       } else if (name == "total_docking_timeout") {
         total_docking_timeout_ = parameter.as_double();
-      } else if (name == "min_battery_threshold") {
-        min_battery_threshold_ = parameter.as_double();
       } else if (name == "max_contact_travel") {
         max_contact_travel_ = parameter.as_double();
       } else if (name == "rotation_angular_tolerance") {

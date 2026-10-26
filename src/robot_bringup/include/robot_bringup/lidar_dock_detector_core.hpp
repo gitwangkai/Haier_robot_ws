@@ -71,7 +71,7 @@ struct DetectorConfig {
   double min_intensity_nominal{200.0}; // Nominal high-reflectivity threshold (saturated tape)
   double min_intensity_oblique{160.0}; // Adaptive fallback threshold for large obliqueness
   int cluster_max_index_diff{2};      // Max index gap between points in the same cluster
-  size_t cluster_min_points{1};        // Minimum points per cluster
+  size_t cluster_min_points{1};        // Minimum points per cluster for dual-pairing (1 point allows 1.0m/45° oblique stripes)
   size_t cluster_max_points{15};       // Maximum points per cluster (reject broad surfaces)
   double cluster_max_width{0.09};      // Maximum physical cluster width (m, single stripe is ~2cm)
   double pair_target_distance{0.154};  // Nominal centroid-to-centroid distance (14cm gap + ~1.4cm)
@@ -80,6 +80,8 @@ struct DetectorConfig {
   double valley_max_intensity{140.0};  // Intensity threshold for inter-stripe valley check
   double ema_alpha{0.35};              // Exponential Moving Average filter smoothing factor (0.0~1.0)
   int max_lost_frames{5};              // Maximum missed frames before resetting temporal filter
+  bool enable_single_fallback{false};  // Whether to fallback to single-cluster detection (disabled by default for dual-reflector dock)
+  size_t single_cluster_min_points{3}; // Minimum points required for single cluster fallback if enabled
 };
 
 class LidarDockDetectorCore {
@@ -172,14 +174,19 @@ class LidarDockDetectorCore {
       return true;
     }
 
-    // 4. Fallback: single reflector cluster matching (supports single retro-reflector strip/plate)
+    // 4. Fallback: single reflector cluster matching (only if explicitly enabled)
+    if (!config_.enable_single_fallback) {
+      return false;
+    }
+
     double min_angle_diff = std::numeric_limits<double>::max();
     bool found_single = false;
     for (const auto &c : clusters) {
-      // Frontal field of view (|angle| < 55 deg) and valid distance
+      // Frontal field of view (|angle| < 55 deg), valid distance, minimum points, and valid stripe width
       if (c.center_range >= 0.20 && c.center_range <= config_.max_range &&
           std::abs(c.center_angle) < (55.0 * M_PI / 180.0) &&
-          c.points.size() >= config_.cluster_min_points) {
+          c.points.size() >= config_.single_cluster_min_points &&
+          c.width >= 0.015 && c.width <= config_.cluster_max_width) {
         const double angle_diff = std::abs(c.center_angle);
         if (angle_diff < min_angle_diff) {
           min_angle_diff = angle_diff;

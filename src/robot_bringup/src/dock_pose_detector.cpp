@@ -44,6 +44,8 @@ class DockPoseDetectorNode : public rclcpp::Node {
     declare_parameter<int>("max_lost_frames", 5);
     declare_parameter<bool>("publish_markers", true);
     declare_parameter<bool>("publish_cloud", true);
+    declare_parameter<bool>("enable_single_fallback", false);
+    declare_parameter<int>("single_cluster_min_points", 3);
 
     LoadConfig();
 
@@ -84,6 +86,8 @@ class DockPoseDetectorNode : public rclcpp::Node {
     config_.valley_max_intensity = get_parameter("valley_max_intensity").as_double();
     config_.ema_alpha = get_parameter("ema_alpha").as_double();
     config_.max_lost_frames = get_parameter("max_lost_frames").as_int();
+    config_.enable_single_fallback = get_parameter("enable_single_fallback").as_bool();
+    config_.single_cluster_min_points = static_cast<size_t>(get_parameter("single_cluster_min_points").as_int());
 
     publish_markers_ = get_parameter("publish_markers").as_bool();
     publish_cloud_ = get_parameter("publish_cloud").as_bool();
