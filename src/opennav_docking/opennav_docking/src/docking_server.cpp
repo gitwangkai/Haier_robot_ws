@@ -868,10 +868,16 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
     auto command = controller_->computeRotateToHeadingCommand(
       angular_distance_to_heading, current_vel, dt);
 
-    // Prevent deceleration stall in the last few degrees (keep crisp spin speed >= 0.08 rad/s)
-    if (fabs(angular_distance_to_heading) > rotation_angular_tolerance_) {
-      const double min_spin_speed = 0.08;
-      if (fabs(command.angular.z) < min_spin_speed) {
+    // Prevent deceleration stall in the mid-spin, but smoothly ramp down near tolerance to prevent overshoot
+    const double angle_dist = std::fabs(angular_distance_to_heading);
+    if (angle_dist > rotation_angular_tolerance_) {
+      double min_spin_speed = 0.08;
+      if (angle_dist < 0.12) {
+        // Ramp down smoothly from 0.08 rad/s at 0.12 rad (~6.8 deg) to 0.035 rad/s at tolerance (0.05 rad / ~2.86 deg)
+        double ratio = (angle_dist - rotation_angular_tolerance_) / (0.12 - rotation_angular_tolerance_);
+        min_spin_speed = 0.035 + 0.045 * std::clamp(ratio, 0.0, 1.0);
+      }
+      if (std::fabs(command.angular.z) < min_spin_speed) {
         command.angular.z = (angular_distance_to_heading > 0.0 ? 1.0 : -1.0) * min_spin_speed;
       }
     }
@@ -920,8 +926,14 @@ void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & doc
     auto command = controller_->computeRotateToHeadingCommand(
       angular_distance_to_heading, current_vel, dt);
 
-    if (std::fabs(angular_distance_to_heading) > rotation_angular_tolerance_) {
-      const double min_spin_speed = 0.08;
+    const double angle_dist = std::fabs(angular_distance_to_heading);
+    if (angle_dist > rotation_angular_tolerance_) {
+      double min_spin_speed = 0.08;
+      if (angle_dist < 0.12) {
+        // Ramp down smoothly from 0.08 rad/s at 0.12 rad (~6.8 deg) to 0.035 rad/s at tolerance (0.05 rad / ~2.86 deg)
+        double ratio = (angle_dist - rotation_angular_tolerance_) / (0.12 - rotation_angular_tolerance_);
+        min_spin_speed = 0.035 + 0.045 * std::clamp(ratio, 0.0, 1.0);
+      }
       if (std::fabs(command.angular.z) < min_spin_speed) {
         command.angular.z = (angular_distance_to_heading > 0.0 ? 1.0 : -1.0) * min_spin_speed;
       }

@@ -168,6 +168,7 @@ controller_server:
       pp_obstacle_slowdown_distance: 1.0
       pp_obstacle_stop_distance: 0.05
       pp_align_angle_threshold: 1.5708  # 目标在身后(>90°)先原地转向对准再前进，避免绕大圈
+      pp_align_angle_exit_threshold: 0.7854 # 原地转向退出阈值(45°)，引入迟滞杜绝90°边缘乒乓切换与横向撞墙
 
       # [急停联动] 订阅底盘急停状态（can_sensor_node 的 /e_stop，std_msgs/Int32，非 0=按下）：
       # 按下急停时本控制器输出（线速度/角速度全 0），不区分 MPPI 阶段还是纯跟踪阶段；
