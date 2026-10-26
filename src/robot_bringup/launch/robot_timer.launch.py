@@ -43,7 +43,15 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
             PythonLaunchDescriptionSource([
                 robot_bringup_launch_dir,
                 "/robot_docking_with_lidar.launch.py"
-            ])
+            ]),
+            launch_arguments={
+                'use_sim_time': use_sim_time,
+                'docking_params_file': os.path.join(
+                    get_package_share_directory('robot_bringup'),
+                    'param',
+                    'robot_docking.yaml'
+                )
+            }.items()
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([

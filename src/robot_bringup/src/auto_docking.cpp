@@ -687,16 +687,28 @@ class DockServiceServer : public rclcpp::Node {
     if (rclcpp::spin_until_future_complete(
         node2, future_goal_handle, std::chrono::seconds(5)) == rclcpp::FutureReturnCode::SUCCESS)
     {
-      auto future_result = client->async_get_result(future_goal_handle.get());
+      auto goal_handle = future_goal_handle.get();
+      if (!goal_handle) {
+        RCLCPP_ERROR(node2->get_logger(), "Undock goal rejected by server");
+        return false;
+      }
+      auto future_result = client->async_get_result(goal_handle);
       if (rclcpp::spin_until_future_complete(
-          node2, future_result, std::chrono::seconds(30)) == rclcpp::FutureReturnCode::SUCCESS)
+          node2, future_result, std::chrono::seconds(35)) == rclcpp::FutureReturnCode::SUCCESS)
       {
-        auto result = future_result.get();
-        RCLCPP_INFO(node2->get_logger(), "Undock succeeded");
-        current_status_ = "undock";
-        return true;
-        
+        auto wrapped_result = future_result.get();
+        if (wrapped_result.code == rclcpp_action::ResultCode::SUCCEEDED &&
+            wrapped_result.result != nullptr && wrapped_result.result->success)
+        {
+          RCLCPP_INFO(node2->get_logger(), "Undock succeeded");
+          current_status_ = "undock";
+          return true;
+        } else {
+          RCLCPP_WARN(node2->get_logger(), "Undock failed or returned false");
+          return false;
+        }
       } else {
+        RCLCPP_WARN(node2->get_logger(), "Undock timed out waiting for action result");
         return false;
       }
     } else {

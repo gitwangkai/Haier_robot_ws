@@ -133,6 +133,9 @@ class CANSensorNode : public rclcpp::Node {
 			"light_intensity", 10);
 		e_stop_pub_ = this->create_publisher<std_msgs::msg::Int32>(
 			"e_stop", keep_last_qos);
+		auto init_e_stop = std_msgs::msg::Int32();
+		init_e_stop.data = 0;
+		e_stop_pub_->publish(init_e_stop);
 
 		cliff_front_right_pub_ = this->create_publisher<aid_robot_msgs::msg::BoolSensor>(
 			"cliff_front_right", keep_last_qos);
