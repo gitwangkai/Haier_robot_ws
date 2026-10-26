@@ -119,6 +119,9 @@ void PurePursuitShimController::configure(
   nav2_util::declare_parameter_if_not_declared(
     node, plugin_name_ + ".pp_align_angle_threshold",
     rclcpp::ParameterValue(1.5708));
+  nav2_util::declare_parameter_if_not_declared(
+    node, plugin_name_ + ".pp_align_angle_exit_threshold",
+    rclcpp::ParameterValue(0.7854));
 
   node->get_parameter(plugin_name_ + ".primary_controller", primary_controller_type_);
   node->get_parameter(plugin_name_ + ".goal_distance_threshold", goal_distance_threshold_);
@@ -139,6 +142,7 @@ void PurePursuitShimController::configure(
   node->get_parameter(plugin_name_ + ".pp_obstacle_slowdown_distance", obstacle_slowdown_distance_);
   node->get_parameter(plugin_name_ + ".pp_obstacle_stop_distance", obstacle_stop_distance_);
   node->get_parameter(plugin_name_ + ".pp_align_angle_threshold", align_angle_threshold_);
+  node->get_parameter_or(plugin_name_ + ".pp_align_angle_exit_threshold", align_angle_exit_threshold_, 0.7854);
 
   if (obstacle_slowdown_distance_ <= obstacle_stop_distance_ || obstacle_stop_distance_ < 0.0) {
     RCLCPP_WARN(logger_, "pp_obstacle_slowdown_distance must be greater than pp_obstacle_stop_distance >= 0");
@@ -178,6 +182,8 @@ void PurePursuitShimController::configure(
   }
   if (!std::isfinite(max_cost_threshold_) || max_cost_threshold_ <= 0 || max_cost_threshold_ > 254 ||
     !std::isfinite(align_angle_threshold_) || align_angle_threshold_ <= 0 ||
+    !std::isfinite(align_angle_exit_threshold_) || align_angle_exit_threshold_ <= 0 ||
+    align_angle_exit_threshold_ >= align_angle_threshold_ ||
     !std::isfinite(obstacle_slowdown_distance_) || obstacle_slowdown_distance_ <= obstacle_stop_distance_) {
     throw nav2_core::PlannerException("shim collision/slowdown parameter invalid");
   }
@@ -467,11 +473,28 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computePurePursuitCo
   double target_y = target_in_base.pose.position.y;
   double bearing = std::atan2(target_y, target_x);
 
-  if (std::abs(bearing) > align_angle_threshold_) {
+  // In-place alignment with hysteresis: enter if > align_angle_threshold_ (e.g. 90 deg),
+  // exit only when bearing < align_angle_exit_threshold_ (e.g. 45 deg) to prevent chatter
+  if (aligning_to_target_) {
+    if (std::abs(bearing) < align_angle_exit_threshold_) {
+      aligning_to_target_ = false;
+      RCLCPP_INFO(
+        logger_,
+        "PurePursuitShim: target heading aligned (bearing %.1f deg < %.1f deg), starting pure pursuit driving",
+        angles::to_degrees(std::abs(bearing)), angles::to_degrees(align_angle_exit_threshold_));
+    }
+  } else {
+    if (std::abs(bearing) > align_angle_threshold_) {
+      aligning_to_target_ = true;
+    }
+  }
+
+  if (aligning_to_target_) {
     double deg = angles::to_degrees(bearing);
     RCLCPP_INFO_THROTTLE(
       logger_, *clock_, 1000,
-      "PurePursuitShim: target %.0f deg off heading, rotating to face it before driving", deg);
+      "PurePursuitShim: target %.0f deg off heading, rotating to face it before driving (exit threshold: %.0f deg)",
+      deg, angles::to_degrees(align_angle_exit_threshold_));
     return computeAlignToTargetCommand(bearing, pose, velocity);
   }
 
@@ -522,6 +545,11 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeAlignToTarget
   cmd_vel.twist.linear.x = 0.0;
 
   double target_w = std::clamp(bearing * rotate_to_goal_angular_vel_, -max_angular_vel_, max_angular_vel_);
+  // In-place alignment near exit threshold: smooth deceleration to prevent overshooting
+  if (std::abs(bearing) < align_angle_exit_threshold_ * 1.5) {
+    double scale = std::clamp(std::abs(bearing) / (align_angle_exit_threshold_ * 1.5), 0.35, 1.0);
+    target_w *= scale;
+  }
   double max_w_step = max_angular_accel_ * control_duration_;
   cmd_vel.twist.angular.z = std::clamp(target_w, last_angular_vel_ - max_w_step, last_angular_vel_ + max_w_step);
 

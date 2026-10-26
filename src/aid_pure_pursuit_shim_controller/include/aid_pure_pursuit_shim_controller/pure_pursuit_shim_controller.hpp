@@ -151,6 +151,7 @@ protected:
   double obstacle_slowdown_distance_;
   double obstacle_stop_distance_;
   double align_angle_threshold_;
+  double align_angle_exit_threshold_{0.7854};
   double controller_frequency_;
 
   std::unique_ptr<nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *>>
