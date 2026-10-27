@@ -33,6 +33,9 @@ set -o pipefail
 
 WS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export HAIER_WS="${HAIER_WS:-${WS}}"
+# Resolved here as well as inside the loader, so a dry run can report the expected
+# paths without sourcing anything.
+export HAIER_INSTALL="${HAIER_INSTALL:-${HAIER_WS}/install}"
 
 DRY_RUN="${HAIER_DRY_RUN:-0}"
 SYSTEMD_MODE=0

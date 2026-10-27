@@ -98,9 +98,12 @@ if [ -z "${_guard_script}" ]; then
   _log "MISSING eth2_ip_guard.bash not found in this workspace"; _rc=1
 else
   _log "guard script=${_guard_script}"
-  # The unit must reference this workspace, not the legacy factory tree.
-  if grep -q '/home/aidlux/Haier_robot_ws/' "${_guard_script%/*}/${GUARD_SERVICE}" 2>/dev/null; then
-    _log "WARN ${GUARD_SERVICE} still references the legacy factory workspace"
+  # The unit must reference this workspace, not the legacy factory tree. Comments
+  # that merely *mention* the old path are fine; only an active directive matters.
+  _unit_src="${_guard_script%/*}/${GUARD_SERVICE}"
+  if [ -r "${_unit_src}" ] && grep -v '^[[:space:]]*#' "${_unit_src}" 2>/dev/null |
+       grep -q '/home/aidlux/Haier_robot_ws/'; then
+    _log "WARN ${GUARD_SERVICE} still references the legacy factory workspace in an active directive"
   fi
   if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
     _enabled="$(systemctl is-enabled "${GUARD_SERVICE}" 2>/dev/null || true)"
