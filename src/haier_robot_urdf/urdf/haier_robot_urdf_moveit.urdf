@@ -95,7 +95,7 @@
     name="scan_joint"
     type="fixed">
     <origin
-      xyz="0.11349 0 0.085"
+      xyz="0.14251211583005 2.61673535013104E-05 0.0842000000000003"
       rpy="0 0 0" />
     <parent
       link="base_link" />
@@ -261,20 +261,7 @@
         iyz="9.55990043932671E-27"
         izz="3.43347665701398E-11" />
     </inertial>
-    <visual>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://haier_robot_urdf/meshes/camer1_Link.stl" />
-      </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
-      </material>
-    </visual>
+    <!-- Visual moved to camer1_Link with correct CAD orientation -->
   </link>
   <joint
     name="depth_up_camera_body_joint"
@@ -2527,53 +2514,166 @@
     <axis xyz="0 0 0"/>
   </joint>
 
-  <joint name="rear_camera_body_joint" type="fixed">
-    <parent link="base_footprint"/>
-    <child link="rear_camera"/>
-    <origin xyz="-0.19 0 0.115" rpy="-1.570 0 1.570"/>
+  <!-- ==================== 真实传感器硬件 CAD 装配模型 ==================== -->
+  <!-- 1. 下深度相机 (Aurora 930 - Down RGB-D Camera) -->
+  <link name="camer2_Link">
+    <inertial>
+      <origin xyz="-0.0031804 0.0035043 -0.0020286" rpy="0 0 0" />
+      <mass value="0.0078645" />
+      <inertia ixx="1.29e-06" ixy="4.4e-11" ixz="1.04e-08" iyy="4.22e-07" iyz="-5.6e-12" izz="1.12e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://haier_robot_urdf/meshes/camer2_Link.stl" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://haier_robot_urdf/meshes/camer2_Link.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="camer2_joint" type="fixed">
+    <origin xyz="0.199080366026141 0 0.054044237204051" rpy="0 -1.0471975511966 0" />
+    <parent link="base_link" />
+    <child link="camer2_Link" />
+    <axis xyz="0 0 0" />
   </joint>
 
-  <link name="rear_camera"> 
+  <!-- 2. 上深度相机 (Aurora 930 - Up RGB-D Camera) 正确物理朝向 -->
+  <link name="camer1_Link">
+    <inertial>
+      <origin xyz="-0.0031804 0.0035043 -0.0020286" rpy="0 0 0" />
+      <mass value="0.0078645" />
+      <inertia ixx="1.29e-06" ixy="4.4e-11" ixz="1.04e-08" iyy="4.22e-07" iyz="-5.6e-12" izz="1.12e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://haier_robot_urdf/meshes/camer1_Link.stl" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://haier_robot_urdf/meshes/camer1_Link.stl" />
+      </geometry>
+    </collision>
   </link>
+  <joint name="camer1_joint" type="fixed">
+    <origin xyz="0.057 0.046 0.927" rpy="0.037 0.920 -0.018" />
+    <parent link="base_link" />
+    <child link="camer1_Link" />
+    <axis xyz="0 0 0" />
+  </joint>
 
+  <!-- 3. 前保险杠超声波传感器 (Ultrasonic Sensor) -->
+  <link name="chaosheng_Link">
+    <inertial>
+      <origin xyz="-0.00226802250578484 -0.00426256471167246 0.000235078288909951" rpy="0 0 0" />
+      <mass value="0.00786446" />
+      <inertia ixx="1.29e-06" ixy="4.42e-11" ixz="1.04e-08" iyy="4.22e-07" iyz="-5.63e-12" izz="1.12e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://haier_robot_urdf/meshes/chaosheng_Link.stl" />
+      </geometry>
+      <material name="">
+        <color rgba="0.52549 0.52549 0.52549 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://haier_robot_urdf/meshes/chaosheng_Link.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="chaosheng_joint" type="fixed">
+    <origin xyz="0.215552094862894 0.00425863006253085 0.0216519554827311" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="chaosheng_Link" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="ultrasonic_link"/>
   <joint name="ultrasonic_front_joint" type="fixed">
-    <parent link="base_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <parent link="chaosheng_Link"/>
     <child link="ultrasonic_link"/>
-    <origin xyz="0.19 0 -0.04714" rpy="0 0 0"/>
   </joint>
-  <link name="ultrasonic_link"> 
+
+  <!-- 4. 后置红外/后相机 (Rear Infrared / Camera) -->
+  <link name="hongwai_Link">
+    <inertial>
+      <origin xyz="-0.00481046368300522 0.00165537511120321 -0.000737015241161446" rpy="0 0 0" />
+      <mass value="0.00069594" />
+      <inertia ixx="3.09e-08" ixy="-4.44e-11" ixz="-9.93e-10" iyy="8.25e-09" iyz="-2.44e-09" izz="2.66e-08" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://haier_robot_urdf/meshes/hongwai_Link.stl" />
+      </geometry>
+      <material name="">
+        <color rgba="0.2 0.2 0.2 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://haier_robot_urdf/meshes/hongwai_Link.stl" />
+      </geometry>
+    </collision>
   </link>
-  <!-- 前左防跌落传感器 -->
+  <joint name="hongwai_joint" type="fixed">
+    <origin xyz="-0.219175432321533 0 0.0324882403988932" rpy="0 0 3.14159265358979" />
+    <parent link="base_link" />
+    <child link="hongwai_Link" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <link name="rear_camera"/>
+  <joint name="rear_camera_body_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="-1.570 0 1.570"/>
+    <parent link="hongwai_Link"/>
+    <child link="rear_camera"/>
+  </joint>
+
+  <!-- 5. 悬崖防跌落传感器 TF 节点 (挂载至已有的 xuanya1~4 实体模型) -->
   <link name="cliff_front_left_link"/>
   <joint name="cliff_front_left_joint" type="fixed">
-    <parent link="base_link"/>
+    <parent link="xuanya1_Link"/>
     <child link="cliff_front_left_link"/>
-    <origin xyz="0.2 0.15 0.0" rpy="0 0 0"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
   </joint>
 
-  <!-- 前右防跌落传感器 -->
   <link name="cliff_front_right_link"/>
   <joint name="cliff_front_right_joint" type="fixed">
-    <parent link="base_link"/>
+    <parent link="xuanya2_Link"/>
     <child link="cliff_front_right_link"/>
-    <origin xyz="0.2 -0.15 0.0" rpy="0 0 0"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
   </joint>
 
-  <!-- 后右防跌落传感器 -->
-  <link name="cliff_rear_right_link"/>
-  <joint name="cliff_rear_right_joint" type="fixed">
-    <parent link="base_link"/>
-    <child link="cliff_rear_right_link"/>
-    <origin xyz="-0.2 -0.15 0.0" rpy="0 0 0"/>
-  </joint>
-
-
-  <!-- 后左防跌落传感器 -->
   <link name="cliff_rear_left_link"/>
   <joint name="cliff_rear_left_joint" type="fixed">
-    <parent link="base_link"/>
+    <parent link="xuanya3_Link"/>
     <child link="cliff_rear_left_link"/>
-    <origin xyz="-0.2 0.15 0.0" rpy="0 0 0"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="cliff_rear_right_link"/>
+  <joint name="cliff_rear_right_joint" type="fixed">
+    <parent link="xuanya4_Link"/>
+    <child link="cliff_rear_right_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
   </joint>
 </robot>
 
