@@ -46,7 +46,8 @@
 #
 # Exit codes
 #   0  report done / apply done
-#   1  required step failed or drifted  (start_unified refuses to launch)
+#   1  required step failed, drifted or absent  (start_unified refuses to launch,
+#      in EVERY non-dry-run mode as of rework_v6)
 #   2  invalid mode or usage
 #   3  apply refused: unverified semantics not acknowledged
 #
@@ -130,10 +131,13 @@ for _c in "${_guard_candidates[@]}"; do
 done
 
 # ------------------------------------------------------------------- helpers
-# Port of the factory helpers. The only behavioural change is that a *missing*
-# interface is reported instead of being silently produced by a 15x3 s retry
-# loop: on the recorded site state eth0/eth3 do not exist, so blocking on them
-# would break every cold boot. See docs/network_init_parity.md [D-3].
+# Port of the factory helpers. Two behavioural changes vs the factory:
+#   1. a missing OPTIONAL interface is reported instead of being silently
+#      produced by a 15x3s retry loop ([D-3]: on the recorded site state eth0/
+#      eth3 do not exist, so blocking on them would break every cold boot);
+#   2. a missing REQUIRED interface now BLOCKS (rework_v6): the factory's
+#      "loop 15x then return 1 (ignored)" left the robot booting with no
+#      service subnet at all. See docs/network_init_parity.md [D-3]/[D-5].
 iface_has_ipv4() { ip -4 addr show dev "$1" 2>/dev/null | grep -q 'inet '; }
 iface_has_plain() { ip -4 addr show dev "$1" 2>/dev/null | grep -qw "$2"; }
 iface_exists() { ip link show dev "$1" >/dev/null 2>&1; }
@@ -165,8 +169,15 @@ ensure_iface_via_raw_broadcast() { # <iface> <raw> <subnet-class: required|optio
 
   if ! iface_exists "${iface}"; then
     # Original: loops 15x sending broadcasts at an interface that does not
-    # exist, then returns 1. Nothing can be configured, so report and move on.
+    # exist, then returns 1 (which the factory ignores) and keeps booting.
+    # rework_v6: an absent REQUIRED interface is a blocking finding — its
+    # subnet can never come up, so launching would be booting blind. An
+    # absent OPTIONAL interface stays non-blocking ([D-3]: eth0/eth3 are
+    # absent on the recorded site state and must not break every cold boot).
     _log "ABSENT ${iface} (no such interface; broadcast not attempted, ${klass})"
+    if [ "${klass}" = "required" ]; then
+      _note "${iface} absent but carries a required subnet; nothing can configure it"
+    fi
     return 0
   fi
 

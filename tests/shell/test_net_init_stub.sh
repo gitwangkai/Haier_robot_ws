@@ -266,6 +266,34 @@ rc=$?
 if [ "${rc}" -eq 2 ]; then pass "A4: unknown argument rejected with rc=2"; else fail "A4: rc=${rc}"; fi
 assert_no_writes "A4"
 
+echo "== A5: required-failure blocking policy (rework_v6) =="
+# A real (non-dry-run) start in report mode: the sandbox has eth1 present with
+# no IPv4 -> required drift -> the start must refuse to launch, in report mode
+# just like in apply mode.
+: > "${CALLS}"
+run_start report
+rc=$?
+if [ "${rc}" -ne 0 ] && grep -q 'refusing to launch' "${SANDBOX}/out.txt"; then
+  pass "A5a: report-mode required drift blocks a real start (rc=${rc})"
+else
+  fail "A5a: rc=${rc}, expected a launch refusal"
+fi
+if grep -q 'workspace not built' "${SANDBOX}/out.txt"; then
+  fail "A5a: run proceeded past the network check (failed later instead)"
+else
+  pass "A5a: the network check is what stopped the start"
+fi
+assert_no_writes "A5a"
+# The same drift in a dry run: never blocks, but says a real start would.
+run_start __UNSET__ --dry-run
+rc=$?
+if [ "${rc}" -eq 0 ] && grep -q 'PLAN-WOULD-BLOCK' "${SANDBOX}/out.txt"; then
+  pass "A5b: dry-run exits 0 but announces PLAN-WOULD-BLOCK"
+else
+  fail "A5b: rc=${rc}, PLAN-WOULD-BLOCK announcement missing"
+fi
+assert_no_writes "A5b"
+
 # ---------------------------------------------------------------- part B
 net_init() { # <mode> [extra env assignments as KEY=VAL ...]
   local mode="$1"; shift
@@ -414,6 +442,37 @@ net_init bogus
 rc=$?
 if [ "${rc}" -eq 2 ]; then pass "B9: invalid mode rc=2"; else fail "B9: rc=${rc}"; fi
 assert_no_writes "B9"
+
+echo "== B10: a required interface that does not exist BLOCKS (rework_v6) =="
+# eth1 carries the required service subnet; eth0 is optional. With no interfaces
+# at all, only eth1 may become a blocking reason.
+net_init report STUB_IFACES=absent
+rc=$?
+if [ "${rc}" -eq 1 ] && grep -q 'BLOCK eth1 absent but carries a required subnet' "${SANDBOX}/out.txt"; then
+  pass "B10: absent required eth1 is a blocking reason"
+else
+  fail "B10: rc=${rc}, absent required iface not reported as blocking"
+fi
+if grep -q 'BLOCK eth0' "${SANDBOX}/out.txt"; then
+  fail "B10: absent OPTIONAL eth0 must not block ([D-3])"
+else
+  pass "B10: absent optional eth0 does not block"
+fi
+assert_no_writes "B10"
+
+echo "== B11: absent required iface blocks in apply mode too (before any broadcast) =="
+net_init apply HAIER_NET_ACK_UNVERIFIED=1 STUB_IFACES=absent
+rc=$?
+if [ "${rc}" -eq 1 ] && grep -q 'BLOCK eth1 absent' "${SANDBOX}/out.txt"; then
+  pass "B11: apply refuses when the required iface does not exist"
+else
+  fail "B11: rc=${rc}"
+fi
+if grep -qE '^and am broadcast .* --es eth1 ia:s' "${CALLS}"; then
+  fail "B11: broadcasts were sent at a nonexistent interface"
+else
+  pass "B11: no broadcast was sent at the absent interface"
+fi
 
 echo
 if [ "${fails}" -eq 0 ]; then

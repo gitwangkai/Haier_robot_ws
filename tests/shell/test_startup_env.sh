@@ -237,7 +237,7 @@ else
   fail "T8: vendor position wrong: order=${order_out}"
 fi
 
-echo "== T9: network mode defaults, report never blocks, apply requires root =="
+echo "== T9: network mode defaults, required failure blocks in every mode, apply requires root =="
 : > "${CALLS}"
 HAIER_WS="${WS}" \
 HAIER_INSTALL="${STUBS}/ws-install" \
@@ -264,13 +264,15 @@ HAIER_ROS2_BIN="${BIN}/ros2" \
 HAIER_NET_INIT=report \
 bash "${WS}/start_unified.bash" > "${SANDBOX}/block.txt" 2>&1
 block_rc=$?
-# rework_v4: report mode changes nothing, so it must never be the reason a boot
-# fails. The run still stops - but later, at the "workspace not built" guard.
-if [ "${block_rc}" -ne 0 ] && grep -q 'workspace not built' "${SANDBOX}/block.txt" &&
-   ! grep -q 'network init failed' "${SANDBOX}/block.txt"; then
-  pass "T9b: report mode never blocks on the network; the run stops later at the install guard (rc=${block_rc})"
+# rework_v6: a report-mode required finding is genuine drift, so the start
+# refuses to launch right at the network check (retracting the rework_v4
+# "report never blocks" narrowing). The failure must name the network check,
+# and no node may be started.
+if [ "${block_rc}" -ne 0 ] && grep -q 'refusing to launch' "${SANDBOX}/block.txt" &&
+   grep -q 'required network/guard check failed' "${SANDBOX}/block.txt"; then
+  pass "T9b: report-mode required drift blocks the start at the network check (rc=${block_rc})"
 else
-  fail "T9b: report mode did not behave as a non-blocking observer: rc=${block_rc}"
+  fail "T9b: report-mode required drift did not block: rc=${block_rc}"
 fi
 if grep -q '^ros2 ' "${CALLS}" 2>/dev/null; then
   fail "T9b: a node was started despite no install tree"

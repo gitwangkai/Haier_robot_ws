@@ -36,14 +36,18 @@
 # because the production cold boot performs no network initialisation and this
 # entry must not invent one. report mode can never block a boot.
 #
-# Failure policy (G2 rework_v2, narrowed in rework_v4)
-# ----------------------------------------------------
-# A required network or guard-service failure in `apply` mode BLOCKS the launch and
-# logs the reason. In `report` mode the same finding is logged and the launch
-# continues, because report mode changed nothing and therefore cannot be the cause
-# of a broken boot. The factory script silently continued in every mode; the
-# blocking deviation applies only where this entry actually writes. Recorded as
-# [D-5] in docs/network_init_parity.md.
+# Failure policy (G2 rework_v2, narrowed in rework_v4, RESTORED in rework_v6)
+# ---------------------------------------------------------------------------
+# A required network or guard-service failure BLOCKS the launch in EVERY
+# non-dry-run mode, report included. The rework_v4 narrowing ("report changed
+# nothing, so it cannot be the cause of a broken boot") is RETRACTED per the
+# rework_v6 directive: a required-check failure in report mode is genuine drift
+# against the factory state (the factory would have configured the subnet via
+# broadcast), and launching on top of it means booting blind. The factory
+# script silently continued; that deviation is now the opposite direction and
+# is recorded as [D-5] in docs/network_init_parity.md.
+# A dry run never blocks: it prints PLAN-WOULD-BLOCK and exits 0, because it
+# is a read-only plan, not a start.
 
 set -o pipefail
 
@@ -145,12 +149,15 @@ if [ "${SKIP_NET}" = "0" ]; then
   if [ "${NET_RC}" -eq 3 ]; then
     fail "network init refused apply (unverified broadcast semantics, see docs/network_init_parity.md §5)"
   elif [ "${NET_RC}" -ne 0 ]; then
-    if [ "${NET_MODE}" = "apply" ]; then
-      fail "network init failed in apply mode (rc=${NET_RC}); refusing to launch the bringup"
+    if [ "${DRY_RUN}" = "1" ]; then
+      # A dry run is a plan, not a start: never block, but say loudly that a
+      # real start with these findings would refuse to launch.
+      step 2 "PLAN-WOULD-BLOCK: required network/guard findings (rc=${NET_RC}); a real start would refuse to launch"
     else
-      # report/off changed nothing, so this cannot be the cause of a bad boot:
-      # log the finding and continue instead of blocking every start.
-      step 2 "network report found drift/blockers (rc=${NET_RC}, mode=${NET_MODE}); continuing (nothing was written)"
+      # rework_v6: blocking in every non-dry-run mode. A report-mode finding is
+      # still genuine drift — report changed nothing, so the drift predates
+      # this start and booting on top of it is booting blind.
+      fail "required network/guard check failed (rc=${NET_RC}, mode=${NET_MODE}); refusing to launch"
     fi
   fi
 fi
