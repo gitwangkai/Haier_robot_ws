@@ -59,6 +59,21 @@ else
   fails=$((fails + 1))
 fi
 
+run_stage "compile:test_dock_outcome_policy" \
+  "${CXX_BIN}" -std=c++17 -Wall -Wextra -O1 \
+  -I "${WS}/src/robot_bringup/include" \
+  -I "${WS}/src/opennav_docking/opennav_docking/include" \
+  "${WS}/tests/regression/test_dock_outcome_policy.cpp" \
+  -o "${OUT}/test_dock_outcome_policy"
+
+if [ -x "${OUT}/test_dock_outcome_policy" ]; then
+  run_stage "run:test_dock_outcome_policy" "${OUT}/test_dock_outcome_policy"
+else
+  echo "  SKIP  run:test_dock_outcome_policy (compile failed)"
+  RESULTS+=("run:test_dock_outcome_policy|SKIP")
+  fails=$((fails + 1))
+fi
+
 # The controller package ships its own policy test; compile it unchanged.
 run_stage "compile:package_command_policy_test" \
   "${CXX_BIN}" -std=c++17 -Wall -Wextra -O1 \

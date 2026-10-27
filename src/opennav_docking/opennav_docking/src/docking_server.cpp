@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include "angles/angles.h"
+#include "opennav_docking/charging_hold_policy.hpp"
 #include "opennav_docking/docking_server.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
@@ -91,7 +92,7 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   goal_sub_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
     "goal_pose", rclcpp::SystemDefaultsQoS(),
     [this](const geometry_msgs::msg::PoseStamped::SharedPtr /*msg*/) {
-      if (charging_holding_active_) {
+      if (opennav_docking::hold_policy::ShouldYieldOnNewGoal(charging_holding_active_)) {
         RCLCPP_INFO(get_logger(), "New navigation goal received on goal_pose. Stopping dock holding to yield cmd_vel.");
         stopChargingHolding();
       }
@@ -1885,10 +1886,14 @@ void DockingServer::chargingHoldingLoop()
       return;
     }
 
-    // Check timeout if configured (> 0.0)
-    if (dock_charging_holding_timeout_ > 0.0) {
-      double elapsed = (this->now() - charging_holding_start_time_).seconds();
-      if (elapsed > dock_charging_holding_timeout_) {
+    // Timeout decision lives in opennav_docking::hold_policy so a host test can
+    // drive it (tests/regression/test_dock_outcome_policy.cpp). timeout <= 0.0
+    // means "no timeout", never "expired immediately".
+    {
+      const double elapsed = (this->now() - charging_holding_start_time_).seconds();
+      if (opennav_docking::hold_policy::HoldingHasExpired(
+          charging_holding_active_, dock_charging_holding_timeout_, elapsed))
+      {
         RCLCPP_INFO(
           get_logger(),
           "Dock charging holding timeout reached (%.1fs). Stopping holding pressure.",

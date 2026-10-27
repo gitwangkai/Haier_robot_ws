@@ -102,3 +102,42 @@ python3 tests/shell/test_syntorn_optional.py \
 处置建议：`COLCON_IGNORE` 保留（不改厂商来源），合并版在 syntorn 分支上"可用但不启动"；
 G3 构建后由 G4 用 `ros2 pkg list` 核对 `syntorn_motor` 确实缺失且 bringup 仍能加载
 （本轮的 S1/S2 已在不依赖 ROS 的前提下先证这一步）。
+
+---
+
+## 7. 设备适用边界（不越界声明）
+
+包描述原文：**"ROS2 driver for Syntron DS/RS series dual-axis servo drive (CANopen CiA 301 and 402)"**。
+厂商归属与硬件手册本轮未取证，只按描述引用，不做扩写。判断"能不能用"必须按硬件分支，不能按"都是电机驱动"类推：
+
+| 硬件 | 协议/判据 | 本合并版的驱动 | 可用性 |
+|---|---|---|---|
+| **Syntron DS/RS 伺服** | CANopen CiA 301/402（SDO 读 `0x1000`/`0x4506` 有响应） | `syntorn_motor/differential_drive_node` | **不可用（阻塞）**：包无实现 |
+| **ZLAC8015D** | 出厂 `0x1000` 返回 `0x43/0x4B/0x4F` 或 `0x80` | `zlac8015d_ros2/differential_drive_node` | 可用（源码在本工作区，未构建） |
+| **DM 电机（当前底盘实跑）** | `dm_motor/motor_control_node` + `ros2socketcan_bridge` | 与 `chassis_driver.launch.py` **并行**被 include | 可用（生产在用） |
+
+三条边界必须写清楚，否则会被误读：
+
+1. **不能用 zlac 或 dm_motor 冒充 Syntron**：SDO 判据、报文布局、状态机都不同。合并版在
+   `motor_type == syntorn` 且包缺失时**拒绝启动任何驱动**，而不是挑一个"最像的"。
+2. **不能因为"包缺失但不影响当前底盘"就说没问题**：`chassis_driver.launch.py` 曾经因为
+   无条件查找该包，会让**整个 bringup** 在 zlac 底盘上也起不来（§4.1）。修的是这个，不是实现。
+3. **`auto` 探测仍可能选中 syntorn**：`_identify_motor()` 在节点 2 有任何响应时返回 `syntorn`
+   （`chassis_driver.launch.py` 原逻辑，本轮未改）。若某台机器的 CAN 上恰有节点 2，
+   合并版会走到"包缺失→不启动"，而不是退回 zlac。这是**有意的**（宁可不动，也不上错驱动），
+   但需要在现场首启时用日志确认，不能假设它会 fallback。
+
+## 8. 失败行为矩阵（缺实现时到底发生什么）
+
+| 阶段 | 触发条件 | 行为 | 证据 |
+|---|---|---|---|
+| 构建 | `colcon build` | 该包被 `COLCON_IGNORE` 跳过，**不产生** `install/syntorn_motor`；构建本身不报错 | 仓库内 `COLCON_IGNORE`（子模块 `ef250b5` 引入） |
+| launch 生成 | `generate_launch_description()` | **不再**查找该包 → 正常返回 | `test_syntorn_optional.py` S1/S2 |
+| 设备选择 | `chassis_motor_type=syntorn` 或 `auto` 判为 syntorn | 记录 `Chassis driver package for syntorn is not installed (...); no driver started`，**0 个 Node** | S3 |
+| 设备选择 | `chassis_motor_type=zlac` | 正常启动 1 个 Node，参数指向 zlac 配置 | S4 |
+| 设备选择 | `auto` 探测失败 → `chassis_probe_fallback`（默认 zlac） | 按参数回退并打日志；`fallback=none` 时 0 个 Node | S5 |
+| 运行期 | 若强行指定 syntorn 且包缺失 | 车体不会有差速驱动节点；`/e_stop → /chassis_stop` 重映射也就没有消费者 | 同上（没有 Node 就没有 remap 消费者） |
+| 硬件 | 真 Syntron 伺服 | **无驱动可用** | 实现缺失（阻塞） |
+
+**结论一句话**：合并版对 syntorn 的处理是"可选、可缺、缺了明确不启动"，而不是"可选、缺了偷偷换一个"。
+真实实现仍然是发布阻塞项；本轮没有、也不会用桩代码或厂商二进制去冒充它。

@@ -1,4 +1,5 @@
 #include "robot_bringup/map_utils.hpp"
+#include "robot_bringup/undock_result_policy.hpp"
 #include "aid_robot_msgs/msg/localization_confidence.hpp"
 #include "aid_robot_msgs/srv/get_dock_pose.hpp"
 #include "aid_robot_msgs/srv/set_dock_pose.hpp"
@@ -697,8 +698,14 @@ class DockServiceServer : public rclcpp::Node {
           node2, future_result, std::chrono::seconds(35)) == rclcpp::FutureReturnCode::SUCCESS)
       {
         auto wrapped_result = future_result.get();
-        if (wrapped_result.code == rclcpp_action::ResultCode::SUCCEEDED &&
-            wrapped_result.result != nullptr && wrapped_result.result->success)
+        // The pass/fail decision itself lives in a pure header so it can be tested
+        // without a ROS graph (tests/regression/test_dock_outcome_policy.cpp).
+        const bool has_result = wrapped_result.result != nullptr;
+        const robot_bringup::dock_policy::UndockResultView undock_view{
+          wrapped_result.code == rclcpp_action::ResultCode::SUCCEEDED,
+          has_result,
+          has_result && wrapped_result.result->success};
+        if (robot_bringup::dock_policy::UndockResultIsSuccess(undock_view))
         {
           RCLCPP_INFO(node2->get_logger(), "Undock succeeded");
           current_status_ = "undock";
