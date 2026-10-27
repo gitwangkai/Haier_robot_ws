@@ -163,22 +163,22 @@ G1 逐文件双向差异表里那个 `97deb…` vs `91c55…` 的 xlsx 哈希不
 | 比较项 | 结果 |
 |---|---|
 | 机器人树文件数（`MAIN_TREE`） | 2,079 |
-| 候选树文件数（`git ls-tree -r HEAD`） | 2,107 |
+| 候选树文件数（`git ls-tree -r HEAD`，本文件与 `pre_g6_user_actions.md` 计入） | 2,109 |
 | **只在机器人上有** | **0** |
-| 只在候选上有 | 28 |
+| 只在候选上有 | 30 |
 | 同路径但内容不同 | 29 |
 
 结论：**候选树是机器人实跑树的严格超集**，没有任何"机器人有、候选没有"的文件。
 这一点比"分支是否落后"更直接地回答了"合并会不会丢东西"。
 
-### 9.1 只在候选上的 28 项（全部是本轮/G2 新增，不是遗漏）
+### 9.1 只在候选上的 30 项（全部是 G2 新增，不是遗漏）
 
 - 新增入口与脚本：`start_unified.bash`、`scripts/haier_env.bash`、`scripts/haier_net_init.bash`、
   `scripts/haier_resolve_check.py`、`scripts/install_systemd_units.bash`、
   `scripts/systemd/ros_launch.service.in`、`scripts/systemd/eth2_ip_guard.service.in`、`config/site_paths.yaml`
 - 测试：`tests/regression/*`（5 个）、`tests/shell/*`（5 个）
 - 纯策略头：`undock_result_policy.hpp`、`charging_hold_policy.hpp`
-- 文档：`docs/*.md`（4 个）
+- 文档：`docs/*.md`（6 个，含本文件与 `pre_g6_user_actions.md`）
 - 排除标记：`src/aging_control/COLCON_IGNORE`、`src/s01_sim/COLCON_IGNORE`
 - 其它：`S01_Docking_Evaluation_40runs.xlsx`（20 个本地提交带来的二进制）、`src/aid-ros-driver`（gitlink；
   机器人的 `MAIN_TREE` 未列 gitlink，故在此表现为"候选独有"，其真实差异见 §9.3）
