@@ -211,6 +211,70 @@ else
   fail "missing ROS base did not stop the entry"
 fi
 
+echo "== T8: vendor is appended AFTER the candidate install =="
+mkdir -p "${STUBS}/vendor_1_0_52"
+# A workspace setup.bash puts the install prefix on AMENT_PREFIX_PATH; the generic
+# stub above only sets COLCON_PREFIX_PATH, so use a dedicated one here.
+cat > "${STUBS}/ws_setup_ament.bash" <<'EOF'
+export AMENT_PREFIX_PATH="${HAIER_INSTALL}"
+EOF
+order_out="$(
+  HAIER_WS="${WS}" \
+  HAIER_INSTALL="${STUBS}/ws-install" \
+  HAIER_VENDOR="${STUBS}/vendor_1_0_52" \
+  HAIER_ROS_SETUP="${STUBS}/ros_setup.bash" \
+  HAIER_WS_SETUP="${STUBS}/ws_setup_ament.bash" \
+  HAIER_RRT_SETUP="${STUBS}/rrt_setup.bash" \
+  bash -c 'source "$1" >/dev/null 2>&1; printf "%s\n" "${AMENT_PREFIX_PATH}"' _ "${WS}/scripts/haier_env.bash" 2>&1
+)"
+vendor_pos="$(printf '%s' "${order_out}" | tr ':' '\n' | grep -n 'vendor_1_0_52' | cut -d: -f1)"
+ws_pos="$(printf '%s' "${order_out}" | tr ':' '\n' | grep -n 'ws-install' | cut -d: -f1)"
+total_pos="$(printf '%s' "${order_out}" | tr ':' '\n' | grep -c .)"
+if [ -n "${vendor_pos}" ] && [ -n "${ws_pos}" ] && [ "${vendor_pos}" -gt "${ws_pos}" ] &&
+   [ "${vendor_pos}" -eq "${total_pos}" ]; then
+  pass "T8: vendor is last on AMENT_PREFIX_PATH (install ${ws_pos} < vendor ${vendor_pos} of ${total_pos})"
+else
+  fail "T8: vendor position wrong: order=${order_out}"
+fi
+
+echo "== T9: a required network failure blocks the launch (non dry-run) =="
+: > "${CALLS}"
+HAIER_WS="${WS}" \
+HAIER_INSTALL="${STUBS}/ws-install" \
+HAIER_ROS_SETUP="${STUBS}/ros_setup.bash" \
+HAIER_WS_SETUP="${STUBS}/ws_setup.bash" \
+HAIER_GUARD_SCRIPT="${STUBS}/eth2_ip_guard.bash" \
+HAIER_PYTHON_BIN="${BIN}/ros2" \
+HAIER_ROS2_BIN="${BIN}/ros2" \
+bash "${WS}/start_unified.bash" --skip-net >/dev/null 2>&1
+skip_rc=$?
+if [ "${skip_rc}" -ne 0 ] && grep -q '^ros2 ' "${CALLS}" 2>/dev/null; then
+  fail "T9a: --skip-net still attempted to launch without an install"
+else
+  pass "T9a: --skip-net does not fall through to a launch"
+fi
+: > "${CALLS}"
+HAIER_WS="${WS}" \
+HAIER_INSTALL="${STUBS}/ws-install" \
+HAIER_ROS_SETUP="${STUBS}/ros_setup.bash" \
+HAIER_WS_SETUP="${STUBS}/ws_setup.bash" \
+HAIER_GUARD_SCRIPT="${STUBS}/eth2_ip_guard.bash" \
+HAIER_PYTHON_BIN="${BIN}/ros2" \
+HAIER_ROS2_BIN="${BIN}/ros2" \
+HAIER_NET_INIT=report \
+bash "${WS}/start_unified.bash" > "${SANDBOX}/block.txt" 2>&1
+block_rc=$?
+if [ "${block_rc}" -ne 0 ] && grep -q 'refusing to launch' "${SANDBOX}/block.txt"; then
+  pass "T9b: network drift blocks the launch and says why (rc=${block_rc})"
+else
+  fail "T9b: network drift did not block: rc=${block_rc}"
+fi
+if grep -q '^ros2 ' "${CALLS}" 2>/dev/null; then
+  fail "T9b: a node was started despite the network block"
+else
+  pass "T9b: no node was started"
+fi
+
 echo
 if [ "${fails}" -eq 0 ]; then
   echo "shell tests: PASS"

@@ -25,6 +25,8 @@
 #   1. /opt/ros/${ROS_DISTRO}/setup.bash
 #   2. ${HAIER_WS}/install/setup.bash          <- this workspace, explicit
 #   3. ${RRT_WS}/install/local_setup.bash      <- optional external underlay
+#   4. ${HAIER_WS}/vendor_1_0_52               <- fallback only, appended LAST so it
+#                                                 can never outrank install/
 #
 # Environment variables produced:
 #   HAIER_WS, HAIER_INSTALL, HAIER_SITE_CONFIG, ROS_DOMAIN_ID,
@@ -97,10 +99,11 @@ if [ "${HAIER_ENV_DRY_RUN:-0}" = "1" ]; then
   echo "[haier_env] dry-run: would set ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-15} RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
   _vendor_probe="${HAIER_VENDOR:-${HAIER_WS}/vendor_1_0_52}"
   if [ -d "${_vendor_probe}" ]; then
-    echo "[haier_env] dry-run: vendor overlay present ${_vendor_probe}"
+    echo "[haier_env] dry-run: vendor overlay present ${_vendor_probe} (appended last, fallback only)"
   else
     echo "[haier_env] dry-run: vendor overlay absent ${_vendor_probe} (would continue on underlay)"
   fi
+  echo "[haier_env] dry-run: planned AMENT order: ${HAIER_INSTALL} -> /opt/ros/${ROS_DISTRO} -> ${RRT_WS}/install -> ${_vendor_probe}"
   echo "[haier_env] dry-run: HAIER_ENV_RC=${HAIER_ENV_RC}"
   # Deliberately no sourcing, no exports, no side effects.
   unset _haier_env_self _haier_env_dir _haier_env_plan _haier_env_missing local_i _vendor_probe
@@ -140,20 +143,32 @@ export HAIER_SITE_CONFIG
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-15}"
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 
-# Vendor v1.0.52 overlay, first on AMENT_PREFIX_PATH. In the merged release layout
-# this is a real directory tree inside this workspace (non-symlink) and must never
-# be a link back into another workspace.
+# Vendor v1.0.52 overlay, **last** on AMENT_PREFIX_PATH.
+#
+# Production (`start_codeup.bash`, untracked) puts vendor_1_0_52 FIRST. In the
+# merged release that is a shadowing hazard: vendor_1_0_52 duplicates seven
+# packages that this workspace builds from source
+# (bluesea2, deptrum-ros-driver-aurora930, haier_opt_driver, hair_arm_control,
+#  hipnuc_imu, rgbd_calibration, zlac8015d_ros2), and first position would let
+# the v1.0.52 copies win over the merged build - including the chassis and
+# sensor drivers a safety decision depends on.
+#
+# The merged release therefore appends vendor as a *fallback* underlay only, so
+# it still satisfies packages this workspace does not build, and it can never
+# outrank the candidate. scripts/haier_resolve_check.py turns that ordering into
+# an executable check (see tests/shell/test_resolve_priority.sh), and
+# start_unified.bash blocks when a safety package resolves outside install/.
 HAIER_VENDOR="${HAIER_VENDOR:-${HAIER_WS}/vendor_1_0_52}"
 if [ -d "${HAIER_VENDOR}" ]; then
   export HAIER_VENDOR
   case ":${AMENT_PREFIX_PATH:-}:" in
     *":${HAIER_VENDOR}:"*) : ;;
-    *) export AMENT_PREFIX_PATH="${HAIER_VENDOR}${AMENT_PREFIX_PATH:+:${AMENT_PREFIX_PATH}}" ;;
+    *) export AMENT_PREFIX_PATH="${AMENT_PREFIX_PATH:+${AMENT_PREFIX_PATH}:}${HAIER_VENDOR}" ;;
   esac
   if [ -d "${HAIER_VENDOR}/lib/python3.10/site-packages" ]; then
     case ":${PYTHONPATH:-}:" in
       *":${HAIER_VENDOR}/lib/python3.10/site-packages:"*) : ;;
-      *) export PYTHONPATH="${HAIER_VENDOR}/lib/python3.10/site-packages${PYTHONPATH:+:${PYTHONPATH}}" ;;
+      *) export PYTHONPATH="${PYTHONPATH:+${PYTHONPATH}:}${HAIER_VENDOR}/lib/python3.10/site-packages" ;;
     esac
   fi
 else
@@ -192,6 +207,9 @@ if [ -d "${RRT_WS}/.venv/bin" ]; then
 fi
 
 HAIER_ENV_RC=0
+# Record the effective search order: the vendor-shadowing question is decided here,
+# so the log has to show it.
+_haier_env_log "AMENT_PREFIX_PATH=${AMENT_PREFIX_PATH:-}"
 unset _haier_env_self _haier_env_dir _haier_env_plan _haier_env_missing \
       _HAIER_ROS_SETUP _HAIER_WS_SETUP _HAIER_RRT_SETUP _HAIER_RRT_REQUIRED
 return 0

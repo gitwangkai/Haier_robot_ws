@@ -3,7 +3,10 @@
 import os
 import time
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import (
+    PackageNotFoundError,
+    get_package_share_directory,
+)
 from can_msgs.msg import Frame
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, TimerAction
@@ -126,7 +129,23 @@ def _detect_motor_via_topics(interface, timeout, retries,
         probe_context.shutdown()
 
 
-def _launch_selected_driver(context, config_files):
+def _driver_config_path(motor_type):
+    """Share path of the parameter file for the selected driver.
+
+    Resolution is lazy on purpose. It used to run unconditionally inside
+    generate_launch_description(), which made BOTH driver packages hard launch
+    requirements: with syntorn_motor carrying no build recipe (COLCON_IGNORE, no
+    CMakeLists.txt, no sources) a clean merged build has no
+    install/syntorn_motor, and the whole bringup died in this file even when the
+    chassis only ever needs zlac8015d_ros2. See docs/syntorn_motor_analysis.md.
+    """
+    package = 'syntorn_motor' if motor_type == 'syntorn' else 'zlac8015d_ros2'
+    return os.path.join(
+        get_package_share_directory(package),
+        'config', 'chassis_driver_config.yaml')
+
+
+def _launch_selected_driver(context):
     requested_type = LaunchConfiguration('chassis_motor_type').perform(context)
     interface = LaunchConfiguration('chassis_can_interface').perform(context)
     timeout = float(LaunchConfiguration('chassis_probe_timeout').perform(context))
@@ -162,6 +181,16 @@ def _launch_selected_driver(context, config_files):
             f'Unsupported chassis_motor_type: {requested_type}; '
             'use auto, syntorn, or zlac'))]
 
+    # A driver is only started when its own package is actually installed. This
+    # never silently substitutes the other vendor's driver: a wire mismatch on
+    # the chassis CAN bus is not something to guess about.
+    try:
+        config_path = _driver_config_path(motor_type)
+    except (PackageNotFoundError, LookupError) as error:
+        return actions + [LogInfo(msg=(
+            f'Chassis driver package for {motor_type} is not installed '
+            f'({error}); no driver started'))]
+
     actions.extend([
         LogInfo(msg=(
             f'Chassis motor type: {motor_type}; starting driver on '
@@ -176,7 +205,7 @@ def _launch_selected_driver(context, config_files):
                 {'can_interface': interface},
                 {'frame_id': LaunchConfiguration('frame_id')},
                 {'rate': LaunchConfiguration('rate')},
-                config_files[motor_type],
+                config_path,
             ],
             remappings=[('/e_stop', '/chassis_stop')],
         ),
@@ -185,15 +214,6 @@ def _launch_selected_driver(context, config_files):
 
 
 def generate_launch_description():
-    config_files = {
-        'syntorn': os.path.join(
-            get_package_share_directory('syntorn_motor'),
-            'config', 'chassis_driver_config.yaml'),
-        'zlac': os.path.join(
-            get_package_share_directory('zlac8015d_ros2'),
-            'config', 'chassis_driver_config.yaml'),
-    }
-
     bridge_node = Node(
         package='ros2socketcan_bridge',
         executable='ros2can_bridge',
@@ -225,9 +245,6 @@ def generate_launch_description():
         bridge_node,
         TimerAction(
             period=1.0,
-            actions=[OpaqueFunction(
-                function=_launch_selected_driver,
-                kwargs={'config_files': config_files},
-            )],
+            actions=[OpaqueFunction(function=_launch_selected_driver)],
         ),
     ])

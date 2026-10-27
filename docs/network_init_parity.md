@@ -1,0 +1,150 @@
+# 冷启网络初始化：工厂原脚本与合并版逐项对照
+
+Codex 在 G2 rework_v1 复核中的第 2 项要求：**「网络初始化原脚本的 Android 原始广播、机型分支、
+等待及失败语义逐项对照，不得以 `ip addr add` 声称等价；保留经确认的初始化逻辑，用隔离桩测试，
+不在实机执行。必需网络/守护失败必须阻止节点启动并记录原因；未验证的网络语义标阻塞，实机冷启留 G7。」**
+
+本文就是那张对照表。被测对象：`scripts/haier_net_init.bash`（合并版）。
+参照对象：`src/robot_bringup/script/ros2_robot_start.bash`（工厂受控脚本，行号按该文件当前版本）。
+
+> **rework_v1 的错误**：旧版用 `ip addr add <cidr> dev <iface>` 复刻 eth1/eth0，并在文档里
+> 声称"复刻工厂冷启"。这是错的：`ip addr add` 只加地址，不带网关/DNS，不走 Android 网络服务，
+> 也没有原脚本的 15×3 s 重试与"任一 inet 即成功"的判定。旧版已被整体替换，不是修补。
+
+---
+
+## 1. 逐项对照
+
+| # | 工厂原行为（行号） | 合并版实现 | 判定 |
+|---|---|---|---|
+| P1 | `sleep 15`（L3）开机即等待 Android 网络服务与 USB 网卡就绪 | `SETTLE`，apply 默认 15，report 默认 0（`HAIER_NET_SETTLE_SECONDS` 可覆盖） | 等价（apply）／刻意不等价（report，见 D-1） |
+| P2 | `detect_dvt2_hardware()`：`lsusb \| grep -q 'eba4:1303'`（L176-178） | 同一条命令、同一个 ID | 等价 |
+| P3 | 非 DVT2 分支：先 `remove eth3`、`remove eth4`，再 `ensure eth1`、`ensure eth0`（L189-197） | 顺序、接口、字符串完全一致 | 等价 |
+| P4 | DVT2 分支：先 `remove eth0`、`remove eth1`，再 `ensure eth4`、`ensure eth3`（L180-188） | 顺序、接口、字符串完全一致 | 等价 |
+| P5 | 广播字符串原文：`ia:s,ip:192.168.3.120,sm:24,gw:192.168.3.1,dns1:114.114.114.114,dns2:8.8.8.8`（L186/188/194/196） | 逐字符相同（含 `ia:s`、字段顺序、DNS 值） | 等价 |
+| P6 | 现场网段原文：`10.251.251.120/24`、网关 `10.251.251.1` | 逐字符相同 | 等价 |
+| P7 | 发送方式：`and am broadcast -a a.e.c --es "${iface}" "${raw}"`（L136、L167） | `_send_broadcast()` 用 `${BROADCAST_PREFIX}`，默认值就是字面 `and`；未改成 `am broadcast` | 形式等价，**语义未验证**（D-2、U1） |
+| P8 | `ensure` 循环：最多 15 次，每次发送后 `sleep 3`（L88-141） | `ENSURE_ATTEMPTS=15`、`RETRY_SLEEP=3`，顺序相同 | 等价 |
+| P9 | `ensure` 成功判定：**只要出现任意 `inet`** 即成功，不校验目标地址（L126-130） | `iface_has_ipv4()` 判 `inet `，不校验目标地址 | 等价（刻意保留原判定，虽然比"地址正确"宽松） |
+| P10 | `remove` 循环：最多 10 次，网卡不存在→成功；已无 IPv4→成功；否则发 `ia:d` + `sleep 3`（L147-173） | 三个前置判定与循环次数一致 | 等价 |
+| P11 | `remove` 超时只 `WARN`，返回 1 但调用方忽略（L171-172） | 返回 1、记 `WARN`，不阻塞（与原一致） | 等价 |
+| P12 | `ensure_iface_ip()`（L82-115）定义了但**从未被调用**（eth2 的 `ifconfig` 在 L204-210 被注释掉） | 未移植该死代码；合并版**不设置 eth2 地址** | 等价（都不设） |
+| P13 | eth2 由 `eth2_ip_guard.service` 负责，`ensure_systemd_service_running` 安装/启用/重启（L28-80、L200） | `ensure_guard_service()` 复刻同序：缺则 `cp`→`daemon-reload`→`enable`→`restart`；已同则跳过 | 等价（步骤一致），差异见 D-4 |
+| P14 | 单元文件路径取自脚本同目录（`SCRIPT_DIR/${SERVICE}`） | 取 `HAIER_GUARD_SCRIPT` 同目录的单元；找不到 → 阻塞并给原因 | 等价 + 更严格 |
+| P15 | `/dev/shm` 三个段 `rm -f`，无判断、无输出（L202-203） | 同名三条，apply 下无条件 `rm -f`（report 只打印） | 等价 |
+| P16 | `eth1-static-ip.service` 只查看不接管（原脚本里没有该逻辑，现场由运维单元负责） | report-only 打印 enabled/active，不写 | 不冲突 |
+| P17 | 失败语义：`ensure`/`remove` 返回 1 **被忽略**，脚本继续往下启动（L180-200 无 `set -e`，返回值未检查） | 必需项失败 → `_rc=1` → **`start_unified` 拒绝启动**并记录原因 | **刻意不等价**（D-5） |
+
+---
+
+## 2. 刻意偏离（每条都要 Codex 裁定）
+
+### D-1 report 模式不 sleep 15
+工厂脚本没有"只读模式"，每次启动都等 15 s。合并版把等待放在 apply 分支：report 是计划模式，
+无人值守的 `--dry-run` 不应阻塞 15 s。apply 与工厂一致。
+
+### D-2 保留字面 `and` 前缀，不做"修正"
+原脚本执行的是名为 `and` 的程序，参数是 `am broadcast -a a.e.c ...`。`and` 是否是机器人上
+真实存在的命令**从未被验证**（G2 无实机权限）。两种可能都会改变结论：
+
+- 若 `and` 存在：广播真的发出，原逻辑成立；
+- 若不存在：shell 报 command not found，脚本无 `set -e`，仍继续 → 每接口空转 15×3 s，
+  地址由别的机制提供（`device_init.sh` 的 `ifconfig` 或运维手工）。
+
+合并版因此**原样保留** `and`，并把前缀做成单点开关 `HAIER_NET_BROADCAST_PREFIX`，
+不擅自"修好"。见 §5 U1/U5。
+
+### D-3 网卡不存在时不再空转 15 次
+工厂对不存在的接口也发 15 次广播，然后返回 1（被忽略）。现场实测只有 `eth1/eth2/wlan0`
+带地址，`eth0/eth3` 不存在。若对不存在的接口记"必需失败"，每次冷启都会阻塞，
+所以合并版的规则是：**接口存在 → 必须配置成功（必需项失败即阻塞）；接口不存在 → 记录 ABSENT，不阻塞。**
+这与工厂"最终继续"的结果一致，但不会浪费 45 s。
+
+必需/可选的划分依据（G1 execution_v4 `logs/08_robot_env.log` 与站点实测）：
+
+| 接口 | 网段 | 分类 | 依据 |
+|---|---|---|---|
+| eth2 | 192.168.158.15/24 | 必需（由 guard 单元） | 雷达 + aurora930 视觉网段，实测在网 |
+| eth1 / eth4 | 192.168.3.120/24 | 必需 | 现场实测 `eth1 UP 192.168.3.120/24` |
+| eth0 / eth3 | 10.251.251.120/24 | 可选 | 实测该接口不存在，原脚本也会超时返回 1 |
+
+### D-4 guard 单元失败从"只打印"改为"阻塞"
+工厂 `ensure_systemd_service_running` 在 cp/enable/restart 失败时 `return 1`，但调用方不看返回值，
+于是 eth2 没起来也照样启动节点。合并版把"systemd 可用但操作失败"和"systemd 不可用"都记为阻塞原因。
+另外新增两条更严格的前置：单元源缺失、单元仍是未渲染模板（含 `@HAIER_WS@`）→ 阻塞，
+避免把 `ExecStart=/bin/bash @HAIER_WS@/...` 这种必然失败的单元装上去。
+
+### D-5 必需失败阻止启动（Codex 明确要求）
+这是**唯一改变生产行为**的偏离，需裁定：
+
+- 工厂：网络没配好也启动节点（底盘/雷达可能起不来，但节点照跑）。
+- 合并版：必需项失败 → `start_unified` 打印 `BLOCKED: network init failed (rc=..)` 并退出 1，
+  不启动任何节点。
+
+代价：若现场某台机器的 eth1 真的坏了，合并版会"不启动"而不是"带病启动"。按 G2 的安全标准
+这是期望行为；但它与工厂的可观测行为不同，必须在 G6 前由 Codex 与现场确认。
+
+### D-6 apply 需要显式确认未验证语义
+`HAIER_NET_INIT=apply` 在没有 `HAIER_NET_ACK_UNVERIFIED=1` 时直接拒绝（退出码 3），并列出 U1–U4。
+这是为了防止在 G6 部署时"顺手 apply"一段从未被验证过的广播逻辑。G7 现场冷启时由操作者显式确认。
+
+---
+
+## 3. 只读闸门（Codex 第 1 项）
+
+三层，任一层都能独立拦住写入：
+
+1. `start_unified.bash`：`--dry-run` 时把 `NET_MODE` 强制改成 `report`，并传 `HAIER_NET_READONLY=1`；
+   `HAIER_NET_INIT` 只接受 `report|apply|off`，其它值（含 `APPLY`、`" apply"`、空串以外的一切）
+   在**任何动作之前**以退出码 2 拒绝。
+2. `haier_net_init.bash`：`READONLY=1` 时把 `apply` 降级为 report；所有写入点都过 `_write_allowed()`。
+3. `haier_net_init.bash`：非法模式退出 2；未确认 apply 退出 3。这两种情况都在任何读取/写入之前返回。
+
+隔离桩测试见 `tests/shell/test_net_init_stub.sh`：7 种参数组合 × 8 种 `HAIER_NET_INIT` 取值
+（含 `apply`、`APPLY`、`" apply"`、`garbage`、空串），共 40 次运行，每次断言
+`ip addr add / ip link set / systemctl(写) / 广播(and/am) / rm / cp / ros2 launch` 全部为 0 次。
+
+---
+
+## 4. 原脚本里被判定为"死代码/未生效"的部分
+
+| 行 | 内容 | 判定 |
+|---|---|---|
+| L82-115 | `ensure_iface_ip()` | 定义但无调用点（唯一调用方是 `eth2_ip_guard.bash` 自己的副本） |
+| L204-210 | `while ip addr show eth2 ...` 等待循环、`ifconfig eth2 ...` | 已注释 |
+| L217-219（原版） | 硬编码 `/home/aidlux/Haier_robot_ws` | 已由工作区解析替换（G2 上一轮） |
+
+---
+
+## 5. 未验证项（阻塞，不是"已通过"）
+
+| 编号 | 未验证内容 | 为什么阻塞 | 谁来关 |
+|---|---|---|---|
+| U1 | `and am broadcast` 中 `and` 是否是机器人上的可执行命令 | 决定广播到底发没发出，直接决定原逻辑是否成立 | G7 冷启 + journal |
+| U2 | Android 侧 `a.e.c` 广播的处理时延（`sleep 3` 是经验值） | 太快会"轰炸"网络服务，原注释说会导致卡死 | G7 |
+| U3 | 广播是否真的把 `gw`/`dns1`/`dns2` 落进内核 | 只知道 `ip addr add` 不等价，不知道广播等价于什么 | G7（`ip route`、`resolvectl`/`getprop`） |
+| U4 | DVT2 分支（eth4/eth3）从未被观测执行 | 现场机器不是 DVT2 | G7 或 DVT2 机器 |
+| U5 | 生产 `ExecStart` 是未跟踪的 `start_codeup.bash`（555 B），其正文只记录了四层 underlay + `ros2 launch`，**未记录网络初始化** | 无法确认当前生产冷启到底跑不跑这段网络逻辑；也可能由 `device_init.sh` 的 `ifconfig` 或运维手工完成 | 需一次受控的实机只读取证（G7 前），本轮未获授权 |
+| U6 | `eth0/eth3` 在本机不存在，该网段在合并版里从未被实际配置过 | 与 U4 同类，属"代码存在、路径未跑" | G7 |
+
+结论：合并版**携带**了工厂网络逻辑的逐项移植，**不宣称**它与现场冷启行为等价。
+等价性只能在 G7 用一次受控冷启证明。这与 Codex"未验证的网络语义标阻塞，实机冷启留 G7"一致。
+
+---
+
+## 6. 隔离测试覆盖了什么
+
+`tests/shell/test_net_init_stub.sh`（20 组断言，全部通过）：
+
+- report 模式：读出漂移、打印"将要发送的命令"、零写入
+- apply 未确认：退出 3、零写入
+- apply + READONLY：降级为 report、零写入
+- apply + 确认：真的走 15 次循环；桩模拟"广播后地址生效"，断言 eth1 用的是工厂广播字符串，
+  且全程**没有出现 `ip addr add`**
+- apply + 广播永不生效：2 次后超时 → `BLOCK eth1 broadcast timed out`
+- DVT2 分支：先 `ia:d` 移除 eth0/eth1，再配 eth4（工厂字符串）；不断言 eth1 被配置
+- `/dev/shm`：report 不打印 APPLY；apply 走到三个段的清理
+- guard 单元 inactive：report 下即为阻塞原因
+
+未覆盖（明确未测）：真实内核是否接受广播（U1–U3）、DVT2 实机（U4）、
+真机 `rm` 的真实效果（本机沙箱拦截 `rm`，断言落在脚本自身的 APPLY 日志行上）。

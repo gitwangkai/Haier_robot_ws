@@ -1,11 +1,21 @@
 #!/usr/bin/env python3
 """Static conformance checks for behaviours that cannot be executed without a ROS graph.
 
-These are NOT behavioural tests. They verify that the required safety invariants are
-still present in the merged source, with file and line references, so a reviewer can
-confirm the code path exists. Everything here is additionally listed as
-"behavioural-UNTESTED" in the G2 rework evidence: no live docking, undocking or
-charging-hold sequence was executed in G2.
+These are NOT behavioural tests and they are NOT a substitute for one. They verify
+that the required safety invariants are still present in the merged source, with file
+and line references, so a reviewer can confirm the code path exists.
+
+Behavioural coverage status (G2 rework_v2, unchanged from rework_v1):
+
+    undock result handling          BEHAVIOURAL-UNTESTED
+    charging hold yield on cmd_vel  BEHAVIOURAL-UNTESTED
+    single-cluster fallback         tested behaviourally (test_single_cluster_fallback.cpp)
+    E-stop unknown state            tested behaviourally (test_estop_unknown.cpp)
+
+The two UNTESTED rows have static evidence only. Running them needs a live docking
+action server and a charging pile; G2 has no such environment and no authorisation
+to touch one. The script prints this status on every run so a green exit code can
+never be read as "undocking and holding were verified".
 
 Checks
   C1  undock result is judged by the action result, not by "no timeout"
@@ -127,6 +137,12 @@ def main():
 
     print('static conformance: %s (%d failure(s))'
           % ('PASS' if not failures else 'FAIL', len(failures)))
+    # Printed unconditionally: a PASS above must never be read as behavioural proof.
+    print('behavioural coverage:')
+    print('  undock_result_handling            UNTESTED (static C1 only)')
+    print('  charging_hold_yield_on_cmd_vel    UNTESTED (static C2 only)')
+    print('  single_cluster_fallback           covered by test_single_cluster_fallback.cpp')
+    print('  estop_unknown_state               covered by test_estop_unknown.cpp')
     return 0 if not failures else 1
 
 
