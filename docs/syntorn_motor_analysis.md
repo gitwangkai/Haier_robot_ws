@@ -94,6 +94,7 @@ python3 tests/shell/test_syntorn_optional.py \
 | 项 | 状态 | 说明 |
 |---|---|---|
 | Syntron DS/RS 真实驱动实现 | **阻塞** | 工作区、工厂树、`vendor_1_0_52`、v1.0.52 实体保全均无。需从厂商或 v1.0.46 OTA underlay 取回源码并补 `CMakeLists.txt` |
+| 溯源链闭合（v1.0.46 OTA 原件比对） | **待用户材料** | rework_v6：`ef250b5` 导入的 35 文件已做逐文件 sha256 指纹（见子模块 `src/syntorn_motor/PROVENANCE.md`），且导入至今零漂移；取得 v1.0.46 OTA 包或现机 `install/syntorn_motor` tar 后可逐字节闭合 |
 | 该包的构建 | **未测** | 无构建配方，G3 无法构建它；本文不声称"构建通过" |
 | syntorn 硬件上的运行 | **未测** | 无硬件、无实现 |
 | 真机 auto 探测结果 | **未测** | 需要 ROS 图与 CAN 硬件；G7 观测项 |
