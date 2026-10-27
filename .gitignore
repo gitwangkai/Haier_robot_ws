@@ -261,3 +261,6 @@ ota_1.0.46_archive/
 .DS_Store
 *.DS_Store
 ota_1.0.46_decompiled/
+
+# isolatable regression build artefacts (tests/regression/run_tests.sh)
+tests/regression/.build/

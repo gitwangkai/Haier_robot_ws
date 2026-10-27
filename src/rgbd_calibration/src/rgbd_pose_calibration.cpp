@@ -13,6 +13,7 @@
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <tf2/LinearMath/Quaternion.h>
 #include <filesystem>
+#include <cstdlib>  // std::getenv for HAIER_WS / COLCON_PREFIX_PATH resolution
 
 using namespace std::chrono_literals;
 
@@ -106,6 +107,10 @@ public:
 private:
     static std::string getDefaultConfigPath(const std::string& filename)
     {
+        const char *haier_ws = std::getenv("HAIER_WS");
+        if (haier_ws != nullptr && *haier_ws != '\0') {
+            return (std::filesystem::path(haier_ws) / "config" / filename).string();
+        }
         const char *colcon_prefix_path = std::getenv("COLCON_PREFIX_PATH");
         if (colcon_prefix_path != nullptr) {
             std::string first_path(colcon_prefix_path);
@@ -119,7 +124,9 @@ private:
                 return config_path.string();
             }
         }
-        return std::string("/home/aidlux/Haier_robot_ws/config/") + filename;
+        // Workspace-relative fallback. The previous code hard-coded the factory tree
+        // (/home/aidlux/Haier_robot_ws/config/); site values are in config/site_paths.yaml.
+        return (std::filesystem::path("config") / filename).string();
     }
     void pointcloudCallback(const sensor_msgs::msg::PointCloud2::SharedPtr msg)
     {

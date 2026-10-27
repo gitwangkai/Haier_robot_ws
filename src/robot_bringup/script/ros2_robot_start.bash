@@ -41,6 +41,14 @@ ensure_systemd_service_running() {
     return 0
   fi
 
+  # The merged release ships this unit as a template; installing it unrendered would
+  # produce an ExecStart containing a literal @HAIER_WS@. Render it first with
+  # scripts/install_systemd_units.bash.
+  if grep -q '@HAIER_WS@' "${service_src}" 2>/dev/null; then
+    echo "WARN: ${service_src} is an unrendered template; run scripts/install_systemd_units.bash"
+    return 0
+  fi
+
   if [ ! -f "${service_dst}" ]; then
     echo "Installing ${service_name}"
     run_as_root cp "${service_src}" "${service_dst}" || return 1
@@ -203,16 +211,37 @@ rm -f /dev/shm/arm_joint_target_left /dev/shm/arm_joint_target_right \
 
 
 #export ROS_LOCALHOST_ONLY=1
-export CYCLONEDDS_URI=file:///home/aidlux/Haier_robot_ws/install/share/robot_bringup/param/cyclonedds.xml # cyclonedds 的配置文件，没有可以不写
+
+# Resolve this workspace from the script location. The factory version hard-coded
+# /home/aidlux/Haier_robot_ws in three places (CYCLONEDDS_URI, ENVFILE, and the unit
+# ExecStart), which breaks as soon as the legacy tree is isolated. Site values that
+# were in force before the merge are recorded in config/site_paths.yaml.
+SCRIPT_DIR_WS="${SCRIPT_DIR}"
+WS_ROOT="${HAIER_WS:-}"
+if [ -z "${WS_ROOT}" ]; then
+  WS_ROOT="${SCRIPT_DIR_WS}"
+  while [ "${WS_ROOT}" != "/" ] && [ ! -d "${WS_ROOT}/install" ]; do
+    WS_ROOT="$(dirname "${WS_ROOT}")"
+  done
+  [ -d "${WS_ROOT}/install" ] || WS_ROOT="${SCRIPT_DIR_WS%/install/share/robot_bringup/script}"
+fi
+
+DDS_XML="${WS_ROOT}/install/share/robot_bringup/param/cyclonedds.xml"
+[ -r "${DDS_XML}" ] || DDS_XML="${WS_ROOT}/src/robot_bringup/param/cyclonedds.xml"
+if [ -r "${DDS_XML}" ]; then
+  export CYCLONEDDS_URI="file://${DDS_XML}" # cyclonedds 的配置文件，没有可以不写
+else
+  echo "WARN: cyclonedds.xml not found in ${WS_ROOT}; DDS uses defaults"
+fi
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp # 可选rmw_cyclonedds_cpp / rmw_fastrtps_cpp
 
-ENVFILE=/home/aidlux/Haier_robot_ws/install/setup.bash # ros2的环境
+ENVFILE="${WS_ROOT}/install/setup.bash" # ros2的环境
 
 if [ -f ${ENVFILE} ] ; then
   echo "Loading robot env..."
   source /opt/ros/${ROS_DISTRO}/setup.bash
   source ${ENVFILE}
-  RRT_ENVFILE=/home/aidlux/RRT_ws/install/setup.bash
+  RRT_ENVFILE="${RRT_WS:-/home/aidlux/RRT_ws}/install/setup.bash"
   if [ -f "${RRT_ENVFILE}" ]; then
     echo "Loading independent RRT workspace..."
     source "${RRT_ENVFILE}"

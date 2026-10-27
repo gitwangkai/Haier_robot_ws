@@ -256,7 +256,11 @@ class BodyTracker(Node):
             fourcc = cv2.VideoWriter_fourcc(*"mp4v")
             from datetime import datetime
 
-            out_path = rf"/home/aidlux/{datetime.now()}.mp4"
+            # Debug artefact location is a site value, not a code constant.
+            # config/site_paths.yaml records media.debug_video_out.
+            import os as _os
+            _media_dir = _os.environ.get("HAIER_MEDIA_DIR", "/home/aidlux")
+            out_path = _os.path.join(_media_dir, f"{datetime.now()}.mp4")
             out_fps = float(self.cap.get(cv2.CAP_PROP_FPS))
             if out_fps <= 1.0:
                 out_fps = self.fps

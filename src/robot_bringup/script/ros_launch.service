@@ -1,13 +1,16 @@
 [Unit]
 Description=Aid ROS nodes
 StartLimitIntervalSec=0
-#ConditionPathExists=/home/aidlux/Haier_robot_ws/install/setup.bash
+#ConditionPathExists=/home/aidlux/Haier_robot_ws/install/setup.bash  # legacy factory workspace, superseded by the merged unit
 
 [Service]
 Type=simple
 User=root
 EnvironmentFile=
-ExecStart=bash /home/aidlux/Haier_robot_ws/install/share/robot_bringup/script/ros2_robot_start.bash
+# @HAIER_WS@ is rendered by scripts/install_systemd_units.bash. The production unit
+# is overridden by ros_launch.service.d/90-codeup.conf; the merged release replaces
+# both with a single entry point.
+ExecStart=/bin/bash @HAIER_WS@/start_unified.bash --systemd
 ExecStop=/bin/kill ${MAINPID}
 Restart=on-failure
 StartLimitInterval=60

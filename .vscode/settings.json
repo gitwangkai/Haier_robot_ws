@@ -1,5 +1,5 @@
 {
-    "cmake.sourceDirectory": "/home/aidlux/Haier_robot_ws/src/aid_cartographer",
+    "cmake.sourceDirectory": "${workspaceFolder}/src/aid_cartographer",
     "ROS2.distro": "humble",
     "python.autoComplete.extraPaths": [
         "/opt/ros/humble/lib/python3.10/site-packages",

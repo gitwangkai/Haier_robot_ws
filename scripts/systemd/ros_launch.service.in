@@ -1,0 +1,19 @@
+[Unit]
+Description=Aid ROS nodes (unified workspace)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=
+# @HAIER_WS@ is rendered by scripts/install_systemd_units.bash.
+ExecStart=/bin/bash @HAIER_WS@/start_unified.bash --systemd
+Restart=on-failure
+StartLimitInterval=60
+StartLimitBurst=3
+KillMode=control-group
+KillSignal=SIGINT
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

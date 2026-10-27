@@ -1,0 +1,122 @@
+# Site path mapping for the Haier S01 unified workspace.
+#
+# Purpose
+# -------
+# The production trees carry absolute paths that point into two different
+# workspaces (`/home/aidlux/Haier_robot_ws` factory, `/home/aidlux/Haier_robot_ws_codeup`
+# legacy). After the single-workspace merge those paths must not be baked into
+# tracked files, but the *current site values* still have to be recorded so that a
+# field engineer can see exactly which file the robot used before the merge.
+#
+# `logical`  - the portable key the merged code resolves at runtime
+# `legacy`   - the absolute path observed on the robot before the merge
+# `site`     - the same path on the current site (identical to legacy here)
+# `resolves` - how the merged code finds the file now
+#
+# Observed 2026-10-27 from /home/aidlux (read-only) on the production robot.
+
+schema: 1
+observed_at: "2026-10-27T15:53:22+08:00"
+observed_host: aidlux
+boot_id: 81a5178b-a578-4f30-b67c-8dc65309c2f6
+
+workspaces:
+  factory:
+    path: /home/aidlux/Haier_robot_ws
+    role: vendor v1.0.52 origin + RRT vision underlay; read-only reference after merge
+  legacy_codeup:
+    path: /home/aidlux/Haier_robot_ws_codeup
+    role: active production workspace before the merge; source of the 16 tracked diffs
+  merged:
+    path: /home/aidlux/Haier_robot_ws_unified
+    role: target single workspace (G3 build output); path fixed at G6
+
+paths:
+  # --- DDS -------------------------------------------------------------------
+  - logical: dds.profile
+    legacy: /home/aidlux/Haier_robot_ws/install/share/robot_bringup/param/cyclonedds.xml
+    site:   /home/aidlux/Haier_robot_ws/install/share/robot_bringup/param/cyclonedds.xml
+    present_on_legacy_workspace: false
+    resolves: >
+      ${HAIER_WS}/install/share/robot_bringup/param/cyclonedds.xml, falling back to
+      ${HAIER_WS}/src/robot_bringup/param/cyclonedds.xml. The legacy workspace never
+      had its own copy (verified: no such file under _codeup/install), so production
+      was reading the factory tree through haier_rrt_env.bash.
+    source_sha256: 2d6ca1370ef9576a07fe3d335ee7c43b37c3d9648aacdf970ae3bcda59b25554
+    source_bytes: 802
+
+  # --- extrinsics (RGB-D <-> base) -------------------------------------------
+  - logical: extrinsic.up_rgbd2
+    legacy: /home/aidlux/Haier_robot_ws/config/up_rgbd2_extrinsic.yaml
+    site:   /home/aidlux/Haier_robot_ws_codeup/config/up_rgbd2_extrinsic.yaml
+    resolves: ${HAIER_WS}/config/up_rgbd2_extrinsic.yaml
+    note: >
+      aurora930_multi_launch.py passed this as scale_calib_yaml to the aurora_2 node.
+      The file also exists in the legacy workspace config/, which is what is actually
+      present on the robot today.
+    source_sha256: 27cb0c65d4433175
+
+  - logical: extrinsic.down_rgbd2
+    legacy: /home/aidlux/Haier_robot_ws_codeup/config/down_rgbd2_extrinsic.yaml
+    site:   /home/aidlux/Haier_robot_ws_codeup/config/down_rgbd2_extrinsic.yaml
+    resolves: ${HAIER_WS}/config/down_rgbd2_extrinsic.yaml
+    note: dual_depth_calibrator.yaml `save_yaml` (dead parameter, see below)
+    source_sha256: c6a7f948f7512e86
+
+  # --- CAN sensor thresholds ------------------------------------------------
+  - logical: can_sensor.cliff_calibration
+    legacy: /home/aidlux/Haier_robot_ws/install/share/robot_bringup/config/can_sensor.yaml
+    site:   /home/aidlux/Haier_robot_ws/install/share/robot_bringup/config/can_sensor.yaml
+    resolves: >
+      ${HAIER_INSTALL}/share/robot_bringup/config/can_sensor.yaml
+    note: >
+      The parameter default pointed at the factory tree while the node itself was
+      launched from _codeup/install/robot_bringup/share/robot_bringup/config/can_sensor.yaml,
+      i.e. two different files could be read depending on how the node was started.
+
+  # --- startup / service units ----------------------------------------------
+  - logical: startup.env
+    legacy: /home/aidlux/haier_rrt_env.bash
+    site:   /home/aidlux/haier_rrt_env.bash
+    resolves: scripts/haier_env.bash (candidate-owned)
+    note: >
+      Shared file that sourced BOTH the factory install and the legacy _codeup
+      install, then exported CYCLONEDDS_URI into the factory tree. Cannot be used by
+      a merged workspace because it reintroduces the second workspace.
+
+  - logical: service.eth2_guard_script
+    legacy: /home/aidlux/Haier_robot_ws/install/share/robot_bringup/script/eth2_ip_guard.bash
+    site:   /home/aidlux/Haier_robot_ws/install/share/robot_bringup/script/eth2_ip_guard.bash
+    resolves: ${HAIER_WS}/install/share/robot_bringup/script/eth2_ip_guard.bash
+    note: eth2_ip_guard.service ExecStart still points at the factory tree.
+
+  - logical: service.tf_loader_log
+    legacy: /home/aidlux/Haier_robot_ws/logs/tf_loader.log
+    site:   /home/aidlux/Haier_robot_ws/logs/tf_loader.log
+    resolves: ${HAIER_WS}/log/tf_loader.log (overridable with TF_LOADER_LOG)
+
+  - logical: python.arm_conda_prefix
+    legacy: /home/aidlux/miniforge3/envs/pinoc
+    site:   /home/aidlux/miniforge3/envs/pinoc
+    resolves: ${CONDA_PREFIX} (external dependency, registered not vendored)
+
+  - logical: media.debug_video_out
+    legacy: /home/aidlux/
+    site:   /home/aidlux/
+    resolves: ${HAIER_MEDIA_DIR:-/home/aidlux}
+
+# Network values observed on the live robot (boot 81a5178b), used by
+# scripts/haier_net_init.bash. These are site values, not code.
+network:
+  eth1:
+    cidr: 192.168.3.120/24
+    gateway: 192.168.3.1
+    managed_by: [factory broadcast init, eth1-static-ip.service adds 192.168.110.55/19]
+  eth2:
+    cidr: 192.168.158.15/24
+    managed_by: [eth2_ip_guard.service]
+    purpose: lidar + aurora930 vision subnet
+    unit_execstart_points_at: /home/aidlux/Haier_robot_ws/install/share/robot_bringup/script/eth2_ip_guard.bash
+  wlan0:
+    cidr: 172.168.100.172/22
+    managed_by: [Android system]

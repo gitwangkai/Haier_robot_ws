@@ -4,4 +4,11 @@
     cliff_rear_left_valid: false
     cliff_front_right_valid: false
     cliff_rear_right_valid: false
-    cliff_calibration_config_path: /home/aidlux/Haier_robot_ws/install/share/robot_bringup/config/can_sensor.yaml
+    # Dead parameter: no node declares or reads `cliff_calibration_config_path`
+    # (verified repo-wide on 2026-10-27). It used to hold the absolute factory path
+    # /home/aidlux/Haier_robot_ws/install/share/robot_bringup/config/can_sensor.yaml,
+    # which would dangle once the factory tree is isolated. It is now workspace
+    # relative; the pre-merge site value is recorded in config/site_paths.yaml
+    # (can_sensor.cliff_calibration). The node is launched with this very file by
+    # src/robot_bringup/launch/mcu_control.launch.py.
+    cliff_calibration_config_path: install/share/robot_bringup/config/can_sensor.yaml

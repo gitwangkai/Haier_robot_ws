@@ -6,7 +6,10 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-ExecStart=/bin/bash /home/aidlux/Haier_robot_ws/install/share/robot_bringup/script/eth2_ip_guard.bash eth2 192.168.158.15/24 2
+# @HAIER_WS@ is rendered by scripts/install_systemd_units.bash. The factory unit
+# hard-coded /home/aidlux/Haier_robot_ws/install/..., which stops existing once the
+# legacy tree is isolated (see config/site_paths.yaml, service.eth2_guard_script).
+ExecStart=/bin/bash @HAIER_WS@/install/share/robot_bringup/script/eth2_ip_guard.bash eth2 192.168.158.15/24 2
 Restart=always
 RestartSec=2
 

@@ -43,7 +43,8 @@ echo "==> Target conda env: ${CONDA_ENV}"
 # =========================
 #CONDA_BASE="${HOME}/miniforge3"
 if [ "$EUID" -eq 0 ]; then
-    CONDA_BASE="/home/aidlux/miniforge3"
+    # site value; override with HAIER_CONDA_BASE (config/site_paths.yaml python.arm_conda_prefix)
+    CONDA_BASE="${HAIER_CONDA_BASE:-${HOME}/miniforge3}"
 else
     CONDA_BASE="${HOME}/miniforge3"
 fi

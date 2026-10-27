@@ -19,8 +19,13 @@ dual_depth_calibrator:
     icp_v_circle_crop: true
     icp_v_circle_radius: 0.4
     publish_static_tf: false
-    save_yaml: /home/aidlux/Haier_robot_ws_codeup/config/down_rgbd2_extrinsic.yaml
-    tf_restart_script: /home/aidlux/Haier_robot_ws_codeup/install/lib/rgbd_calibration/restart_tf_loader.sh
+    # Dead parameters: neither `save_yaml` nor `tf_restart_script` is declared or
+    # read by any node in this package (verified 2026-10-27). They carried absolute
+    # legacy _codeup paths that would dangle after the merge. Kept workspace
+    # relative; pre-merge site values are in config/site_paths.yaml
+    # (extrinsic.down_rgbd2, service.tf_loader_log).
+    save_yaml: config/down_rgbd2_extrinsic.yaml
+    tf_restart_script: install/lib/rgbd_calibration/restart_tf_loader.sh
     voxel_leaf: 0.005
     yaw_corner_tolerance_deg: 12.0
     yaw_end_trim: 0.02

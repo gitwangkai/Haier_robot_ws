@@ -1,0 +1,17 @@
+[Unit]
+Description=eth2 IP guard (unified workspace)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+# @HAIER_WS@ is rendered by scripts/install_systemd_units.bash.
+# The factory unit hard-codes /home/aidlux/Haier_robot_ws/install/..., which stops
+# existing once the legacy tree is isolated, so the merged workspace ships its own.
+ExecStart=/bin/bash @HAIER_WS@/install/share/robot_bringup/script/eth2_ip_guard.bash eth2 192.168.158.15/24 2
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

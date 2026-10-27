@@ -191,10 +191,16 @@ private:
         return installed.string();
       }
     } catch (const std::exception&) {
-      // Fall through to the robot's merge-install layout.
+      // Fall through to the workspace-relative location below.
     }
-    return (std::filesystem::path("/home/aidlux/Haier_robot_ws/install/lib/rgbd_calibration") /
-      filename).string();
+    // Workspace-relative fallback. The previous code hard-coded the factory tree
+    // (/home/aidlux/Haier_robot_ws/install/...), which stops existing once the
+    // legacy workspace is isolated. Site values are in config/site_paths.yaml.
+    if (const char *ws = std::getenv("HAIER_WS"); ws != nullptr && *ws != '\0') {
+      return (std::filesystem::path(ws) / "install" / "lib" / "rgbd_calibration" /
+        filename).string();
+    }
+    return (std::filesystem::path("lib") / "rgbd_calibration" / filename).string();
   }
 
   void cam1Cb(const sensor_msgs::msg::PointCloud2::SharedPtr msg)

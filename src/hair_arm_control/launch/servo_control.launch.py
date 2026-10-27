@@ -14,10 +14,12 @@ def generate_launch_description():
     arch = platform.machine().lower()
     is_aarch64 = 'aarch64' in arch or arch.startswith('arm')
 
+    # External dependency (Pinocchio in a conda env); registered in
+    # config/site_paths.yaml as python.arm_conda_prefix, not vendored.
     if is_aarch64:
-        default_prefix = '/home/aidlux/miniforge3/envs/pinoc'
+        default_prefix = os.environ.get('HAIER_ARM_CONDA', '/home/aidlux/miniforge3/envs/pinoc')
     else:
-        default_prefix = '/home/ros2/miniconda3/envs/pino'
+        default_prefix = os.environ.get('HAIER_ARM_CONDA', '/home/ros2/miniconda3/envs/pino')
 
     default_conda_prefix = os.environ.get('CONDA_PREFIX', default_prefix)
 

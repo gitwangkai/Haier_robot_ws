@@ -10,6 +10,51 @@ from launch_ros.actions import Node
 logger = logging.getLogger(__name__)
 
 
+def _ws_root():
+    """Workspace root of this launch file, without assuming an absolute site path."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    # src/robot_bringup/launch -> workspace root; install/.../launch -> workspace root
+    for _ in range(4):
+        if os.path.isdir(os.path.join(here, 'src')) or os.path.isdir(os.path.join(here, 'install')):
+            return here
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    return os.environ.get('HAIER_WS', os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
+
+def resolve_site_file(relpath, share_pkg=None):
+    """Resolve a site file inside THIS workspace.
+
+    The legacy launch files hard-coded /home/aidlux/Haier_robot_ws/..., which stops
+    existing once the factory tree is isolated. Resolution order preserves the exact
+    bytes the robot used:
+
+      1. explicit override
+      2. <workspace>/<relpath>       (site value captured in config/site_paths.yaml)
+      3. <share of share_pkg>/...    (installed copy)
+    """
+    override = os.environ.get('HAIER_EXTRINSIC_UP' if 'up_' in relpath else 'HAIER_EXTRINSIC_DOWN')
+    if override and os.path.isfile(override):
+        return override
+    candidate = os.path.join(_ws_root(), relpath)
+    if os.path.isfile(candidate):
+        return candidate
+    if share_pkg:
+        try:
+            from ament_index_python.packages import get_package_share_directory
+            installed = os.path.join(get_package_share_directory(share_pkg), 'config',
+                                     os.path.basename(relpath))
+            if os.path.isfile(installed):
+                return installed
+        except Exception:  # pragma: no cover - share lookup is best effort
+            pass
+    logger.warning('extrinsic file not found: %s (workspace %s)', relpath, _ws_root())
+    return candidate
+
+
+
 def find_usb_port_by_suffix(suffix):
     """
     Find the full USB port path (e.g. '3-3.1.3') by the fixed final port number suffix
@@ -135,7 +180,9 @@ def launch_setup(context, *args, **kwargs):
             prefix=["taskset -c 3-7"],
             parameters=[_make_node_params(boot_order=2, usb_port_suffix='4'),
                     {"enable_scale_correction": True,
-                     "scale_calib_yaml": "/home/aidlux/Haier_robot_ws/config/up_rgbd2_extrinsic.yaml"}],
+                     "scale_calib_yaml": resolve_site_file(
+                         os.path.join('config', 'up_rgbd2_extrinsic.yaml'),
+                         share_pkg='rgbd_calibration')}],
             arguments=None,
             output="screen",
         ),
