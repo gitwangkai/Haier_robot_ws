@@ -651,18 +651,25 @@ class MapManagerNode(Node):
             if response.success:
                 #print("get_data ok") # debug print
                 _ = result[0]
-                response.message = self.__point_list_to_path(_["frame_id"], json.loads(_["point_list"]))
-
+                try:
+                    raw_pts = json.loads(_["point_list"]) if _["point_list"] else []
+                except Exception:
+                    raw_pts = []
+                response.message = self.__point_list_to_path(_["frame_id"], raw_pts)
             else:
                 #print("get_data no data") # debug print
-                response.message = None  # "waypoint not found"
+                empty_path = Path()
+                empty_path.header.frame_id = "map"
+                empty_path.header.stamp = self.get_clock().now().to_msg()
+                response.message = empty_path
         except Exception as e:
             #print("get_data error") # debug print
-            # todo: 记录详细错误信息到日志
-            print(e)
-
+            print("get_data error:", e)
             response.success = False
-            response.message = None
+            empty_path = Path()
+            empty_path.header.frame_id = "map"
+            empty_path.header.stamp = self.get_clock().now().to_msg()
+            response.message = empty_path
 
         return response
 
@@ -1141,21 +1148,35 @@ class MapManagerNode(Node):
 
     def __point_list_to_path(self, frame_id: str, point_list: list):
         msg = Path()
-        msg.header.frame_id = frame_id
+        msg.header.frame_id = frame_id or "map"
         msg.header.stamp = self.get_clock().now().to_msg()
+        if not isinstance(point_list, list):
+            return msg
         for point in point_list:
+            if not isinstance(point, dict):
+                continue
             pose = PoseStamped()
-            pose.header.frame_id = frame_id
+            pose.header.frame_id = frame_id or "map"
             pose.header.stamp = msg.header.stamp
-            position = point["position"]
-            pose.pose.position.x = float(position["x"])
-            pose.pose.position.y = float(position["y"])
-            pose.pose.position.z = float(position["z"])
-            orientation = point["orientation"]
-            pose.pose.orientation.x = float(orientation["x"])
-            pose.pose.orientation.y = float(orientation["y"])
-            pose.pose.orientation.z = float(orientation["z"])
-            pose.pose.orientation.w = float(orientation["w"])
+            pos = point.get("position", point)
+            if isinstance(pos, dict):
+                try:
+                    pose.pose.position.x = float(pos.get("x", 0.0) or 0.0)
+                    pose.pose.position.y = float(pos.get("y", 0.0) or 0.0)
+                    pose.pose.position.z = float(pos.get("z", 0.0) or 0.0)
+                except (ValueError, TypeError):
+                    pass
+            ori = point.get("orientation")
+            if isinstance(ori, dict):
+                try:
+                    pose.pose.orientation.x = float(ori.get("x", 0.0) or 0.0)
+                    pose.pose.orientation.y = float(ori.get("y", 0.0) or 0.0)
+                    pose.pose.orientation.z = float(ori.get("z", 0.0) or 0.0)
+                    pose.pose.orientation.w = float(ori.get("w", 1.0) or 1.0)
+                except (ValueError, TypeError):
+                    pose.pose.orientation.w = 1.0
+            else:
+                pose.pose.orientation.w = 1.0
             msg.poses.append(pose)
         return msg
 
