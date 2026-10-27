@@ -23,6 +23,7 @@ run() { # <label> <command...>
 run "shell: startup + environment"      bash "${WS}/tests/shell/test_startup_env.sh"
 run "shell: network init stubs"         bash "${WS}/tests/shell/test_net_init_stub.sh"
 run "python: broadcast transport parity" python3 "${WS}/tests/shell/test_broadcast_parity.py"
+run "python: estop chain contract"      python3 "${WS}/tests/shell/test_estop_chain.py"
 run "python: package resolution"        python3 "${WS}/tests/shell/test_resolve_priority.py"
 run "python: syntorn optional"          python3 "${WS}/tests/shell/test_syntorn_optional.py"
 run "regression: c++ + static"          bash "${WS}/tests/regression/run_tests.sh"
