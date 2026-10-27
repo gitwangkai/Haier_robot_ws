@@ -4,7 +4,7 @@
 192.168.144.240 用户指示本轮不连）**。本文件回答 rework_v6 指令第 2 项：
 急停未知/按下/释放三种状态到实际底盘与保压的发布订阅链路。
 
-静态链路契约由 `tests/shell/test_estop_chain.py`（21 断言）固定，任何 QoS/门控/话题名漂移会使
+静态链路契约由 `tests/shell/test_estop_chain.py`（20 断言）固定，任何 QoS/门控/话题名漂移会使
 该测试失败。行为级已测部分：shim 未知状态阻塞策略（`tests/regression/test_estop_unknown.cpp`）。
 
 ## 1. 链路总览
@@ -72,7 +72,7 @@ ros2 topic pub --once --qos-durability transient_local --qos-reliability reliabl
 
 ## 6. 证据边界
 
-- 本文件全部结论来自源码静态核对（`tests/shell/test_estop_chain.py` 21 断言 + 人工复核），
+- 本文件全部结论来自源码静态核对（`tests/shell/test_estop_chain.py` 20 断言 + 人工复核），
   未连接机器人，未构建，未启动任何节点。
 - `can_sensor_node` 的 MCU s_stop 帧周期（决定 E-1 竞态窗口）离线不可知，标注为实机取证项。
 - PallasSDK/`Robot.h` 内的 e_stop 引用属臂驱动内部，未纳入底盘链路；如 Codex 要求可下轮补充。
