@@ -1882,34 +1882,28 @@ void DockingServer::chargingHoldingLoop()
   double vx = 0.0;
   {
     std::lock_guard<std::mutex> h_lock(holding_mutex_);
-    if (!charging_holding_active_) {
-      return;
-    }
 
-    // Timeout decision lives in opennav_docking::hold_policy so a host test can
-    // drive it (tests/regression/test_dock_outcome_policy.cpp). timeout <= 0.0
+    // The whole timer decision - stop/expire/keep pressing and the signed
+    // velocity - lives in opennav_docking::hold_policy, so a host test drives
+    // this branch (tests/regression/test_dock_outcome_policy.cpp). timeout <= 0.0
     // means "no timeout", never "expired immediately".
-    {
-      const double elapsed = (this->now() - charging_holding_start_time_).seconds();
-      if (opennav_docking::hold_policy::HoldingHasExpired(
-          charging_holding_active_, dock_charging_holding_timeout_, elapsed))
-      {
+    const double elapsed = (this->now() - charging_holding_start_time_).seconds();
+    const auto tick = opennav_docking::hold_policy::HoldingTick(
+      charging_holding_active_, dock_charging_holding_timeout_, elapsed,
+      dock_charging_holding_velocity_, dock_backwards_);
+
+    if (!tick.publish_hold) {
+      if (tick.publish_zero) {
         RCLCPP_INFO(
           get_logger(),
           "Dock charging holding timeout reached (%.1fs). Stopping holding pressure.",
           dock_charging_holding_timeout_);
         charging_holding_active_ = false;
         publishZeroVelocity();
-        return;
       }
+      return;
     }
-
-    vx = dock_charging_holding_velocity_;
-    if (dock_backwards_) {
-      vx = -std::abs(vx);
-    } else {
-      vx = std::abs(vx);
-    }
+    vx = tick.vx;
   }
 
   geometry_msgs::msg::Twist cmd;

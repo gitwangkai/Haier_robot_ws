@@ -73,17 +73,24 @@ def line_of(text, needle):
 def main():
     print('static conformance (not behavioural)')
 
-    # ---- C1: undock result -------------------------------------------------
+    # ---- C1: undock result / cancel / timeout ------------------------------
     # Since rework_v3 the decision is a pure function in undock_result_policy.hpp;
-    # the node must still feed it all three facts and keep an explicit failure return.
+    # rework_v4 added the wait-stage classification and the explicit cancel, so the
+    # node must feed all four wait facts to the policy and cancel a live goal.
     auto = read(AUTO_DOCKING)
     undock_start = auto.find('bool Undock()')
     undock_body = auto[undock_start:] if undock_start >= 0 else ''
     policy = read(UNDOCK_POLICY)
     check('C1.undock_decision_is_delegated_to_policy',
-          'UndockResultIsSuccess(' in undock_body and
-          'UndockResultIsSuccess(const UndockResultView & view)' in policy,
-          'auto_docking.cpp:%s + undock_result_policy.hpp' % line_of(auto, 'UndockResultIsSuccess('))
+          'ClassifyUndockCall(' in undock_body and
+          'inline UndockDecision ClassifyUndockCall(const UndockCallView & call)' in policy,
+          'auto_docking.cpp:%s + undock_result_policy.hpp' % line_of(auto, 'ClassifyUndockCall('))
+    check('C1.undock_feeds_all_wait_facts',
+          'wait_for_action_server' in undock_body and
+          'goal_send_answered' in undock_body and
+          'goal_accepted = goal_handle != nullptr' in undock_body and
+          'result_answered' in undock_body,
+          'auto_docking.cpp:%s' % line_of(auto, 'const bool server_available'))
     check('C1.undock_feeds_code_has_result_and_success',
           'rclcpp_action::ResultCode::SUCCEEDED' in undock_body and
           'wrapped_result.result != nullptr' in undock_body and
@@ -92,9 +99,14 @@ def main():
     check('C1.undock_policy_requires_all_three',
           'view.code_succeeded && view.has_result && view.result_success' in policy,
           'undock_result_policy.hpp:%s' % line_of(policy, 'view.code_succeeded'))
+    check('C1.undock_cancels_the_live_goal_on_timeout',
+          'decision.cancel_goal && goal_handle' in undock_body and
+          'async_cancel_goal(goal_handle)' in undock_body and
+          'kResultUnanswered, false, true' in policy.replace('  ', ' '),
+          'auto_docking.cpp:%s + undock_result_policy.hpp' % line_of(auto, 'decision.cancel_goal'))
     check('C1.undock_has_explicit_failure_return',
-          'Undock failed or returned false' in undock_body and 'return false;' in undock_body,
-          'auto_docking.cpp:%s' % line_of(auto, 'Undock failed or returned false'))
+          'Undock failed (stage=' in undock_body and 'return false;' in undock_body,
+          'auto_docking.cpp:%s' % line_of(auto, 'Undock failed (stage='))
 
     # ---- C2: charging hold -------------------------------------------------
     server = read(DOCKING_SERVER)
@@ -120,12 +132,24 @@ def main():
           'robot_docking.yaml value=%r (0.0 would mean indefinite push)' % hold_value)
 
     hold_policy = read(HOLD_POLICY)
-    timeout_guard = ('HoldingHasExpired(' in server and
+    # rework_v4 moved the whole timer decision into HoldingTick(); the node must
+    # call it and act on both outputs, and the policy must keep the finite-timeout
+    # rule (0.0 == no timeout) that the factory value depends on.
+    timeout_guard = ('HoldingTick(' in server and
                      'if (!(timeout_s > 0.0))' in hold_policy and
                      'return elapsed_s > timeout_s;' in hold_policy)
     check('C2.holding_timeout_is_enforced', timeout_guard,
           'docking_server.cpp:%s + charging_hold_policy.hpp:%s'
-          % (line_of(server, 'HoldingHasExpired('), line_of(hold_policy, 'return elapsed_s > timeout_s')))
+          % (line_of(server, 'HoldingTick('), line_of(hold_policy, 'return elapsed_s > timeout_s')))
+    check('C2.timer_publishes_zero_when_expired',
+          'if (!tick.publish_hold)' in server and
+          'if (tick.publish_zero)' in server and
+          'publishZeroVelocity();' in server,
+          'docking_server.cpp:%s' % line_of(server, 'tick.publish_zero'))
+    check('C2.timer_uses_the_policy_velocity',
+          'vx = tick.vx;' in server and
+          'backwards ? -magnitude : magnitude' in hold_policy.replace('  ', ' '),
+          'docking_server.cpp:%s' % line_of(server, 'vx = tick.vx'))
 
     yield_line = line_of(server, 'Stopping dock holding to yield cmd_vel')
     stop_line = line_of(server, 'stopChargingHolding')

@@ -133,6 +133,9 @@ def main(argv=None):
     parser.add_argument('--strict-safety', action='store_true',
                         help='exit 1 when a safety package resolves outside --candidate')
     parser.add_argument('--json', action='store_true', help='machine-readable output')
+    parser.add_argument('--compare-production', action='store_true',
+                        help='also resolve with the production prefix order (vendor FIRST) and '
+                             'report which packages would change implementation')
     args = parser.parse_args(argv)
 
     prefixes = [p for p in args.prefixes.split(':') if p]
@@ -173,6 +176,34 @@ def main(argv=None):
     if problems and args.strict_safety:
         verdict = 'BLOCK'
 
+    production_delta = None
+    if args.compare_production:
+        vendor_idx = [i for i, p in enumerate(prefixes) if 'vendor_1_0_52' in p]
+        if not vendor_idx:
+            production_delta = {'error': 'no vendor_1_0_52 prefix in the list'}
+        else:
+            # Archived production entry does exactly this, once:
+            #   export AMENT_PREFIX_PATH="${HAIER_WS}/vendor_1_0_52:${AMENT_PREFIX_PATH}"
+            prod_prefixes = [prefixes[vendor_idx[0]]] + [
+                p for i, p in enumerate(prefixes) if i != vendor_idx[0]]
+            prod_results = [resolve(p, prod_prefixes) for p in packages]
+            changes = []
+            for cand, prod in zip(results, prod_results):
+                cand_winner = os.path.realpath(cand['winner']) if cand['winner'] else None
+                prod_winner = os.path.realpath(prod['winner']) if prod['winner'] else None
+                if cand_winner != prod_winner:
+                    changes.append({
+                        'package': cand['package'],
+                        'candidate_order_winner': cand['winner'],
+                        'production_order_winner': prod['winner'],
+                        'is_safety_package': cand['package'] in SAFETY_PACKAGES,
+                    })
+            production_delta = {
+                'production_prefix_order': prod_prefixes,
+                'packages_whose_implementation_changes': changes,
+                'count': len(changes),
+            }
+
     report = {
         'prefix_order': prefixes,
         'candidate': args.candidate,
@@ -181,6 +212,7 @@ def main(argv=None):
         'safety_packages': SAFETY_PACKAGES,
         'problems': problems,
         'verdict': verdict,
+        'production_order_comparison': production_delta,
         'results': results,
     }
 
@@ -215,6 +247,18 @@ def main(argv=None):
         for problem in problems:
             print('  problem: %s: %s (%s)'
                   % (problem['package'], problem['issue'], problem.get('winner', '-')))
+        if production_delta is not None:
+            print('production order comparison (vendor first, as in start_codeup.bash):')
+            if 'error' in production_delta:
+                print('  unavailable: %s' % production_delta['error'])
+            else:
+                print('  packages whose implementation would change: %d'
+                      % production_delta['count'])
+                for change in production_delta['packages_whose_implementation_changes']:
+                    print('   %s %-32s candidate=%s' % (
+                        'SAFETY' if change['is_safety_package'] else '      ',
+                        change['package'], change['candidate_order_winner']))
+                    print('          production=%s' % change['production_order_winner'])
         print('verdict: %s' % verdict)
 
     return 0 if verdict == 'OK' else 1

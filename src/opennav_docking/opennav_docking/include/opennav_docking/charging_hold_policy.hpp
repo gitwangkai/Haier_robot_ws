@@ -45,6 +45,44 @@ inline bool HoldingHasExpired(bool holding_active, double timeout_s, double elap
   return elapsed_s > timeout_s;
 }
 
+// ---------------------------------------------------------------------------
+// One timer tick (G2 rework_v4)
+// ---------------------------------------------------------------------------
+// `chargingHoldingLoop()` runs on a wall timer and does three things in a row:
+// decide whether to stop, compute the signed holding velocity, and publish. The
+// decision and the arithmetic are separated here so a host test can drive the
+// timer body for every combination - including the cases nobody thinks about,
+// such as a configured velocity of exactly zero and a backwards-configured dock.
+//
+// The ROS glue (wall timer, mutex, velocity publisher activation) stays in the
+// node and remains UNTESTED outside a live graph; the evidence says so.
+
+struct HoldTick
+{
+  bool publish_zero;   // publish one zero velocity and drop the holding latch
+  bool publish_hold;   // publish the holding velocity below
+  double vx;           // meaningful only when publish_hold is true
+};
+
+inline HoldTick HoldingTick(
+  bool holding_active,
+  double timeout_s,
+  double elapsed_s,
+  double configured_vx,
+  bool backwards)
+{
+  if (!holding_active) {
+    return HoldTick{false, false, 0.0};
+  }
+  if (HoldingHasExpired(holding_active, timeout_s, elapsed_s)) {
+    return HoldTick{true, false, 0.0};
+  }
+  // Sign convention is unchanged from the original inline code: the configured
+  // magnitude always wins, and `backwards` only chooses the direction.
+  const double magnitude = configured_vx < 0.0 ? -configured_vx : configured_vx;
+  return HoldTick{false, true, backwards ? -magnitude : magnitude};
+}
+
 }  // namespace hold_policy
 }  // namespace opennav_docking
 

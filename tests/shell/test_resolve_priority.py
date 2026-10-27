@@ -90,8 +90,10 @@ def make_prefix(root, packages, with_index=True, with_lib=True):
     return root
 
 
-def run_checker(prefixes, candidate, strict=True, packages=None):
+def run_checker(prefixes, candidate, strict=True, packages=None, compare_production=False):
     cmd = [sys.executable, CHECKER, '--prefixes', ':'.join(prefixes), '--json']
+    if compare_production:
+        cmd += ['--compare-production']
     if candidate:
         cmd += ['--candidate', candidate]
     if packages:
@@ -196,6 +198,68 @@ def main():
     finally:
         shutil.rmtree(sandbox, ignore_errors=True)
 
+    # ---- D: production order (vendor FIRST) vs candidate order (vendor LAST) ----
+    # The archived production entry does, verbatim:
+    #   export AMENT_PREFIX_PATH="${HAIER_WS}/vendor_1_0_52:${AMENT_PREFIX_PATH}"
+    # Two cases matter and they give different answers:
+    #   D-a  vendor as it actually ships: a link layer WITHOUT
+    #        share/ament_index/resource_index -> the index cannot resolve through it,
+    #        so ament_index-based lookup is not shadowed at all;
+    #   D-b  a vendor that was built by colcon and therefore does carry markers ->
+    #        every duplicated package would resolve to v1.0.52.
+    print('== D: production (vendor first) vs candidate (vendor last) ==')
+
+    def order_delta(vendor_with_index, label):
+        sandbox = tempfile.mkdtemp(prefix='haier-resolve-order-')
+        try:
+            cand = make_prefix(os.path.join(sandbox, 'ws', 'install'),
+                               SAFETY + VENDOR_SHARE_PACKAGES)
+            vend = make_prefix(os.path.join(sandbox, 'vendor_1_0_52'),
+                               VENDOR_SHARE_PACKAGES, with_index=vendor_with_index)
+            ros = make_prefix(os.path.join(sandbox, 'opt', 'ros', 'humble'), [])
+            report = run_checker([cand, ros, vend], cand,
+                                 packages=VENDOR_SHARE_PACKAGES, compare_production=True)
+            comp = report.get('production_order_comparison') or {}
+            return cand, vend, comp, (comp.get('packages_whose_implementation_changes') or [])
+        finally:
+            shutil.rmtree(sandbox, ignore_errors=True)
+
+    # D-a: the real shape (no markers).
+    cand, vend, comp, changes = order_delta(False, 'real')
+    check(comp.get('production_prefix_order', [None])[0] == vend,
+          'D1: the comparison really moves vendor to position 1',
+          str(comp.get('production_prefix_order'))[:120])
+    check(comp.get('count') == 0,
+          'D2: with the real vendor (no share/ament_index) the order changes nothing',
+          'count=%s' % comp.get('count'))
+
+    # D-b: a vendor that carries index markers.
+    cand, vend, comp, changes = order_delta(True, 'colcon-built')
+    by_pkg = {c['package']: c for c in changes}
+    check(comp.get('count') == len(VENDOR_SHARE_PACKAGES),
+          'D3: a marker-carrying vendor at position 1 would take over all six packages',
+          'count=%s' % comp.get('count'))
+    check(set(by_pkg) == set(VENDOR_SHARE_PACKAGES),
+          'D4: the delta names exactly the six duplicated packages',
+          str(sorted(by_pkg)))
+    wrong = [n for n, c in by_pkg.items()
+             if os.path.realpath(c['production_order_winner']) != os.path.realpath(vend)]
+    check(not wrong,
+          'D5: under the production order each winner is the vendor prefix',
+          'unexpected=%s' % wrong)
+    wrong = [n for n, c in by_pkg.items()
+             if os.path.realpath(c['candidate_order_winner']) != os.path.realpath(cand)]
+    check(not wrong,
+          'D6: with vendor last each winner is the workspace prefix',
+          'unexpected=%s' % wrong)
+
+    # The real vendor layout is measured again in C5 when --vendor-layout is given;
+    # this is the same fact stated where it changes an answer.
+    if args.vendor_layout:
+        marker = os.path.join(args.vendor_layout, 'share', 'ament_index')
+        check(not os.path.exists(marker),
+              'D7: the archived real vendor has no ament_index, so D2 is the applicable case',
+              marker)
     print()
     if fails == 0:
         print('resolve priority tests: PASS')

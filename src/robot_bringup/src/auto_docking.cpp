@@ -678,49 +678,70 @@ class DockServiceServer : public rclcpp::Node {
   bool Undock() {
     auto node2 = std::make_shared<rclcpp::Node>("client_node");
     auto client = rclcpp_action::create_client<UndockRobot>(node2, "undock_robot");
-    if (!client->wait_for_action_server(std::chrono::seconds(5))) {
-      RCLCPP_ERROR(node2->get_logger(), "Action server not available after waiting");
-      return false;
-    }
-    auto goal_msg = UndockRobot::Goal();
-    goal_msg.dock_type = "";
-    auto future_goal_handle = client->async_send_goal(goal_msg);
-    if (rclcpp::spin_until_future_complete(
-        node2, future_goal_handle, std::chrono::seconds(5)) == rclcpp::FutureReturnCode::SUCCESS)
-    {
-      auto goal_handle = future_goal_handle.get();
-      if (!goal_handle) {
-        RCLCPP_ERROR(node2->get_logger(), "Undock goal rejected by server");
-        return false;
+    namespace dp = robot_bringup::dock_policy;
+
+    // Every branch below is decided by dp::ClassifyUndockCall, so the pass/fail
+    // and "must cancel" rules are exercised by tests/regression/
+    // test_dock_outcome_policy.cpp instead of only by review.
+    const bool server_available = client->wait_for_action_server(std::chrono::seconds(5));
+
+    bool goal_send_answered = false;
+    bool goal_accepted = false;
+    bool result_answered = false;
+    dp::UndockResultView view{false, false, false};
+    rclcpp_action::ClientGoalHandle<UndockRobot>::SharedPtr goal_handle;
+
+    if (server_available) {
+      auto goal_msg = UndockRobot::Goal();
+      goal_msg.dock_type = "";
+      auto future_goal_handle = client->async_send_goal(goal_msg);
+      goal_send_answered = rclcpp::spin_until_future_complete(
+        node2, future_goal_handle, std::chrono::seconds(5)) ==
+        rclcpp::FutureReturnCode::SUCCESS;
+      if (goal_send_answered) {
+        goal_handle = future_goal_handle.get();
+        goal_accepted = goal_handle != nullptr;
       }
-      auto future_result = client->async_get_result(goal_handle);
-      if (rclcpp::spin_until_future_complete(
-          node2, future_result, std::chrono::seconds(35)) == rclcpp::FutureReturnCode::SUCCESS)
-      {
-        auto wrapped_result = future_result.get();
-        // The pass/fail decision itself lives in a pure header so it can be tested
-        // without a ROS graph (tests/regression/test_dock_outcome_policy.cpp).
-        const bool has_result = wrapped_result.result != nullptr;
-        const robot_bringup::dock_policy::UndockResultView undock_view{
-          wrapped_result.code == rclcpp_action::ResultCode::SUCCEEDED,
-          has_result,
-          has_result && wrapped_result.result->success};
-        if (robot_bringup::dock_policy::UndockResultIsSuccess(undock_view))
-        {
-          RCLCPP_INFO(node2->get_logger(), "Undock succeeded");
-          current_status_ = "undock";
-          return true;
-        } else {
-          RCLCPP_WARN(node2->get_logger(), "Undock failed or returned false");
-          return false;
+      if (goal_accepted) {
+        auto future_result = client->async_get_result(goal_handle);
+        result_answered = rclcpp::spin_until_future_complete(
+          node2, future_result, std::chrono::seconds(35)) ==
+          rclcpp::FutureReturnCode::SUCCESS;
+        if (result_answered) {
+          auto wrapped_result = future_result.get();
+          const bool has_result = wrapped_result.result != nullptr;
+          view = dp::UndockResultView{
+            wrapped_result.code == rclcpp_action::ResultCode::SUCCEEDED,
+            has_result,
+            has_result && wrapped_result.result->success};
         }
-      } else {
-        RCLCPP_WARN(node2->get_logger(), "Undock timed out waiting for action result");
-        return false;
       }
-    } else {
-      return false;
     }
+
+    const dp::UndockDecision decision = dp::ClassifyUndockCall(dp::UndockCallView{
+      server_available, goal_send_answered, goal_accepted, result_answered, view});
+
+    // "We stopped waiting" is not "the robot stopped undocking". If a goal is
+    // live when we give up, cancel it explicitly before reporting failure.
+    if (decision.cancel_goal && goal_handle) {
+      auto future_cancel = client->async_cancel_goal(goal_handle);
+      const auto cancel_rc = rclcpp::spin_until_future_complete(
+        node2, future_cancel, std::chrono::seconds(2));
+      RCLCPP_WARN(node2->get_logger(),
+        "Undock %s: goal still live, cancel requested (%s)",
+        dp::UndockStageLabel(decision.stage),
+        cancel_rc == rclcpp::FutureReturnCode::SUCCESS ? "answered" : "no answer");
+    }
+
+    if (decision.success) {
+      RCLCPP_INFO(node2->get_logger(), "Undock succeeded (%s)",
+        dp::UndockStageLabel(decision.stage));
+      current_status_ = "undock";
+      return true;
+    }
+    RCLCPP_WARN(node2->get_logger(), "Undock failed (stage=%s)",
+      dp::UndockStageLabel(decision.stage));
+    return false;
   }
 
   void handleCmdDockService(

@@ -8,8 +8,13 @@
 #  * Environment comes from scripts/haier_env.bash, which sources THIS workspace's
 #    install/setup.bash explicitly and never the legacy shared environment file
 #    /home/aidlux/haier_rrt_env.bash.
-#  * Cold-boot network initialisation is preserved through scripts/haier_net_init.bash,
-#    a port of the factory broadcast logic (see docs/network_init_parity.md).
+#  * Cold-boot network initialisation is OPT-IN and defaults to observation only.
+#    The archived production entry (start_codeup.bash, 555 B, sha256 b2105c43...)
+#    does no network work at all: it sources the environment, prepends
+#    vendor_1_0_52 to AMENT_PREFIX_PATH and execs ros2 launch. Address assignment
+#    on the robot comes from systemd (eth2_ip_guard.service, enabled+active).
+#    So this entry must not "restore" a broadcast that the boot chain never ran.
+#    See docs/network_init_parity.md and docs/cold_boot_service_audit.md.
 #  * The hardware initialisation chain is unchanged:
 #    ros2 launch robot_bringup robot_timer.launch.py
 #
@@ -19,20 +24,26 @@
 #                                 touch no hardware, launch nothing. Network init is
 #                                 forced to report+read-only, whatever HAIER_NET_INIT
 #                                 says. Exit 0 when the plan is satisfiable.
-#   --systemd                     Production mode (cold boot). Network init defaults
-#                                 to "apply" and requires root.
+#   --systemd                     Production mode (cold boot): journald-friendly
+#                                 logging and strict blocking. Network init still
+#                                 defaults to "report"; "apply" must be requested
+#                                 explicitly in the unit.
 #   --skip-net                    Do not run network initialisation at all.
 #
 # Network policy: HAIER_NET_INIT=report|apply|off (only these three values).
 # Any other value is a hard error: there is no "fall back to something reasonable"
-# for host networking. Outside --systemd the default is "report", so a manual
-# invocation never rewrites host networking by accident.
+# for host networking. The default is "report" in every mode, including --systemd,
+# because the production cold boot performs no network initialisation and this
+# entry must not invent one. report mode can never block a boot.
 #
-# Failure policy (G2 rework_v2)
-# -----------------------------
-# A required network or guard-service failure in a real (non-dry-run) start BLOCKS
-# the launch and logs the reason. The factory script silently continued; that
-# deviation is deliberate and recorded in docs/network_init_parity.md [D-5].
+# Failure policy (G2 rework_v2, narrowed in rework_v4)
+# ----------------------------------------------------
+# A required network or guard-service failure in `apply` mode BLOCKS the launch and
+# logs the reason. In `report` mode the same finding is logged and the launch
+# continues, because report mode changed nothing and therefore cannot be the cause
+# of a broken boot. The factory script silently continued in every mode; the
+# blocking deviation applies only where this entry actually writes. Recorded as
+# [D-5] in docs/network_init_parity.md.
 
 set -o pipefail
 
@@ -77,10 +88,9 @@ step 0 "workspace=${HAIER_WS} dry_run=${DRY_RUN} systemd=${SYSTEMD_MODE}"
 # Validate the requested network mode before anything can act on it.
 case "${NET_MODE_REQUESTED}" in
   "")
-    if [ "${DRY_RUN}" = "1" ]; then NET_MODE="report"
-    elif [ "${SYSTEMD_MODE}" = "1" ]; then NET_MODE="apply"
-    else NET_MODE="report"
-    fi
+    # Same default in every mode, including --systemd: the production cold boot
+    # runs no network initialisation, so observation is the parity-correct choice.
+    NET_MODE="report"
     ;;
   report|apply|off)
     NET_MODE="${NET_MODE_REQUESTED}"
@@ -135,10 +145,12 @@ if [ "${SKIP_NET}" = "0" ]; then
   if [ "${NET_RC}" -eq 3 ]; then
     fail "network init refused apply (unverified broadcast semantics, see docs/network_init_parity.md §5)"
   elif [ "${NET_RC}" -ne 0 ]; then
-    if [ "${DRY_RUN}" = "1" ]; then
-      step 2 "network plan reports drift/blockers (rc=${NET_RC}); dry-run continues without acting"
+    if [ "${NET_MODE}" = "apply" ]; then
+      fail "network init failed in apply mode (rc=${NET_RC}); refusing to launch the bringup"
     else
-      fail "network init failed (rc=${NET_RC}); refusing to launch the bringup"
+      # report/off changed nothing, so this cannot be the cause of a bad boot:
+      # log the finding and continue instead of blocking every start.
+      step 2 "network report found drift/blockers (rc=${NET_RC}, mode=${NET_MODE}); continuing (nothing was written)"
     fi
   fi
 fi

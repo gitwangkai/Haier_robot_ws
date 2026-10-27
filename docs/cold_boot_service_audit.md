@@ -129,3 +129,104 @@ Codex 在 rework_v2 复核中要求：**「只读审查现网完整有效服务/
 | G-5 | G6 换 unit 必须与删除 drop-in 同一操作 | 只换 unit 会静默失效 | G6 检查单 |
 
 这些都不影响"候选代码本身是否自洽"的判定，但**决定 G6 能否一次成功**，因此不能从报告里删掉。
+
+---
+
+## 6. 归档副本补齐：`start_codeup.bash` 全文（rework_v4）
+
+上一版把入口脚本列为"未入库、555 B"，正文只有摘要，因此 G-1 只能登记为"未取证"。
+本轮在**归档里**找到了完整副本，无需连机器人：
+
+```
+来源：antigravity/G1/robot_backups/untracked/start_codeup.bash
+大小：555 B     权限：0755     修改时间：2026-10-09 09:29
+sha256：b2105c438431bf5a609cc628882c5cbaf9625853cae76f54f716c79d7351156b
+（与 antigravity/G1/robot_backups/sha256sum.txt 第 11 行一致，恢复校验日志为 OK）
+```
+
+全文：
+
+```bash
+#!/usr/bin/env bash
+set -e
+cd /home/aidlux/Haier_robot_ws_codeup
+source /home/aidlux/haier_rrt_env.bash
+export AMENT_PREFIX_PATH="${HAIER_WS}/vendor_1_0_52:${AMENT_PREFIX_PATH}"
+export PYTHONPATH="${HAIER_WS}/vendor_1_0_52/lib/python3.10/site-packages${PYTHONPATH:+:$PYTHONPATH}"
+export COLCON_PREFIX_PATH="${HAIER_WS}/install${COLCON_PREFIX_PATH:+:$COLCON_PREFIX_PATH}"
+export PYTHONNOUSERSITE=1
+export PYTHONPATH="/usr/local/lib${PYTHONPATH:+:$PYTHONPATH}"
+exec /usr/bin/python3 /opt/ros/humble/bin/ros2 launch robot_bringup robot_timer.launch.py
+```
+
+### 6.1 由这段正文直接得出的四条事实
+
+| 事实 | 依据 | 影响 |
+|---|---|---|
+| **冷启链里没有任何网络初始化**：无 `ip`、无 `ifconfig`、无 `am broadcast`、无 `sleep`、无 `systemctl` | 上述全文（14 行，除 `cd`/`source`/`export`/`exec` 外无命令） | **G-1 关闭**：`ros2_robot_start.bash` 的广播逻辑**不在**生产冷启链上 |
+| vendor **确实**被放到 `AMENT_PREFIX_PATH` 首位 | 第 6 行 | 生产顺序 = vendor 优先；候选改成末位是**对生产的有意偏离**，见 §6.3 |
+| `COLCON_PREFIX_PATH` 只指向 `codeup/install` | 第 8 行 | 与 `AMENT_PREFIX_PATH` 的四层不同，ament 与 colcon 前缀不同源 |
+| `PYTHONNOUSERSITE=1` + `PYTHONPATH=/usr/local/lib` | 第 9-10 行 | 屏蔽 `~/.local`；`/usr/local/lib` 被塞进 PYTHONPATH（非标准写法，保留原样） |
+
+`exec` 的目标与存档一致：PID 461 的命令行就是
+`/usr/bin/python3 /opt/ros/humble/bin/ros2 launch robot_bringup robot_timer.launch.py`
+（PPID 1，2026-10-27 10:46:01 启动，见 execution_v3 `logs/01_robot_collect1.log:83`）。
+
+### 6.2 由此推翻的一个说法
+
+rework_v2/v3 把 `haier_net_init.bash` 描述为"工厂冷启逻辑的逐项移植"，据此主张合并版"保留"了冷启网络语义。
+**这个措辞不准确，本轮更正**：广播逻辑出自工厂树的 `ros2_robot_start.bash`，而生产冷启走的是
+codeup 树的 `start_codeup.bash`，后者一次都没调用它。两者是两个工作区的两套入口：
+
+| 脚本 | 所在树 | 是否在冷启链上 | 是否含网络初始化 |
+|---|---|---|---|
+| `start_codeup.bash` | `Haier_robot_ws_codeup` | **是**（drop-in 指定） | **否** |
+| `haier_rrt_env.bash` | `/home/aidlux`（未入库） | 是（被 source） | 否 |
+| `ros2_robot_start.bash` | 工厂树 `robot_bringup/script/` | **否** | 是（`am broadcast -a a.e.c`） |
+| `device_init.sh` | 工厂树 `robot_bringup/script/` | **否** | 是（`ifconfig` 等） |
+
+在候选树里对这两个脚本做调用点检索，结果为空：
+
+```
+$ grep -rn "device_init"  --include=*.py --include=*.bash --include=*.sh --include=*.service --include=*.xml src/   -> 0 命中
+$ grep -rn "ros2_robot_start" --include=*.py --include=*.bash --include=*.service src/                              -> 0 命中
+```
+
+即它们在候选树内是**孤儿脚本**。因此 `haier_net_init.bash` 的正确定位是**新增的可选能力**，
+不是"保真移植"；它的默认值必须是不写（见 §6.3 与 `network_init_parity.md`）。
+
+### 6.3 对候选入口的三处相应修改（rework_v4）
+
+1. `HAIER_NET_INIT` 默认值统一为 `report`，**包括 `--systemd`**；`apply` 必须在 unit 里显式写
+   `Environment=HAIER_NET_INIT=apply`。理由：生产冷启既然什么都不配，合并版在冷启时"顺手配网"
+   就是新增副作用，不能默认开启。
+2. `report` 模式发现漂移**不再阻断启动**（它什么都没改，不可能是启动失败的原因）；只有
+   `apply` 模式的失败才阻断。`apply` 未确认广播语义时仍以 rc=3 拒绝（原有闸门保留）。
+3. vendor 仍在 `AMENT_PREFIX_PATH` 末位，但**不是**因为"生产把它放首位会遮蔽安全节点"——
+   见 §6.4 的实测更正。
+
+### 6.4 关于 vendor 遮蔽的实测更正
+
+`vendor_1_0_52` 是**链接层**，没有 `share/ament_index/resource_index`（本轮复核 `release/layout` 与
+`layout_v2` 均为 0 命中）。而 `ament_index_python` 的包解析依赖该标记，所以：
+
+- **索引层不会遮蔽**：把 vendor 放首位，`get_package_share_directory('rgbd_calibration')` 仍然落到
+  候选 install（`test_resolve_priority.py` D2/D7 实测 count=0）；
+- **只有带标记的 vendor 才会接管**：同一测试用 colcon 风格（带标记）的合成 vendor 复现，
+  6 个包全部改为解析到 vendor（D3–D6，count=6）。
+
+因此候选把 vendor 放到末位是**防御性排序**（防止将来 vendor 重新构建后开始带标记），
+而不是"修掉了一个当前存在的遮蔽"。rework_v2 里"v1.0.52 压过合并构建"的表述属于**推断过度**，
+本轮据实测降级。真正需要担心的仍是 share 文件内容差异（两个 rgbd 文件已在 `layout_v2` 同步）。
+
+### 6.5 关闭与新增
+
+| 编号 | 状态 | 说明 |
+|---|---|---|
+| G-1 | **关闭** | 广播逻辑不在冷启链上；`start_codeup.bash` 全文已归档（§6） |
+| G-2 | 仍开 | eth1/eth0 的配置者：既不在两个入口脚本里，也不在 `eth2_ip_guard.service` 里，只能来自其它 unit/NetworkManager/人工。**需要一次只读的 `systemctl list-units` + `NetworkManager` 连接清单** |
+| G-3 | 仍开 | CAN bitrate 配置者（同上） |
+| G-4 | 仍开 | `ros_launch.service.d/` 下是否只有 `90-codeup.conf`；`eth1-static-ip.service` 内容 |
+| G-5 | 仍开 | G6 换 unit 必须与删除 drop-in 同一操作 |
+| G-6 | **新增** | `docking_server` 与 `dm_motor`（本机实跑底盘驱动，`src/aid-ros-driver/src/dm_motor/`）**都没有任何急停输入**（`grep -niE "estop|e_stop|chassis_stop"` = 0 命中）；只有 zlac 驱动与 `aid_pure_pursuit_shim_controller` 消费 `/e_stop`。见 `pre_g6_user_actions.md` A-4 |
+| G-7 | **新增** | 保压 180 s 若真为现场值，`dock_charging_holding_timeout` 只存在于候选 `robot_docking.yaml`；生产 yaml 的实际值本轮未取证（需 G7 只读 `ros2 param get`） |

@@ -6,6 +6,11 @@ StartLimitIntervalSec=0
 Type=simple
 User=root
 EnvironmentFile=
+# Network initialisation is OFF by default: the archived production entry
+# (start_codeup.bash) performed none, and eth2 is owned by eth2_ip_guard.service.
+# To opt in after the broadcast semantics are field-verified (U1-U6 in
+# docs/network_init_parity.md), uncomment the next line -- and only then:
+#Environment=HAIER_NET_INIT=apply
 # @HAIER_WS@ is rendered by scripts/install_systemd_units.bash.
 ExecStart=/bin/bash @HAIER_WS@/start_unified.bash --systemd
 Restart=on-failure

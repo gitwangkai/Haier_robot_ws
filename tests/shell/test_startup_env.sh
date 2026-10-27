@@ -237,7 +237,7 @@ else
   fail "T8: vendor position wrong: order=${order_out}"
 fi
 
-echo "== T9: a required network failure blocks the launch (non dry-run) =="
+echo "== T9: network mode defaults, report never blocks, apply requires root =="
 : > "${CALLS}"
 HAIER_WS="${WS}" \
 HAIER_INSTALL="${STUBS}/ws-install" \
@@ -264,15 +264,75 @@ HAIER_ROS2_BIN="${BIN}/ros2" \
 HAIER_NET_INIT=report \
 bash "${WS}/start_unified.bash" > "${SANDBOX}/block.txt" 2>&1
 block_rc=$?
-if [ "${block_rc}" -ne 0 ] && grep -q 'refusing to launch' "${SANDBOX}/block.txt"; then
-  pass "T9b: network drift blocks the launch and says why (rc=${block_rc})"
+# rework_v4: report mode changes nothing, so it must never be the reason a boot
+# fails. The run still stops - but later, at the "workspace not built" guard.
+if [ "${block_rc}" -ne 0 ] && grep -q 'workspace not built' "${SANDBOX}/block.txt" &&
+   ! grep -q 'network init failed' "${SANDBOX}/block.txt"; then
+  pass "T9b: report mode never blocks on the network; the run stops later at the install guard (rc=${block_rc})"
 else
-  fail "T9b: network drift did not block: rc=${block_rc}"
+  fail "T9b: report mode did not behave as a non-blocking observer: rc=${block_rc}"
 fi
 if grep -q '^ros2 ' "${CALLS}" 2>/dev/null; then
-  fail "T9b: a node was started despite the network block"
+  fail "T9b: a node was started despite no install tree"
 else
   pass "T9b: no node was started"
+fi
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "== T9c: apply mode without root is refused before it can write =="
+  : > "${CALLS}"
+  HAIER_WS="${WS}" \
+  HAIER_INSTALL="${STUBS}/ws-install" \
+  HAIER_ROS_SETUP="${STUBS}/ros_setup.bash" \
+  HAIER_WS_SETUP="${STUBS}/ws_setup.bash" \
+  HAIER_GUARD_SCRIPT="${STUBS}/eth2_ip_guard.bash" \
+  HAIER_PYTHON_BIN="${BIN}/ros2" \
+  HAIER_ROS2_BIN="${BIN}/ros2" \
+  HAIER_NET_INIT=apply \
+  bash "${WS}/start_unified.bash" > "${SANDBOX}/root.txt" 2>&1
+  root_rc=$?
+  if [ "${root_rc}" -ne 0 ] && grep -q 'requires root' "${SANDBOX}/root.txt"; then
+    pass "T9c: apply without root is refused (rc=${root_rc})"
+  else
+    fail "T9c: apply without root was not refused: rc=${root_rc}"
+  fi
+  if grep -qE '^(ip|and|systemctl) ' "${CALLS}" 2>/dev/null; then
+    fail "T9c: apply reached the network layer before the root check"
+  else
+    pass "T9c: no network command ran before the root check"
+  fi
+
+  echo "== T9d: an unset HAIER_NET_INIT defaults to report, not apply =="
+  : > "${CALLS}"
+  HAIER_WS="${WS}" \
+  HAIER_INSTALL="${STUBS}/ws-install" \
+  HAIER_ROS_SETUP="${STUBS}/ros_setup.bash" \
+  HAIER_WS_SETUP="${STUBS}/ws_setup.bash" \
+  HAIER_GUARD_SCRIPT="${STUBS}/eth2_ip_guard.bash" \
+  HAIER_PYTHON_BIN="${BIN}/ros2" \
+  HAIER_ROS2_BIN="${BIN}/ros2" \
+  bash "${WS}/start_unified.bash" > "${SANDBOX}/default.txt" 2>&1
+  if grep -q 'cold-boot network initialisation (mode=report)' "${SANDBOX}/default.txt"; then
+    pass "T9d: default mode is report in a manual (non-systemd) start"
+  else
+    fail "T9d: default mode was not report: $(grep -m1 'network initialisation (mode' "${SANDBOX}/default.txt")"
+  fi
+
+  echo "== T9e: --systemd alone no longer implies apply =="
+  : > "${CALLS}"
+  HAIER_WS="${WS}" \
+  HAIER_INSTALL="${STUBS}/ws-install" \
+  HAIER_ROS_SETUP="${STUBS}/ros_setup.bash" \
+  HAIER_WS_SETUP="${STUBS}/ws_setup.bash" \
+  HAIER_GUARD_SCRIPT="${STUBS}/eth2_ip_guard.bash" \
+  HAIER_PYTHON_BIN="${BIN}/ros2" \
+  HAIER_ROS2_BIN="${BIN}/ros2" \
+  bash "${WS}/start_unified.bash" --systemd > "${SANDBOX}/sysd.txt" 2>&1
+  if grep -q 'cold-boot network initialisation (mode=report)' "${SANDBOX}/sysd.txt"; then
+    pass "T9e: --systemd defaults to report (production parity: boot chain does no net init)"
+  else
+    fail "T9e: --systemd still implied apply: $(grep -m1 'network initialisation (mode' "${SANDBOX}/sysd.txt")"
+  fi
 fi
 
 echo
