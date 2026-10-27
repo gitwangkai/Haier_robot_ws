@@ -201,6 +201,23 @@ systemctl cat ros_launch.service | grep -c codeup   # 必须为 0
 
 ---
 
+## A-9 `FIELD`｜驱动/标定配置的现场只读 diff（rework_v6 item5）
+
+**目的**：证明候选里的 23 个驱动/标定文件与现机正在使用的值到底是"相同"还是"现场后来又调过"。
+本轮只做了离线归档（`docs/driver_config_inventory.md` + `docs/driver_config_manifest.tsv`，
+每个文件带 sha256），**没有**连机器人比对。
+
+**前置条件**：A-1 的只读 SSH 授权（同一次窗口即可，不额外开口子）。
+
+**命令**（全部只读，不覆盖任何文件）：`docs/driver_config_inventory.md` §2 的三步清单 + diff。
+
+**判读**：机上与候选哈希不同的文件 = 现场值，**以机上为准**；登记差异交用户决定是否回灌候选。
+任何情况下不得用仓库值覆盖机上 `config/odom_laser_calibration.yaml`。
+
+**风险**：无（只读）。回滚：不需要。谁做：现场 + 用户授权。
+
+---
+
 ## 汇总
 
 | 编号 | 类型 | 关闭哪个缺口 | 谁做 | 可否由 WorkBuddy 独立完成 |
@@ -213,3 +230,4 @@ systemctl cat ros_launch.service | grep -c codeup   # 必须为 0
 | A-6 | DECIDE | B3 syntorn | 用户 | 否（材料在用户/供应商手里） |
 | A-7 | BLOCK（G6 当天） | G-5 drop-in | 用户批准的执行者 | 否（生产操作未放行） |
 | A-8 | DECIDE | A-1/R-1/R-2 | 用户 + Codex | 否（不擅开 git 通道） |
+| A-9 | FIELD | 现场驱动配置差异（item5） | 现场 + 用户授权 | 授权后可（只读） |
