@@ -13,7 +13,10 @@
 // limitations under the License.
 
 #include "angles/angles.h"
+#include <chrono>
+#include <cmath>
 #include "opennav_docking/charging_hold_policy.hpp"
+#include "opennav_docking/charge_confirmation.hpp"
 #include "opennav_docking/docking_server.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
@@ -59,7 +62,7 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("dock_reverse_slowdown_dist", 0.20);
   declare_parameter("dock_charging_holding_enable", true);
   declare_parameter("dock_charging_holding_velocity", -0.015);
-  declare_parameter("dock_charging_holding_timeout", 0.0);
+  declare_parameter("dock_charging_holding_timeout", 180.0);
   declare_parameter("pre_dock_max_angle_deg", 10.0);
   declare_parameter("pre_dock_max_lateral_offset", 0.10);
 }
@@ -81,21 +84,71 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("max_retries", max_retries_);
   get_parameter("total_docking_timeout", total_docking_timeout_);
   get_parameter("max_contact_travel", max_contact_travel_);
+  battery_evidence_.reset();
 
   battery_sub_ = this->create_subscription<sensor_msgs::msg::BatteryState>(
     "battery_state", 1,
     [this](const sensor_msgs::msg::BatteryState::SharedPtr msg) {
       std::lock_guard<std::mutex> b_lock(battery_mutex_);
       latest_battery_state_ = msg;
+      const auto & stamp = msg->header.stamp;
+      const double age = BatteryStatePolicy::sourceAge(stamp.sec, stamp.nanosec, now().nanoseconds());
+      const std::int64_t source_id = age >= 0.0 ?
+        static_cast<std::int64_t>(stamp.sec) * 1000000000LL + stamp.nanosec : -1;
+      battery_evidence_.update(msg->charge, msg->present, age,
+        BatteryStatePolicy::Clock::now(), source_id);
     });
 
   goal_sub_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
     "goal_pose", rclcpp::SystemDefaultsQoS(),
     [this](const geometry_msgs::msg::PoseStamped::SharedPtr /*msg*/) {
-      if (opennav_docking::hold_policy::ShouldYieldOnNewGoal(charging_holding_active_)) {
-        RCLCPP_INFO(get_logger(), "New navigation goal received on goal_pose. Stopping dock holding to yield cmd_vel.");
-        stopChargingHolding();
+      // yieldChargingHolding checks the latch under its mutex; do not read it
+      // here concurrently with the timer/action worker.
+      yieldChargingHolding();
+    });
+
+  {
+    std::lock_guard<std::mutex> h_lock(holding_mutex_);
+    motion_safety_ = MotionSafety{};
+    hold_ownership_ = HoldOwnership{};
+  }
+  e_stop_sub_ = this->create_subscription<std_msgs::msg::Int32>(
+    "/e_stop", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
+    std::bind(&DockingServer::eStopCallback, this, _1));
+
+  // Direct Action clients need not publish goal_pose. Observe their actual
+  // action status as well as the chassis' real remote-control input.
+  std::size_t navigation_index = 0;
+  for (const auto * topic : {"navigate_to_pose/_action/status", "navigate_through_poses/_action/status"}) {
+    const auto index = navigation_index++;
+    navigation_status_subs_.push_back(this->create_subscription<action_msgs::msg::GoalStatusArray>(
+      topic, rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
+      [this, index](const action_msgs::msg::GoalStatusArray::SharedPtr statuses) {
+        bool active = false;
+        for (const auto & status : statuses->status_list) {
+          if (status.status == action_msgs::msg::GoalStatus::STATUS_ACCEPTED ||
+            status.status == action_msgs::msg::GoalStatus::STATUS_EXECUTING ||
+            status.status == action_msgs::msg::GoalStatus::STATUS_CANCELING)
+          {
+            active = true;
+            break;
+          }
+        }
+        {
+          std::lock_guard<std::mutex> h_lock(holding_mutex_);
+          hold_ownership_.navigationEvent(index, active);
+        }
+        if (active) {yieldChargingHolding();}
+      }));
+  }
+  remote_cmd_sub_ = this->create_subscription<geometry_msgs::msg::Twist>(
+    "cmd_vel_remote_ctrl_safe", rclcpp::QoS(10),
+    [this](const geometry_msgs::msg::Twist::SharedPtr) {
+      {
+        std::lock_guard<std::mutex> h_lock(holding_mutex_);
+        hold_ownership_.remoteEvent();
       }
+      yieldChargingHolding();
     });
 
   get_parameter("base_frame", base_frame_);
@@ -113,6 +166,12 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("dock_charging_holding_enable", dock_charging_holding_enable_);
   get_parameter("dock_charging_holding_velocity", dock_charging_holding_velocity_);
   get_parameter("dock_charging_holding_timeout", dock_charging_holding_timeout_);
+  if (!std::isfinite(dock_charging_holding_velocity_) ||
+    !std::isfinite(dock_charging_holding_timeout_) || dock_charging_holding_timeout_ <= 0.0)
+  {
+    RCLCPP_ERROR(get_logger(), "Holding velocity must be finite and timeout must be finite and positive");
+    return nav2_util::CallbackReturn::FAILURE;
+  }
   get_parameter("pre_dock_max_angle_deg", pre_dock_max_angle_deg_);
   get_parameter("pre_dock_max_lateral_offset", pre_dock_max_lateral_offset_);
 
@@ -270,6 +329,9 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   callback_group_executor_.reset();
   battery_sub_.reset();
   goal_sub_.reset();
+  e_stop_sub_.reset();
+  navigation_status_subs_.clear();
+  remote_cmd_sub_.reset();
   return nav2_util::CallbackReturn::SUCCESS;
 }
 
@@ -282,7 +344,7 @@ DockingServer::on_shutdown(const rclcpp_lifecycle::State &)
 
 template<typename ActionT>
 void DockingServer::getPreemptedGoalIfRequested(
-  typename std::shared_ptr<const typename ActionT::Goal> goal,
+  typename std::shared_ptr<const typename ActionT::Goal> & goal,
   const std::unique_ptr<nav2_util::SimpleActionServer<ActionT>> & action_server)
 {
   if (action_server->is_preempt_requested()) {
@@ -321,7 +383,6 @@ void DockingServer::dockRobot()
   action_start_time_ = this->now();
   rclcpp::Rate loop_rate(controller_frequency_);
 
-  auto goal = docking_action_server_->get_current_goal();
   auto result = std::make_shared<DockRobot::Result>();
   result->success = false;
 
@@ -330,12 +391,28 @@ void DockingServer::dockRobot()
     return;
   }
 
+  auto goal = docking_action_server_->get_current_goal();
+  if (!goal) {
+    publishZeroVelocity();
+    docking_action_server_->terminate_all(result);
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> h_lock(holding_mutex_);
+    action_safety_generation_ = motion_safety_.generation();
+  }
+
   if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot")) {
     docking_action_server_->terminate_all();
     return;
   }
 
   getPreemptedGoalIfRequested(goal, docking_action_server_);
+  if (!goal) {
+    publishZeroVelocity();
+    docking_action_server_->terminate_all(result);
+    return;
+  }
   Dock * dock{nullptr};
   num_retries_ = 0;
   bool pile_opened = false;
@@ -365,6 +442,7 @@ void DockingServer::dockRobot()
   };
 
   try {
+    requireMotionAllowed();
     // Check low battery right at start
     if (checkLowBatteryAbort()) {
       return;
@@ -634,15 +712,29 @@ void DockingServer::dockRobot()
       }
 
       if (charge_ok) {
+        requireMotionAllowed();
+        if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+          checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+        {
+          stopChargingHolding();
+          publishZeroVelocity();
+          result->success = false;
+          stashDockData(goal->use_dock_id, dock, false);
+          if (!goal->use_dock_id) {dock = nullptr;}
+          docking_action_server_->terminate_all(result);
+          SetApriltagDetector(false);
+          return;
+        }
         RCLCPP_INFO(get_logger(), "Robot confirmed charging on attempt %d! Docking SUCCEEDED.", attempt);
-        result->success = true;
         result->num_retries = num_retries_;
-        stashDockData(goal->use_dock_id, dock, true);
         if (dock_charging_holding_enable_) {
           startChargingHolding();
         } else {
           publishZeroVelocity();
         }
+        stashDockData(goal->use_dock_id, dock, true);
+        if (!goal->use_dock_id) {dock = nullptr;}
+        result->success = true;
         docking_action_server_->succeeded_current(result);
         SetApriltagDetector(false);
         docking_cycle_succeeded = true;
@@ -724,6 +816,8 @@ void DockingServer::dockRobot()
   }
 
   // Store dock state for later undocking and delete temp dock, if applicable
+  result->success = false;
+  stopChargingHolding();
   if (pile_opened) closePile();
   stashDockData(goal->use_dock_id, dock, false);
   result->num_retries = num_retries_;
@@ -839,7 +933,7 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
       }
     }
 
-    vel_publisher_->publish(command);
+    publishMotionCommand(command);
 
     if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
@@ -892,7 +986,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
       }
     }
 
-    vel_publisher_->publish(command);
+    publishMotionCommand(command);
 
     if (this->now() - start > timeout) {
       throw opennav_docking_core::FailedToControl("Timed out rotating to dock");
@@ -949,7 +1043,7 @@ void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & doc
       }
     }
 
-    vel_publisher_->publish(command);
+    publishMotionCommand(command);
 
     if (this->now() - start > timeout) {
       RCLCPP_WARN(get_logger(), "Timed out rotating to face dock, continuing with current heading");
@@ -1088,7 +1182,7 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
       }
     }
 
-    vel_publisher_->publish(command);
+    publishMotionCommand(command);
 
     if (this->now() - start > timeout) {
       publishZeroVelocity();
@@ -1453,7 +1547,7 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     }
 
     last_omega = command.angular.z;
-    vel_publisher_->publish(command);
+    publishMotionCommand(command);
 
     if (this->now() - start > timeout) {
       publishZeroVelocity();
@@ -1473,37 +1567,28 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
 bool DockingServer::waitForCharge(Dock * dock)
 {
+  requireMotionAllowed();
+  if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+    checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+  {
+    stopChargingHolding();
+    publishZeroVelocity();
+    return false;
+  }
   if (dock_charging_holding_enable_) {
     startChargingHolding();
   } else {
     publishZeroVelocity();
   }
-  rclcpp::Rate loop_rate(controller_frequency_);
-  auto start = this->now();
-  auto timeout = rclcpp::Duration::from_seconds(wait_charge_timeout_);
-  int stable_charge_cycles = 0;
-  const int required_charge_cycles = 12;  // 1.2s continuous stable feedback
+  rclcpp::WallRate loop_rate(controller_frequency_);
+  const auto start = std::chrono::steady_clock::now();
+  opennav_docking::ChargeConfirmation confirmation;
 
   RCLCPP_INFO(get_logger(), "Waiting for confirmed continuous BMS charging feedback (timeout: %.1fs)...", wait_charge_timeout_);
 
   while (rclcpp::ok()) {
+    requireMotionAllowed();
     publishDockingFeedback(DockRobot::Feedback::WAIT_FOR_CHARGE);
-
-    if (dock->plugin->isCharging()) {
-      stable_charge_cycles++;
-      if (stable_charge_cycles >= required_charge_cycles) {
-        RCLCPP_INFO(
-          get_logger(),
-          "Continuous stable charging confirmed by BMS feedback (%d cycles, ~1.2s)! Docking SUCCESS.",
-          stable_charge_cycles);
-        return true;
-      }
-    } else {
-      if (stable_charge_cycles > 0) {
-        RCLCPP_WARN(get_logger(), "Charging feedback dropped (was stable for %d cycles), resetting check", stable_charge_cycles);
-      }
-      stable_charge_cycles = 0;
-    }
 
     if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
       checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
@@ -1513,7 +1598,21 @@ bool DockingServer::waitForCharge(Dock * dock)
       return false;
     }
 
-    if (this->now() - start > timeout) {
+    const auto evidence = battery_evidence_.snapshot();
+    if (confirmation.observe(dock->plugin->isCharging() && evidence.charging, evidence.generation)) {
+      requireMotionAllowed();
+      if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+        checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+      {
+        stopChargingHolding();
+        publishZeroVelocity();
+        return false;
+      }
+      RCLCPP_INFO(get_logger(), "Distinct fresh BMS samples span at least 1.2 seconds");
+      return true;
+    }
+
+    if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() > wait_charge_timeout_) {
       stopChargingHolding();
       publishZeroVelocity();
       RCLCPP_WARN(get_logger(), "Timed out waiting for verified continuous charge after %.1fs", wait_charge_timeout_);
@@ -1566,7 +1665,7 @@ bool DockingServer::backOffFromDock(double distance)
     double remaining = distance - traveled;
     cmd.linear.x = std::clamp(0.20 * remaining, 0.035, 0.080);
     cmd.angular.z = 0.0;
-    vel_publisher_->publish(cmd);
+    publishMotionCommand(cmd);
 
     loop_rate.sleep();
   }
@@ -1613,7 +1712,7 @@ bool DockingServer::backAwayFromDockFacing(double distance)
     double remaining = distance - traveled;
     cmd.linear.x = -std::clamp(0.20 * remaining, 0.035, 0.080);
     cmd.angular.z = 0.0;
-    vel_publisher_->publish(cmd);
+    publishMotionCommand(cmd);
 
     loop_rate.sleep();
   }
@@ -1650,7 +1749,7 @@ bool DockingServer::resetApproach(const geometry_msgs::msg::PoseStamped & stagin
       command.angular.z = 0.0;
     }
 
-    vel_publisher_->publish(command);
+    publishMotionCommand(command);
 
     if (this->now() - start > timeout) {
       throw opennav_docking_core::FailedToControl("Timed out resetting dock approach");
@@ -1699,9 +1798,8 @@ void DockingServer::undockRobot()
   std::lock_guard<std::mutex> lock(*mutex_);
   stopChargingHolding();
   action_start_time_ = this->now();
-  rclcpp::Rate loop_rate(controller_frequency_);
+  rclcpp::WallRate loop_rate(controller_frequency_);
 
-  auto goal = undocking_action_server_->get_current_goal();
   auto result = std::make_shared<UndockRobot::Result>();
   result->success = false;
 
@@ -1710,14 +1808,47 @@ void DockingServer::undockRobot()
     return;
   }
 
+  auto goal = undocking_action_server_->get_current_goal();
+  if (!goal) {
+    publishZeroVelocity();
+    undocking_action_server_->terminate_all(result);
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> h_lock(holding_mutex_);
+    action_safety_generation_ = motion_safety_.generation();
+  }
+
   if (checkAndWarnIfCancelled(undocking_action_server_, "undock_robot")) {
+    publishZeroVelocity();
     undocking_action_server_->terminate_all(result);
     return;
   }
 
   getPreemptedGoalIfRequested(goal, undocking_action_server_);
+  if (!goal) {
+    publishZeroVelocity();
+    undocking_action_server_->terminate_all(result);
+    return;
+  }
+
+  auto cancelled = [this, &result]() {
+    requireMotionAllowed();
+    if (checkAndWarnIfCancelled(undocking_action_server_, "undock_robot") ||
+      checkAndWarnIfPreempted(undocking_action_server_, "undock_robot"))
+    {
+      publishZeroVelocity();
+      undocking_action_server_->terminate_all(result);
+      return true;
+    }
+    return false;
+  };
 
   try {
+    if (cancelled()) {return;}
+    if (!std::isfinite(goal->max_undocking_time) || goal->max_undocking_time <= 0.0) {
+      throw opennav_docking_core::FailedToControl("Invalid max_undocking_time");
+    }
     // Get dock plugin information from request or docked state, reset state.
     std::string dock_type = curr_dock_type_;
     if (!goal->dock_type.empty()) {
@@ -1735,24 +1866,28 @@ void DockingServer::undockRobot()
     // 1. 先关闭充电桩电源 (若启用桩控)
     if (enable_pile_control_) {
       if (!closePile()) {
-        RCLCPP_WARN(get_logger(), "close_pile 失败，仍继续离开");
+        throw opennav_docking_core::FailedToControl("Failed to close charge pile before undocking");
       }
     }
 
     // 2. 禁用充电
-    rclcpp::Time disable_start = this->now();
+    const auto disable_start = std::chrono::steady_clock::now();
     while (rclcpp::ok() && !dock->disableCharging()) {
-      if ((this->now() - disable_start).seconds() > 5.0) {
-        RCLCPP_WARN(get_logger(), "disableCharging timed out, proceeding with undock anyway");
-        break;
+      if (cancelled()) {return;}
+      if (std::chrono::duration<double>(std::chrono::steady_clock::now() - disable_start).count() > 5.0) {
+        throw opennav_docking_core::FailedToControl("disableCharging timed out");
       }
       loop_rate.sleep();
     }
+    if (!rclcpp::ok()) {
+      throw opennav_docking_core::FailedToControl("Shutdown during disableCharging");
+    }
+    if (cancelled()) {return;}
 
     // 3. 严格直线纯平稳前进 undock_distance_ (0.20m)，绝不旋转，消灭卡在膨胀层问题
     geometry_msgs::msg::PoseStamped start_pose = getRobotPoseInFrame(fixed_frame_);
-    rclcpp::Time loop_start = this->now();
-    const auto timeout = rclcpp::Duration::from_seconds(goal->max_undocking_time);
+    const auto loop_start = std::chrono::steady_clock::now();
+    const double timeout = goal->max_undocking_time;
 
     RCLCPP_INFO(
       get_logger(),
@@ -1760,18 +1895,12 @@ void DockingServer::undockRobot()
       undock_distance_);
 
     while (rclcpp::ok()) {
-      if (this->now() - loop_start > timeout) {
+      if (std::chrono::duration<double>(std::chrono::steady_clock::now() - loop_start).count() > timeout) {
         publishZeroVelocity();
         throw opennav_docking_core::FailedToControl("Undocking timed out");
       }
 
-      if (checkAndWarnIfCancelled(undocking_action_server_, "undock_robot") ||
-        checkAndWarnIfPreempted(undocking_action_server_, "undock_robot"))
-      {
-        publishZeroVelocity();
-        undocking_action_server_->terminate_all(result);
-        return;
-      }
+      if (cancelled()) {return;}
 
       geometry_msgs::msg::PoseStamped current_pose = getRobotPoseInFrame(fixed_frame_);
       double traveled = std::hypot(
@@ -1786,21 +1915,21 @@ void DockingServer::undockRobot()
           traveled, undock_distance_);
 
         // 验证停止充电，给 BMS 状态最多 2.0 秒的更新窗口
-        rclcpp::Time stop_wait_start = this->now();
+        const auto stop_wait_start = std::chrono::steady_clock::now();
         bool stopped = dock->hasStoppedCharging();
-        while (!stopped && (this->now() - stop_wait_start).seconds() < 2.0 && rclcpp::ok()) {
+        while (!stopped && rclcpp::ok() &&
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - stop_wait_start).count() < 2.0)
+        {
+          if (cancelled()) {return;}
           loop_rate.sleep();
           stopped = dock->hasStoppedCharging();
         }
+        if (cancelled()) {return;}
 
-        if (!stopped) {
-          RCLCPP_WARN(
-            get_logger(),
-            "Robot reached %.2fm undock distance, but BMS charge state has not dropped yet; assuming detached.",
-            undock_distance_);
-        } else {
-          RCLCPP_INFO(get_logger(), "Robot undocked and verified charging stopped!");
+        if (!stopped || !rclcpp::ok()) {
+          throw opennav_docking_core::FailedToControl("BMS did not verify charging stopped after undocking");
         }
+        RCLCPP_INFO(get_logger(), "Robot undocked and verified charging stopped!");
 
         result->success = true;
         curr_dock_type_.clear();
@@ -1814,7 +1943,7 @@ void DockingServer::undockRobot()
       double remaining = undock_distance_ - traveled;
       command.linear.x = std::clamp(0.25 * remaining, 0.035, 0.060);
       command.angular.z = 0.0;
-      vel_publisher_->publish(command);
+      publishMotionCommand(command);
 
       loop_rate.sleep();
     }
@@ -1850,7 +1979,42 @@ geometry_msgs::msg::PoseStamped DockingServer::getRobotPoseInFrame(const std::st
 
 void DockingServer::publishZeroVelocity()
 {
-  vel_publisher_->publish(geometry_msgs::msg::Twist());
+  if (vel_publisher_ && vel_publisher_->is_activated()) {
+    vel_publisher_->publish(geometry_msgs::msg::Twist());
+  }
+}
+
+void DockingServer::eStopCallback(const std_msgs::msg::Int32::SharedPtr msg)
+{
+  std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  motion_safety_.event(msg->data);
+  if (msg->data != 0) {
+    charging_holding_active_ = false;
+    publishZeroVelocity();
+  }
+}
+
+void DockingServer::requireMotionAllowed()
+{
+  std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  if (!motion_safety_.allows(action_safety_generation_)) {
+    publishZeroVelocity();
+    throw opennav_docking_core::FailedToControl("Emergency stop active, unknown or action interrupted");
+  }
+}
+
+void DockingServer::publishMotionCommand(const geometry_msgs::msg::Twist & command)
+{
+  std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  if (!motion_safety_.allows(action_safety_generation_) ||
+    !std::isfinite(command.linear.x) || !std::isfinite(command.angular.z))
+  {
+    publishZeroVelocity();
+    throw opennav_docking_core::FailedToControl("Emergency stop active, unknown or action interrupted");
+  }
+  if (vel_publisher_ && vel_publisher_->is_activated()) {
+    vel_publisher_->publish(command);
+  }
 }
 
 void DockingServer::startChargingHolding()
@@ -1859,8 +2023,12 @@ void DockingServer::startChargingHolding()
   if (!dock_charging_holding_enable_) {
     return;
   }
+  if (!motion_safety_.allows(action_safety_generation_) || hold_ownership_.blocked()) {
+    publishZeroVelocity();
+    throw opennav_docking_core::FailedToControl("Cannot start holding after emergency stop");
+  }
   charging_holding_active_ = true;
-  charging_holding_start_time_ = this->now();
+  charging_holding_start_time_ = std::chrono::steady_clock::now();
   RCLCPP_INFO(
     get_logger(),
     "Active dock holding enabled: maintaining continuous contact pressure (vx=%.3f m/s, timeout=%.1fs) to prevent wheel release",
@@ -1877,17 +2045,37 @@ void DockingServer::stopChargingHolding()
   }
 }
 
+void DockingServer::yieldChargingHolding()
+{
+  std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  if (charging_holding_active_) {
+    motion_safety_.revoke();
+    charging_holding_active_ = false;
+    publishZeroVelocity();
+  }
+}
+
 void DockingServer::chargingHoldingLoop()
 {
   double vx = 0.0;
   {
     std::lock_guard<std::mutex> h_lock(holding_mutex_);
 
+    if (!motion_safety_.allows(action_safety_generation_) || hold_ownership_.blocked()) {
+      if (charging_holding_active_) {
+        motion_safety_.revoke();  // preserve revocation if timer beats the event callback's yield
+        charging_holding_active_ = false;
+        publishZeroVelocity();
+      }
+      return;
+    }
+
     // The whole timer decision - stop/expire/keep pressing and the signed
     // velocity - lives in opennav_docking::hold_policy, so a host test drives
     // this branch (tests/regression/test_dock_outcome_policy.cpp). timeout <= 0.0
     // means "no timeout", never "expired immediately".
-    const double elapsed = (this->now() - charging_holding_start_time_).seconds();
+    const double elapsed = std::chrono::duration<double>(
+      std::chrono::steady_clock::now() - charging_holding_start_time_).count();
     const auto tick = opennav_docking::hold_policy::HoldingTick(
       charging_holding_active_, dock_charging_holding_timeout_, elapsed,
       dock_charging_holding_velocity_, dock_backwards_);
@@ -1898,19 +2086,21 @@ void DockingServer::chargingHoldingLoop()
           get_logger(),
           "Dock charging holding timeout reached (%.1fs). Stopping holding pressure.",
           dock_charging_holding_timeout_);
+        motion_safety_.revoke();
         charging_holding_active_ = false;
         publishZeroVelocity();
       }
       return;
     }
     vx = tick.vx;
-  }
-
-  geometry_msgs::msg::Twist cmd;
-  cmd.linear.x = vx;
-  cmd.angular.z = 0.0;
-  if (vel_publisher_ && vel_publisher_->is_activated()) {
-    vel_publisher_->publish(cmd);
+    // Serialize the actual publish with stopChargingHolding(): once stop has
+    // returned, an older timer tick must not publish a stale nonzero command.
+    geometry_msgs::msg::Twist cmd;
+    cmd.linear.x = vx;
+    cmd.angular.z = 0.0;
+    if (vel_publisher_ && vel_publisher_->is_activated()) {
+      vel_publisher_->publish(cmd);
+    }
   }
 }
 
@@ -1926,9 +2116,31 @@ void DockingServer::publishDockingFeedback(uint16_t state)
 rcl_interfaces::msg::SetParametersResult
 DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> parameters)
 {
-  std::lock_guard<std::mutex> lock(*mutex_);
-
   rcl_interfaces::msg::SetParametersResult result;
+  // Actions hold mutex_ while executing. Blocking this default-group callback
+  // would also starve e-stop, BMS and ownership subscriptions in that group.
+  std::unique_lock<std::mutex> lock(*mutex_, std::try_to_lock);
+  if (!lock.owns_lock()) {
+    result.successful = false;
+    result.reason = "Docking action is active; retry parameter update when idle";
+    return result;
+  }
+  // Validate the whole batch before applying any item, so a rejected update
+  // cannot leave a partially changed local parameter cache.
+  for (const auto & parameter : parameters) {
+    if (parameter.get_type() == ParameterType::PARAMETER_DOUBLE) {
+      const auto & name = parameter.get_name();
+      const double value = parameter.as_double();
+      if (!std::isfinite(value) ||
+        ((name == "dock_charging_holding_timeout" || name == "controller_frequency" ||
+        name == "undock_distance" || name == "wait_charge_timeout") && value <= 0.0))
+      {
+        result.successful = false;
+        result.reason = "Nonfinite parameter or nonpositive safety timeout/distance/frequency";
+        return result;
+      }
+    }
+  }
   for (auto parameter : parameters) {
     const auto & type = parameter.get_type();
     const auto & name = parameter.get_name();

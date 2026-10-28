@@ -1,5 +1,10 @@
 # 脱桩阶段、超时与速度所有权（rework_v6 item3）
 
+> 更新（Codex，2026-10-27）：下文保留的是 rework_v6 历史契约，关桩失败继续、禁充超时继续、
+> BMS 未停止仍成功等行为已改为失败；取消覆盖新增等待阶段，期限改用单调时钟。
+> 新实现与方法夹具证据见 [LOCAL_SAFETY_20261027.md](LOCAL_SAFETY_20261027.md)。
+> 不得按历史表格判断当前候选已通过或仍保留旧成功判据。
+
 状态：客户端决策**行为已测**（`tests/regression/test_dock_outcome_policy.cpp`，45 断言驱动
 `ClassifyUndockCall` 取消矩阵与保压定时器）；服务端阶段/所有权为**源码级契约已固定**
 （`tests/shell/test_undock_stages.py`，26 断言），ROS 图上的实际执行 UNTESTED，见 §5。

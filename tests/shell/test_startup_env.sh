@@ -62,6 +62,20 @@ STUB_RRT=1
 EOF
 
 echo "== T1: syntax =="
+echo "== T0: systemd cannot bypass required network checks =="
+for bypass in skip off; do
+  if [ "${bypass}" = skip ]; then
+    bypass_out="$(HAIER_NET_INIT=report bash "${WS}/start_unified.bash" --systemd --skip-net 2>&1)"
+  else
+    bypass_out="$(HAIER_NET_INIT=off bash "${WS}/start_unified.bash" --systemd 2>&1)"
+  fi
+  bypass_rc=$?
+  if [ "${bypass_rc}" -ne 0 ] && printf '%s' "${bypass_out}" | grep -q 'systemd requires network checks'; then
+    pass "systemd rejects ${bypass} network-check bypass"
+  else
+    fail "systemd did not reject ${bypass} network-check bypass"
+  fi
+done
 for script in \
   "${WS}/start_unified.bash" \
   "${WS}/scripts/haier_env.bash" \

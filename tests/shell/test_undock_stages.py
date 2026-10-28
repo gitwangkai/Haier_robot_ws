@@ -50,9 +50,9 @@ check("undock entry stops charging holding first (hold tick loses cmd_vel before
       undock.lstrip().startswith("void DockingServer::undockRobot()") and
       re.search(r"undockRobot\(\)\s*\{[^}]*stopChargingHolding\(\);", undock, re.S) is not None)
 check("disableCharging retry loop is capped at 5.0 s",
-      re.search(r"disable_start\)\.seconds\(\) > 5\.0", undock) is not None)
-check("disableCharging timeout proceeds with WARN (does not fail the undock)",
-      "disableCharging timed out, proceeding with undock anyway" in undock)
+      "steady_clock::now() - disable_start).count() > 5.0" in undock)
+check("disableCharging timeout aborts rather than moving anyway",
+      'throw opennav_docking_core::FailedToControl("disableCharging timed out")' in undock)
 check("strict straight-line exit: angular.z is hard 0.0",
       "command.angular.z = 0.0;" in undock)
 check("exit speed is clamped to the documented 0.035..0.060 m/s band",
@@ -63,9 +63,9 @@ check("timeout path flushes zero velocity BEFORE reporting failure",
 check("cancel/preempt path flushes zero velocity and terminates all goals",
       re.search(r"publishZeroVelocity\(\);\s*\n\s*undocking_action_server_->terminate_all", undock) is not None)
 check("success path verifies BMS charge stop within a 2.0 s window",
-      "(this->now() - stop_wait_start).seconds() < 2.0" in undock)
-check("BMS not yet stopped degrades to WARN, not failure",
-      "assuming detached" in undock)
+      "steady_clock::now() - stop_wait_start).count() < 2.0" in undock)
+check("unverified BMS stop fails the action",
+      'throw opennav_docking_core::FailedToControl("BMS did not verify charging stopped after undocking")' in undock)
 check("success path flushes zero velocity and succeeds the action",
       re.search(r"publishZeroVelocity\(\);\s*\n\s*undocking_action_server_->succeeded_current", undock) is not None)
 check("catch fallthrough flushes zero velocity and terminates the current goal",

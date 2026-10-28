@@ -26,7 +26,7 @@ void SimpleChargingDock::configure(
 {
   name_ = name;
   tf2_buffer_ = tf;
-  is_charging_ = false;
+  battery_state_.reset();
   node_ = parent.lock();
   if (!node_) {
     throw std::runtime_error{"Failed to lock node"};
@@ -57,6 +57,8 @@ void SimpleChargingDock::configure(
   // Charging threshold from BatteryState message
   nav2_util::declare_parameter_if_not_declared(
     node_, name + ".charging_threshold", rclcpp::ParameterValue(0.5));
+  nav2_util::declare_parameter_if_not_declared(
+    node_, name + ".battery_state_timeout", rclcpp::ParameterValue(3.0));
 
   // Optionally determine if docked via stall detection using joint_states
   nav2_util::declare_parameter_if_not_declared(
@@ -91,6 +93,9 @@ void SimpleChargingDock::configure(
   node_->get_parameter(name + ".external_detection_rotation_roll", roll);
   external_detection_rotation_.setEuler(pitch, roll, yaw);
   node_->get_parameter(name + ".charging_threshold", charging_threshold_);
+  double battery_state_timeout;
+  node_->get_parameter(name + ".battery_state_timeout", battery_state_timeout);
+  battery_state_.configure(battery_state_timeout, charging_threshold_);
   node_->get_parameter(name + ".stall_velocity_threshold", stall_velocity_threshold_);
   node_->get_parameter(name + ".stall_effort_threshold", stall_effort_threshold_);
   node_->get_parameter(name + ".docking_threshold", docking_threshold_);
@@ -107,7 +112,15 @@ void SimpleChargingDock::configure(
     battery_sub_ = node_->create_subscription<sensor_msgs::msg::BatteryState>(
       "battery_state", 1,
       [this](const sensor_msgs::msg::BatteryState::SharedPtr state) {
-        is_charging_ = state->charge > charging_threshold_;
+        const auto & stamp = state->header.stamp;
+        const double age = BatteryStatePolicy::sourceAge(
+          stamp.sec, stamp.nanosec, node_->now().nanoseconds());
+        const std::int64_t source_id = age >= 0.0 ?
+          static_cast<std::int64_t>(stamp.sec) * 1000000000LL + stamp.nanosec : -1;
+        // Preserve the deployed BMS convention: charge carries positive
+        // charging current. Do not silently switch this protocol to current.
+        battery_state_.update(state->charge, state->present, age,
+          BatteryStatePolicy::Clock::now(), source_id);
       });
   }
 
@@ -253,7 +266,7 @@ bool SimpleChargingDock::isDocked()
 {
   if (use_battery_status_) {
     // When battery status monitoring is enabled, docking requires verified electrical charging
-    return is_charging_;
+    return battery_state_.isCharging();
   }
 
   if (joint_state_sub_) {
@@ -286,7 +299,7 @@ bool SimpleChargingDock::isDocked()
 
 bool SimpleChargingDock::isCharging()
 {
-  return use_battery_status_ ? is_charging_ : isDocked();
+  return use_battery_status_ ? battery_state_.isCharging() : isDocked();
 }
 
 bool SimpleChargingDock::disableCharging()
@@ -296,7 +309,7 @@ bool SimpleChargingDock::disableCharging()
 
 bool SimpleChargingDock::hasStoppedCharging()
 {
-  return !isCharging();
+  return use_battery_status_ ? battery_state_.hasStoppedCharging() : !isDocked();
 }
 
 void SimpleChargingDock::jointStateCallback(const sensor_msgs::msg::JointState::SharedPtr state)

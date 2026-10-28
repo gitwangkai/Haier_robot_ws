@@ -34,7 +34,8 @@
 # Any other value is a hard error: there is no "fall back to something reasonable"
 # for host networking. The default is "report" in every mode, including --systemd,
 # because the production cold boot performs no network initialisation and this
-# entry must not invent one. report mode can never block a boot.
+# entry must not invent one. Required-check failures still block a real start.
+# Non-dry-run systemd starts may not bypass checks with off/--skip-net.
 #
 # Failure policy (G2 rework_v2, narrowed in rework_v4, RESTORED in rework_v6)
 # ---------------------------------------------------------------------------
@@ -105,6 +106,11 @@ case "${NET_MODE_REQUESTED}" in
     usage "invalid HAIER_NET_INIT='${NET_MODE_REQUESTED}' (accepted: report|apply|off); refusing to start"
     ;;
 esac
+
+if [ "${SYSTEMD_MODE}" = "1" ] && [ "${DRY_RUN}" = "0" ] &&
+   { [ "${SKIP_NET}" = "1" ] || [ "${NET_MODE}" = "off" ]; }; then
+  fail "systemd requires network checks; --skip-net and HAIER_NET_INIT=off are not permitted"
+fi
 
 if [ "${SKIP_NET}" = "1" ]; then
   step 2 "network initialisation skipped by --skip-net (HAIER_NET_INIT=${NET_MODE_REQUESTED:-unset})"

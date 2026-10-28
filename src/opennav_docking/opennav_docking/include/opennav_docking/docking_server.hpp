@@ -19,6 +19,7 @@
 #include <memory>
 #include <string>
 #include <mutex>
+#include <chrono>
 
 #include "rclcpp/rclcpp.hpp"
 #include "nav2_util/lifecycle_node.hpp"
@@ -35,6 +36,11 @@
 #include "std_srvs/srv/trigger.hpp"
 #include "std_srvs/srv/set_bool.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
+#include "std_msgs/msg/int32.hpp"
+#include "opennav_docking/motion_safety.hpp"
+#include "opennav_docking/battery_state_policy.hpp"
+#include "action_msgs/msg/goal_status_array.hpp"
+#include "opennav_docking/hold_ownership.hpp"
 
 namespace opennav_docking
 {
@@ -144,7 +150,7 @@ public:
    */
   template<typename ActionT>
   void getPreemptedGoalIfRequested(
-    typename std::shared_ptr<const typename ActionT::Goal> goal,
+    typename std::shared_ptr<const typename ActionT::Goal> & goal,
     const std::unique_ptr<nav2_util::SimpleActionServer<ActionT>> & action_server);
 
   /**
@@ -218,7 +224,11 @@ protected:
   bool backAwayFromDockFacing(double distance);
   void startChargingHolding();
   void stopChargingHolding();
+  void yieldChargingHolding();
   void chargingHoldingLoop();
+  void eStopCallback(const std_msgs::msg::Int32::SharedPtr msg);
+  void requireMotionAllowed();
+  void publishMotionCommand(const geometry_msgs::msg::Twist & command);
   /**
    * @brief Main action callback method to complete docking request
    */
@@ -290,11 +300,17 @@ protected:
   // Charging station contact holding settings (回充成功后充电桩保压顶紧)
   bool dock_charging_holding_enable_{true};
   double dock_charging_holding_velocity_{-0.015};
-  double dock_charging_holding_timeout_{0.0};
+  double dock_charging_holding_timeout_{180.0};
   bool charging_holding_active_{false};
-  rclcpp::Time charging_holding_start_time_;
+  std::chrono::steady_clock::time_point charging_holding_start_time_;
   rclcpp::TimerBase::SharedPtr charging_holding_timer_;
   std::mutex holding_mutex_;
+  MotionSafety motion_safety_;
+  HoldOwnership hold_ownership_;
+  std::uint64_t action_safety_generation_{0};
+  rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr e_stop_sub_;
+  std::vector<rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr> navigation_status_subs_;
+  rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr remote_cmd_sub_;
 
   // This is a class member so it can be accessed in publish feedback
   rclcpp::Time action_start_time_;
@@ -323,6 +339,7 @@ protected:
   rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr battery_sub_;
   sensor_msgs::msg::BatteryState::SharedPtr latest_battery_state_;
   std::mutex battery_mutex_;
+  BatteryStatePolicy battery_evidence_{3.0, 0.0};
   double total_docking_timeout_{180.0};
   double max_contact_travel_{0.55};
 

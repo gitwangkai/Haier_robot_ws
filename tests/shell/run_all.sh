@@ -28,6 +28,12 @@ run "python: undock stages + ownership" python3 "${WS}/tests/shell/test_undock_s
 run "python: config manifest drift guard" python3 "${WS}/tests/shell/test_config_manifest.py"
 run "python: package resolution"        python3 "${WS}/tests/shell/test_resolve_priority.py"
 run "python: syntorn optional"          python3 "${WS}/tests/shell/test_syntorn_optional.py"
+run "regression: hold publish ordering" python3 "${WS}/tests/regression/test_hold_publish_race.py"
+run "regression: undock method boundaries" python3 "${WS}/tests/regression/test_undock_method.py"
+run "regression: chassis e-stop callback" python3 "${WS}/tests/regression/test_chassis_estop_method.py"
+run "regression: charge-wait method" python3 "${WS}/tests/regression/test_wait_charge_method.py"
+run "regression: parameter callback" python3 "${WS}/tests/regression/test_parameter_callback.py"
+run "regression: preempted goal" python3 "${WS}/tests/regression/test_preempt_goal.py"
 run "regression: c++ + static"          bash "${WS}/tests/regression/run_tests.sh"
 
 printf '\n################ summary ################\n'

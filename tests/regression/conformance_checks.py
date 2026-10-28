@@ -151,12 +151,11 @@ def main():
           'backwards ? -magnitude : magnitude' in hold_policy.replace('  ', ' '),
           'docking_server.cpp:%s' % line_of(server, 'vx = tick.vx'))
 
-    yield_line = line_of(server, 'Stopping dock holding to yield cmd_vel')
+    yield_line = line_of(server, '"goal_pose"')
     stop_line = line_of(server, 'stopChargingHolding')
     check('C2.new_goal_yields_cmd_vel',
           yield_line is not None and stop_line is not None and
-          'ShouldYieldOnNewGoal(charging_holding_active_)' in server and
-          'return holding_active;' in hold_policy,
+          'yieldChargingHolding();' in server[server.find('goal_sub_ ='):server.find('get_parameter("base_frame"')] ,
           'docking_server.cpp:%s -> stopChargingHolding():%s' % (yield_line, stop_line))
 
     # ---- C3: E-stop unknown state -----------------------------------------

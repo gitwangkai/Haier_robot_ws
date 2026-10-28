@@ -27,6 +27,7 @@
 
 #include "opennav_docking_core/charging_dock.hpp"
 #include "opennav_docking/pose_filter.hpp"
+#include "opennav_docking/battery_state_policy.hpp"
 
 namespace opennav_docking
 {
@@ -119,7 +120,7 @@ protected:
 
   // Subscribe to battery message, used to determine if charging
   rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr battery_sub_;
-  bool is_charging_;
+  BatteryStatePolicy battery_state_;
   bool use_battery_status_;
 
   // Optionally subscribe to joint state message, used to determine if stalled

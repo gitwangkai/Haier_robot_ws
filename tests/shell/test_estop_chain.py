@@ -7,14 +7,13 @@ the chassis state machine is embedded in the ROS node and can only be tested
 on the robot (UNTESTED, see docs/estop_chain.md). This suite pins the CHAIN
 CONTRACT at source level so a silent QoS / gating / topic change fails here:
 
-  P  can_sensor_node   publishes e_stop, transient_local + reliable, init 0
+  P  can_sensor_node   publishes e_stop, transient_local + reliable, init unknown
   D  differential_drive_node  subscribes /e_stop (Int32); every velocity path
      (setSpeed, cmd_vel, cmd_vel_remote_ctrl_safe) is gated on estop_active_;
-     braking ends in motor disable; an unknown value is ignored with a WARN
+     braking ends in motor disable; unknown values block, only 0 releases
   N  pure_pursuit_shim_controller  latches e_stop transient_local; unknown
      state blocks output (pinned behaviourally by test_estop_unknown.cpp)
-  H  opennav_docking   has NO /e_stop consumer (G-6, deliberately open — this
-     test fails if one appears, so the appearance cannot go undocumented)
+  H  opennav_docking consumes /e_stop and serializes its gate with publication
 
 Run: python3 tests/shell/test_estop_chain.py
 """
@@ -44,8 +43,8 @@ if m:
     check("publisher QoS is the transient_local+reliable profile", m.group(1) == "keep_last_qos")
 check("QoS profile is KeepLast(1).transient_local().reliable()",
       r"keep_last_qos = rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable()" in pub)
-check("publisher sends an initial 0 at construction",
-      re.search(r"init_e_stop\.data = 0;\s*\n\s*e_stop_pub_->publish\(init_e_stop\)", pub) is not None)
+check("publisher starts unknown rather than fabricating release",
+      re.search(r"init_e_stop\.data = -1;[^\n]*\n\s*e_stop_pub_->publish\(init_e_stop\)", pub) is not None)
 check("runtime value comes from the MCU CAN frame (data[3])",
       re.search(r"e_stop_msg\.data = data\[3\]", pub) is not None)
 
@@ -70,8 +69,11 @@ check("braking phase ends in motor_controller_->disable()  (= chassis_stop)",
       "Emergency stop braking complete, motor released" in dd)
 check("release (data==0) restores the pre-estop motor mode",
       "setMotorMode(motor_mode_before_estop_)" in dd)
-check("unknown value is ignored with a WARN, no state change",
-      "Ignoring unsupported /e_stop value" in dd)
+check("unknown values enter the stop branch and chassis starts blocked",
+      "if (msg->data != 0)" in dd and "bool estop_active_ = true;" in dd)
+check("initial hardware state is zeroed AND disabled before release",
+      "const bool startup_zeroed = motor_controller_->set_velocity(0, 0);" in dd and
+      "const bool startup_disabled = motor_controller_->disable();" in dd)
 
 print("== N: nav2 controller consumer (shim) ==")
 shim = read("src/aid_pure_pursuit_shim_controller/src/pure_pursuit_shim_controller.cpp")
@@ -86,20 +88,14 @@ check("policy: unknown (-1) blocks, 0 releases, nonzero blocks",
       "blocked(bool enabled) const {return enabled && estop_state_.load() != 0;}" in pol and
       "std::atomic<int> estop_state_{-1};" in pol)
 
-print("== H: docking / charging hold (G-6, deliberately open) ==")
-dock_hits = []
-for p in (WS / "src/opennav_docking").rglob("*.cpp"):
-    if "e_stop" in p.read_text():
-        dock_hits.append(str(p.relative_to(WS)))
-for p in (WS / "src/opennav_docking").rglob("*.hpp"):
-    if "e_stop" in p.read_text():
-        dock_hits.append(str(p.relative_to(WS)))
-check("opennav_docking has NO /e_stop consumer (G-6 open; if this fails, document it in docs/estop_chain.md)",
-      not dock_hits, str(dock_hits))
+print("== H: docking / charging hold ==")
 hold = read("src/opennav_docking/opennav_docking/src/docking_server.cpp")
-check("hold tick publishes cmd_vel directly (chassis-side gating is the only stop path)",
-      re.search(r'dock_charging_holding_velocity', hold) is not None and
-      "vel_publisher_->publish" in hold)
+check("docking subscribes to e_stop with reliable transient-local QoS",
+      '"/e_stop", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable()' in hold)
+check("docking gates motion publications and invalidates interrupted actions",
+      "motion_safety_.event(msg->data)" in hold and
+      "motion_safety_.allows(action_safety_generation_)" in hold and
+      "publishMotionCommand(command);" in hold)
 
 print("== Q: QoS compatibility facts (soft e-stop publisher requirements) ==")
 # The shim subscribes transient_local: a VOLATILE external publisher (ros2 topic
@@ -108,8 +104,8 @@ print("== Q: QoS compatibility facts (soft e-stop publisher requirements) ==")
 # requires `--qos-durability transient_local` on the manual publish command.
 check("shim subscription is transient_local (manual publisher must match)",
       "qos.transient_local()" in shim)
-check("chassis subscription depth is a plain 10 (volatile)",
-      re.search(r'create_subscription<std_msgs::msg::Int32>\(\s*"/e_stop",\s*10', dd) is not None)
+check("chassis subscription replays the latched hardware state",
+      '"/e_stop", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable()' in dd)
 
 print()
 if fails:

@@ -31,6 +31,25 @@ echo "workspace=${WS}"
 echo "compiler=$(${CXX_BIN} --version 2>/dev/null | head -1)"
 
 # ------------------------------------------------------------------ C++ tests
+for policy_test in test_motion_safety test_charge_confirmation test_hold_ownership; do
+  if run_stage "compile:${policy_test}" \
+    "${CXX_BIN}" -std=c++17 -Wall -Wextra -Werror \
+    -I "${WS}/src/opennav_docking/opennav_docking/include" \
+    "${WS}/tests/regression/${policy_test}.cpp" -o "${OUT}/${policy_test}"; then
+    run_stage "run:${policy_test}" "${OUT}/${policy_test}"
+  fi
+done
+
+run_stage "compile:test_battery_state_policy" \
+  "${CXX_BIN}" -std=c++17 -Wall -Wextra -Werror -pthread \
+  -I "${WS}/src/opennav_docking/opennav_docking/include" \
+  "${WS}/tests/regression/test_battery_state_policy.cpp" \
+  -o "${OUT}/test_battery_state_policy"
+battery_compile_rc=$?
+if [ "${battery_compile_rc}" -eq 0 ]; then
+  run_stage "run:test_battery_state_policy" "${OUT}/test_battery_state_policy"
+fi
+
 run_stage "compile:test_estop_unknown" \
   "${CXX_BIN}" -std=c++17 -Wall -Wextra -O1 \
   -I "${WS}/src/aid_pure_pursuit_shim_controller/include" \

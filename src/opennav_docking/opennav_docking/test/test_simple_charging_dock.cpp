@@ -47,7 +47,7 @@ TEST(SimpleChargingDockTests, ObjectLifecycle)
   // Check initial states
   EXPECT_FALSE(dock->isCharging());
   EXPECT_TRUE(dock->disableCharging());
-  EXPECT_TRUE(dock->hasStoppedCharging());
+  EXPECT_FALSE(dock->hasStoppedCharging());  // no BMS sample is not verified stopped
 
   dock->deactivate();
   dock->cleanup();
@@ -60,7 +60,7 @@ TEST(SimpleChargingDockTests, BatteryState)
   auto pub = node->create_publisher<sensor_msgs::msg::BatteryState>(
     "battery_state", rclcpp::QoS(1));
   pub->on_activate();
-  node->declare_parameter("my_dock.use_battery_state", rclcpp::ParameterValue(true));
+  node->declare_parameter("my_dock.use_battery_status", rclcpp::ParameterValue(true));
 
   auto dock = std::make_unique<opennav_docking::SimpleChargingDock>();
 
@@ -71,7 +71,10 @@ TEST(SimpleChargingDockTests, BatteryState)
 
   // Below threshold
   sensor_msgs::msg::BatteryState msg;
+  msg.header.stamp = node->now();
+  msg.present = true;
   msg.current = 0.3;
+  msg.charge = 0.3;  // deployed BMS signal convention
   pub->publish(msg);
   rclcpp::Rate r(2);
   r.sleep();
@@ -82,7 +85,10 @@ TEST(SimpleChargingDockTests, BatteryState)
 
   // Above threshold
   sensor_msgs::msg::BatteryState msg2;
+  msg2.header.stamp = node->now();
+  msg2.present = true;
   msg2.current = 0.6;
+  msg2.charge = 0.6;
   pub->publish(msg2);
   rclcpp::Rate r1(2);
   r1.sleep();
