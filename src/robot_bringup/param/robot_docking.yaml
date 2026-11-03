@@ -15,9 +15,11 @@ docking_server:
     base_frame: "base_link"
     fixed_frame: "odom"
     dock_backwards: true
+    dock_prestaging_tolerance: 0.15
     use_camera_detector: false
     enable_pile_control: false
     align_distance: 0.38
+    align_linear_tolerance: 0.06
     align_lateral_tolerance: 0.080
     align_angular_tolerance: 0.080
     pre_dock_max_angle_deg: 10.0        # Pre-dock 检查最大允许偏角 (度，默认 10.0 度，超标启动全局重规划)
@@ -39,7 +41,7 @@ docking_server:
     robot_dock:
       # plugin: 'robot_dock::NovaCarterChargingDock'
       plugin: 'opennav_docking::SimpleChargingDock'
-      docking_threshold: 0.025
+      docking_threshold: 0.08
       staging_x_offset:  -0.85
       staging_yaw_offset: 0.0
       use_external_detection_pose: true
@@ -93,12 +95,12 @@ dock_pose_detector:
     cluster_max_index_diff: 2
     cluster_min_points: 1
     cluster_max_points: 15
-    cluster_max_width: 0.08
+    cluster_max_width: 0.09
     pair_target_distance: 0.154
     pair_distance_tolerance: 0.025
     check_valley: true
     valley_max_intensity: 140.0
-    ema_alpha: 0.55
+    ema_alpha: 0.35
     max_lost_frames: 5
     enable_single_fallback: false
     single_cluster_min_points: 3

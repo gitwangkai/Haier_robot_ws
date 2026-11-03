@@ -36,6 +36,7 @@ setup(
             'waypoint_manage_node = aid_robot_py.waypoint_manage:main',
             'patrol_dock_test = aid_robot_py.patrol_dock_test:main',
             'pointcloud_latency_test = aid_robot_py.pointcloud_latency_test:main',
+            'joint_state_aggregator_node = aid_robot_py.joint_state_aggregator:main',
         ],
     },
 )
