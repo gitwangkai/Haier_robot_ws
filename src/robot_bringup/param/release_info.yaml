@@ -1,9 +1,5 @@
-version: "v1.0.52"
-commit: "0be0e0dc5407a3664b88e0bbf74670cf99aab416"
-branch_or_tag: "wk_rrt_52branch"
-vendor_commit: "af8cc25b9d8de1e412fcddb5d3f909353d0ff34a"
-implementation: "source_with_vendor_dependencies_zlac_runtime_fallback"
+version: "v1.0.56"
+commit: "b8d993099616ca42acdadb565d64ea108b442b0e"
+branch_or_tag: "v1.0.56"
 description: |
-  优化标定下深度相机yaw角精度不高的问题
-  wk_rrt_52branch双工作区集成；原生实现缺口复用已核对的厂商v1.0.52产物，非完整源码复刻。
-runtime_exception: "vendor v1.0.52 ZLAC executable initialized but emitted no odom/TF; use candidate built driver pending vendor fix; speed-loop gains implementation not verified"
+  人形跟随兼容新旧相机

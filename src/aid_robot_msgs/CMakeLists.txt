@@ -63,6 +63,7 @@ set(srv_files
   "srv/PathList.srv"
   "srv/PathSave.srv"
   "srv/RelativeMove.srv"
+  "srv/SelectPerson.srv"
 )
 
 rosidl_generate_interfaces(${PROJECT_NAME}

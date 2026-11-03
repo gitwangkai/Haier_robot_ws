@@ -1,0 +1,57 @@
+# Parameters for the Realtek R04M-R-Camera (USB 0bda:5875), the "header" camera
+# on this robot. It is exposed through the stable udev symlink /dev/video_header
+# created by /etc/udev/rules.d/99-usb-camera-r04m.rules.
+#
+# These are the head camera's DEFAULT parameters for the R04M: the values here
+# and the defaults declared in robot_bringup/launch/camera_r04m.launch.py are
+# kept in sync (1280x720 @ 15 fps, raw MJPG passthrough). The launch detects the
+# camera model from its USB ids and loads this file only for 0bda:5875 - see
+# param/fic760x_camera.yaml for the other supported model (eba4:1303).
+#
+# The udev rule also runs /etc/udev/rules.d/camerar04m.sh, which applies a
+# known-good control set (contrast=40, saturation=64, hue=0, gamma=300,
+# sharpness=90, backlight_compensation=0, exposure_time_absolute=166,
+# auto_exposure=3, brightness=0). The values below mirror that script so the
+# camera behaves identically whether it is configured by udev or by usb_cam.
+#
+# WARNING: writing an out-of-range V4L2 control can wedge UVC devices until they
+# are physically replugged, so keep these values within the ranges the R04M
+# advertises (gamma 72-500, hue -40..40, others 0-255).
+#
+# Camera capabilities (v4l2-ctl --list-formats-ext on /dev/video2):
+#   MJPG 640x480, 800x600, 1280x720, 1600x1200, 2048x1536, 2592x1944,
+#        3840x2160, 4000x3000 - up to 30 fps (1280x720: 30/15/10 fps)
+#   YUYV 640x360 ... 1920x1080 - up to 30 fps
+
+header_camera/usb_cam_node:
+  ros__parameters:
+    video_device: "/dev/video_header"
+    framerate: 15.0
+    io_method: "mmap"
+    frame_id: "head_camera_link"
+    pixel_format: "raw_mjpeg"  # publish MJPG passthrough, skip CPU-heavy decode
+    av_device_format: "YUV422P"
+    use_opencl_color_convert: false
+    image_width: 1280
+    image_height: 720
+    camera_name: "header_camera"
+    # No intrinsics have been measured for this camera yet. Leave empty so an
+    # uncalibrated CameraInfo is published; point at a calibration file once
+    # available, e.g. "package://robot_bringup/param/r04m_camera_info.yaml".
+    camera_info_url: ""
+    brightness: 0
+    contrast: 40
+    saturation: 64
+    hue: 0
+    gamma: 300      # R04M range is 72-500
+    sharpness: 90
+    gain: -1        # -1 = leave alone
+    backlight_compensation: 0
+    power_line_frequency: 1   # 0=disabled, 1=50Hz, 2=60Hz
+    auto_white_balance: true
+    white_balance: 4600
+    autoexposure: true
+    exposure: 166
+    autofocus: false
+    focus: -1
+    exposure_dynamic_framerate: false

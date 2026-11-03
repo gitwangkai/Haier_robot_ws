@@ -1,0 +1,14 @@
+# Stable /dev/video_header symlink for the robot's HEAD camera.
+#
+# Two camera models are supported as head camera, each with its own control
+# script and its own parameter file:
+#   Realtek R04M-R-Camera     0bda:5875 -> camerar04m.sh,    param/r04m_camera.yaml
+#   Image+ Fic760xUsbCamera   eba4:1303 -> camerafic760x.sh, param/fic760x_camera.yaml
+#
+# camera_r04m.launch.py detects the model from these USB ids and loads the
+# matching parameter file automatically, so only the symlink name matters to it.
+#
+# The RUN step applies a known-good control set on hotplug so the camera is
+# usable even before usb_cam opens it (see the scripts for the values).
+SUBSYSTEM=="video4linux", ACTION=="add", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="5875", ATTR{index}=="0", RUN{program}+="/bin/sh /etc/udev/rules.d/camerar04m.sh /dev/%k", SYMLINK+="video_header"
+SUBSYSTEM=="video4linux", ACTION=="add", ATTRS{idVendor}=="eba4", ATTRS{idProduct}=="1303", ATTR{index}=="0", RUN{program}+="/bin/sh /etc/udev/rules.d/camerafic760x.sh /dev/%k", SYMLINK+="video_header"

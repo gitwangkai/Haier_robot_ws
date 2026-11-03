@@ -1,0 +1,23 @@
+# 交互式框选跟随：前端在视频画面上画一个人框，机器人锁定框内的人并开始跟随。
+#
+# 框坐标单位像素，原点左上角，按 [x1, y1, x2, y2] 逆时针/任意顺序给出，
+# 节点内部会自动排序；最小 4x8 px。
+float32[4] box
+
+# 框所在的图像是否"未做 180 度翻转"的原始相机画面。
+#   false: 框来自 ~/debug/compressed（已按 camera 安装方向翻转，和跟踪内部一致）
+#   true : 框来自 /header_camera/image_raw/compressed 等原始话题（APP 直连摄像头
+#          预览时就是这种）。节点会自动把框旋转 180 度再匹配。
+bool box_in_raw_image
+
+# 同时使能跟踪（节点默认 DISARMED）与跟随规划器。
+bool enable_tracking
+bool enable_follow
+
+---
+
+bool success
+string message
+
+# 匹配到的 track id；框刚提交、还没匹配上时为 -1（匹配后看 ~/target_track_id）。
+int32 track_id

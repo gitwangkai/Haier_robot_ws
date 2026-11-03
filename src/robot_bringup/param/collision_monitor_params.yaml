@@ -30,7 +30,13 @@ collision_monitor:
       max_points: 1
       visualize: True
       enabled: True
-      time_before_collision: 2.0  # collision_time / time_before_collision 作为速度比例，接近障碍物逐步降到 0
+      # approach 模型：v_out = v_in * (碰撞时间 / time_before_collision)，
+      # 等效限速 = (障碍物距离 - radius) / time_before_collision
+      # 原 2.0 时：人在 1.0 m -> (1.0-0.23)/2.0 = 0.385 m/s，跟人永远跑不快
+      # （实测 cmd_vel_in 0.5 -> cmd_vel_out 1.0m:0.375 / 0.6m:0.175 / 0.3m:0.025）
+      # 1.0 时同样距离允许 0.77 m/s，不再成为跟人瓶颈；仍保持 1 s 碰撞时间窗，
+      # 且 max 速度 0.5 m/s 下减速距离仅 0.25 m，硬停半径仍是 0.23 m。
+      time_before_collision: 1.0
       simulation_time_step: 0.05
     observation_sources: ["scan", "pointcloud1", "pointcloud2", "ultrasonic"]
     scan:

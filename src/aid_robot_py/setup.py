@@ -30,6 +30,7 @@ setup(
             'map_manager_node = aid_robot_py.map_manager_server:main',
             'ai_manager_node = aid_robot_py.ai_manager_server:main',
             'map_transform_node = aid_robot_py.map_transform:main',
+            'odom_to_tf_node = aid_robot_py.odom_to_tf:main',
             'robot_pose_pub_node = aid_robot_py.robot_pose_pub:main',
             'robot_status_manager_node = aid_robot_py.robot_status_manager:main',
             'follow_waypionts_transform = aid_robot_py.follow_waypionts_transform:main',

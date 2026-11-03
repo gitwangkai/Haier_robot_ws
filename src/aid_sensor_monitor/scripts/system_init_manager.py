@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 import time
 import json
 import threading
@@ -153,6 +154,9 @@ def main(args=None):
     try:
         executor.spin()
     except KeyboardInterrupt:
+        pass
+    except ExternalShutdownException:
+        # 外部(进程组/launch)已触发 shutdown，属正常退出
         pass
     finally:
         executor.shutdown()

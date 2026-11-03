@@ -112,6 +112,10 @@ install(TARGETS
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/${PALLAS_ARCH}/libaidlux_arm_shm.so")
+  install(FILES thirdparty/${PALLAS_ARCH}/libaidlux_arm_shm.so DESTINATION lib)
+endif()
+
 install(DIRECTORY include/
   DESTINATION include
 )

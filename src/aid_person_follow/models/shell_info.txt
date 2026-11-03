@@ -1,0 +1,9 @@
+2026-09-11 15:40:37,934 - INFO : Optimization started.
+2026-09-11 15:40:38,060 - INFO : [ONNX-SIM] Clean ONNX Model input node.
+2026-09-11 15:40:40,681 - INFO : [ONNX2QNN] Start converting to QNN.
+2026-09-11 15:40:48,846 - INFO : [CONVERT-QNN] Convert model is done. Begin to compile model.
+2026-09-11 15:41:14,542 - INFO : [COMPILE-QNN] Compile model is done.
+2026-09-11 15:41:18,708 - INFO : [CREATE-CONTEXT-BINARY] Create context binary is done.
+2026-09-11 15:41:18,803 - INFO : [ONNX2QNN] QNN conversion is done.
+2026-09-11 15:41:18,804 - INFO : [ONNX2QNN] QNN conversion is done.
+2026-09-11 15:41:18,804 - INFO : Model optimization done.

@@ -60,6 +60,12 @@ install(TARGETS ${PROJECT_NAME}_node
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bin/cloud_merge_node")
+  install(PROGRAMS bin/cloud_merge_node
+    DESTINATION lib/${PROJECT_NAME}
+  )
+endif()
+
 install(DIRECTORY cfg launch
     DESTINATION share/${PROJECT_NAME}
 )

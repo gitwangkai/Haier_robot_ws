@@ -1,0 +1,50 @@
+cloud_merge_node:
+  ros__parameters:
+    use_sim_time: false
+
+    # 输出坐标系与话题
+    target_frame: "base_footprint"
+    output_topic: "merged_points"
+
+    # 融合发布频率（Hz）
+    # 与头部相机同为 15Hz：跟踪节点按时间戳匹配图像与点云，融合帧越"新"，
+    # 匹配误差越小（10Hz 时平均滞后约 65ms，15Hz 可降到 ~35ms）。发布只是
+    # 复制缓存的几帧点云，代价很小。
+    merge_rate: 15.0
+    # 单路点云超过该时间未更新则不参与融合（秒），<=0 表示不检查
+    max_cloud_age: 0.5
+    # 参与融合的各路点云与最新帧的时间差上限（秒），<=0 表示不检查。
+    # RGBD 10Hz 与 /scan 15Hz 的帧时间不同，若把过旧的帧混进来，运动的人会重影；
+    # 默认 0.15s ≈ 一个 RGBD 周期，只融合时间上足够接近的帧。
+    sync_window: 0.15
+    # TF 查询超时（秒）
+    tf_timeout: 0.05
+
+    # 高度截断范围（target_frame 下）
+    height_min: -0.6
+    height_max: 2.0
+
+    # RGBD 点云统一体素尺寸（上、下 rgbd 都用这个值）
+    rgbd_voxel_size: 0.05
+    # 雷达点云体素尺寸，<=0 表示不做体素滤波
+    # （/scan 只有一圈平面点，默认不滤波；3D 点云可设 0.05 左右）
+    lidar_voxel_size: 0.0
+
+    # ---- 上 RGBD：上游 cloud_filter_up_rgbd_node 已滤除地面，直接使用 ----
+    use_upper_rgbd: true
+    upper_rgbd_topic: "/aurora_2/points2_filted"
+    upper_rgbd_filter_height: false
+
+    # ---- 下 RGBD：保留 2m 以下的点 ----
+    use_lower_rgbd: true
+    lower_rgbd_topic: "/aurora_1/points2"
+    lower_rgbd_filter_height: true
+
+    # ---- 雷达：默认使用 2D 雷达的 /scan（sensor_msgs/LaserScan）----
+    # 每束按 range/angle 展开成 base_scan 下 z=0 的平面点，再经 TF 转到 target_frame。
+    # 想改回 3D 点云时：lidar_topic 改成 /tanwaylidar_pointcloud，
+    # lidar_message_type 改成 pointcloud2。
+    use_lidar: true
+    lidar_topic: "/scan"
+    lidar_message_type: "laser_scan"   # laser_scan | pointcloud2
+    lidar_filter_height: false

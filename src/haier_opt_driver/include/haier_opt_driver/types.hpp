@@ -71,7 +71,8 @@ constexpr std::array<double, 7> kArmMinDeg = {
 };
 
 constexpr int kArmJointCount = 7;
-constexpr int kShmDataCount = 8;  // 7 joints + 1 gripper
+constexpr int kFullStateCount = 8;  // 7 joints + 1 gripper（仅本地完整状态，不进 shm）
+constexpr int kShmDataCount = kFullStateCount;  // 兼容旧代码引用
 
 // ============================================================================
 // EMI parameters (默认值，实际运行时由配置文件覆盖)

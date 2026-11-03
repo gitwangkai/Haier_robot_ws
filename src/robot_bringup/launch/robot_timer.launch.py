@@ -101,8 +101,7 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
 
         Node(prefix=prefix, package='rgbd_calibration',
              executable='dual_depth_calibrator_node', output='screen',
-             parameters=[os.path.join(get_package_share_directory('rgbd_calibration'), 'config', 'dual_depth_calibrator.yaml'),
-                         {'use_sim_time': use_sim_time}]),
+             parameters=[{'use_sim_time': use_sim_time}]),
 
         Node(prefix=prefix, package='robot_bringup',
              executable='robot_pose_pub_node', output='screen',
@@ -247,6 +246,32 @@ def generate_launch_description():
             ]
         )
     )
+    # 人体跟踪 + 跟随（最后启动：/scan、脖子电机此时都已就绪）
+    # 跟踪默认关闭，需要手动使能：
+    #   ros2 service call /person_tracker/enable std_srvs/srv/SetBool "{data: true}"
+    #   ros2 service call /person_tracker/start  std_srvs/srv/Trigger   # 停止用 /stop
+    # 使能跟踪会一并使能跟随规划器，一条命令启动整体。
+    # 头部相机按需启动：使能跟踪或 APP 预览（/person_tracker/preview）时才由
+    # launch_manager 拉起，空闲时释放 /dev/video_header 给其它程序。
+    person_tracker_launch = os.path.join(
+        get_package_share_directory('aid_person_follow'), 'launch',
+        'person_tracker.launch.py')
+    if os.path.exists(person_tracker_launch):
+        timed_actions.append(
+            TimerAction(
+                period= total_time,
+                actions=[
+                    IncludeLaunchDescription(
+                        PythonLaunchDescriptionSource(person_tracker_launch),
+                        launch_arguments={
+                            'enable': 'false',              # 默认不跟踪
+                            'start_path_follower': 'true',  # 跟随器一起起（idle）
+                        }.items(),
+                    ),
+                ]
+            )
+        )
+
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='False'),
         *timed_actions,  # 依次启动

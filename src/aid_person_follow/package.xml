@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>aid_person_follow</name>
+  <version>0.1.0</version>
+  <description>
+    Person detection + ReID following pipeline. Runs YOLOv8 detection and OSNet
+    ReID on the Qualcomm QNN DSP via aidlite, with a dependency-free NumPy
+    multi-object tracker, and exposes everything as a ROS 2 node that consumes
+    sensor_msgs/CompressedImage.
+  </description>
+  <maintainer email="aidlux@example.com">aidlux</maintainer>
+  <license>Proprietary</license>
+
+  <depend>rclpy</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>aid_robot_msgs</depend>
+  <depend>ament_index_python</depend>
+  <exec_depend>tf2_ros</exec_depend>
+
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>std_srvs</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
