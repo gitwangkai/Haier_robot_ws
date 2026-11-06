@@ -16,6 +16,7 @@
 #include "robot_bringup/thread_waker.hpp"
 #include "aid_robot_msgs/msg/bool_sensor.hpp"
 #include "filter_factory.h"
+#include "robot_bringup/estop_state.hpp"
 
 static rclcpp::Logger LOGGER = rclcpp::get_logger("can_sensor");
 
@@ -137,6 +138,27 @@ class CANSensorNode : public rclcpp::Node {
 		init_e_stop.data = -1;  // unknown until an actual MCU stop frame arrives
 		e_stop_pub_->publish(init_e_stop);
 
+		// /chassis_stop is what the chassis driver actually subscribes to:
+		// chassis_driver.launch.py remaps the driver's /e_stop subscription onto
+		// it. The aggregator that produced it was lost in the v1.0.50 source
+		// sync, which left the driver on its fail-safe default (blocked) for
+		// ever -- see docs/estop_chain.md and the fix note 2026-11-06.
+		this->declare_parameter("enable_wired_charging_interlock", false);
+		this->declare_parameter("wired_charging_voltage_threshold", 200);
+		wired_interlock_enabled_ =
+			this->get_parameter("enable_wired_charging_interlock").as_bool();
+		wired_voltage_threshold_ = static_cast<int32_t>(
+			this->get_parameter("wired_charging_voltage_threshold").as_int());
+		chassis_stop_pub_ = this->create_publisher<std_msgs::msg::Int32>(
+			"chassis_stop", keep_last_qos);
+		wired_charging_pub_ = this->create_publisher<std_msgs::msg::Int32>(
+			"wired_charging", keep_last_qos);
+		// Publish the fail-safe unknown state immediately. Subscribers use
+		// transient_local, so a chassis driver started later must still see -1
+		// rather than nothing at all.
+		estop_agg_.force_next_publish();
+		publish_chassis_stop();
+
 		cliff_front_right_pub_ = this->create_publisher<aid_robot_msgs::msg::BoolSensor>(
 			"cliff_front_right", keep_last_qos);
 		cliff_front_left_pub_ = this->create_publisher<aid_robot_msgs::msg::BoolSensor>(
@@ -200,6 +222,21 @@ class CANSensorNode : public rclcpp::Node {
 		}
 	}
 private:
+	// Edge-triggered: publishes only when the aggregated value changed.
+	void publish_chassis_stop()
+	{
+		if (!chassis_stop_pub_ || !estop_agg_.take_change()) {
+			return;
+		}
+		std_msgs::msg::Int32 out;
+		out.data = estop_agg_.value();
+		chassis_stop_pub_->publish(out);
+		RCLCPP_INFO(LOGGER, "chassis_stop: %d (mcu_estop=%d wired_charging=%d)",
+			static_cast<int>(out.data),
+			static_cast<int>(estop_agg_.mcu_report()),
+			estop_agg_.wired_charging() ? 1 : 0);
+	}
+
 	void rangeCloudPub(const rclcpp::Publisher<
 							sensor_msgs::msg::PointCloud2>::SharedPtr publisher,
 						const sensor_msgs::msg::Range &range_msg) {
@@ -459,10 +496,29 @@ private:
 			auto button_status_msg = std_msgs::msg::Int32();
 			button_status_msg.data = data[0];
 			button_pub_->publish(button_status_msg);
+			// Keep the raw MCU report on /e_stop so existing consumers
+			// (controller_server, rosbridge_websocket) keep their semantics.
 			auto e_stop_msg = std_msgs::msg::Int32();
 			e_stop_msg.data = data[3];
 			e_stop_pub_->publish(e_stop_msg);
+			// ...and aggregate it into /chassis_stop, which the chassis reads.
+			estop_agg_.set_mcu_report(static_cast<int32_t>(data[3]));
+			publish_chassis_stop();
 			RCLCPP_INFO(this->get_logger(), "receive s_stop data is: %d", e_stop_msg.data);
+		} else if (std_id == 0x109 && msg->dlc >= 2 && wired_interlock_enabled_) {
+			// Wired-charging interlock, recovered from the pre-v1.0.50 binary
+			// (CANSensorNode::updateWiredCharging): big-endian int16 on
+			// data[0..1] compared against a voltage threshold. Disabled by
+			// default because no 0x109 frame was observed on the production bus
+			// on 2026-11-06, so the semantics are unverified for this firmware.
+			const int32_t raw_voltage =
+				static_cast<int32_t>(data[0]) * 256 + static_cast<int32_t>(data[1]);
+			const bool charging = raw_voltage > wired_voltage_threshold_;
+			auto wired_msg = std_msgs::msg::Int32();
+			wired_msg.data = charging ? 1 : 0;
+			wired_charging_pub_->publish(wired_msg);
+			estop_agg_.set_wired_charging(charging);
+			publish_chassis_stop();
 		}else if (std_id == 0x202 && msg->dlc == 8 && is_pub_ultrasonic_) {
 			auto range_msg = sensor_msgs::msg::Range();
 			range_msg.range =
@@ -669,6 +725,11 @@ private:
 	rclcpp::Publisher<can_msgs::msg::Frame>::SharedPtr can_pub_;
 	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr button_pub_;
 	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr e_stop_pub_;
+	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr chassis_stop_pub_;
+	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr wired_charging_pub_;
+	robot_bringup::EstopAggregator estop_agg_;
+	bool wired_interlock_enabled_{false};
+	int32_t wired_voltage_threshold_{200};
 	rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr light_intensity_pub_;
 	rclcpp::Publisher<aid_robot_msgs::msg::BoolSensor>::SharedPtr cliff_front_right_pub_;
 	rclcpp::Publisher<aid_robot_msgs::msg::BoolSensor>::SharedPtr cliff_front_left_pub_;

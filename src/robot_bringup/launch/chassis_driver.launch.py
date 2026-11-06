@@ -207,6 +207,13 @@ def _launch_selected_driver(context):
                 {'rate': LaunchConfiguration('rate')},
                 config_path,
             ],
+            # The chassis must react to the aggregated safety state, not to the
+            # raw MCU report: /chassis_stop is produced by can_sensor_node and
+            # also covers the wired-charging interlock. Encoding is
+            # -1 unknown / 0 released / 1 pressed, and this driver treats every
+            # non-zero value as a press. See
+            # robot_bringup/include/robot_bringup/estop_state.hpp and
+            # docs/estop_chain.md.
             remappings=[('/e_stop', '/chassis_stop')],
         ),
     ])

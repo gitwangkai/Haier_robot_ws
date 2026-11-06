@@ -150,6 +150,11 @@ if(BUILD_TESTING)
   add_test(NAME lidar_dock_detector_test COMMAND lidar_dock_detector_test)
   # exit 77 == telemetry dataset missing on this host; treat as skipped, not failed
   set_tests_properties(lidar_dock_detector_test PROPERTIES SKIP_RETURN_CODE 77)
+
+  # /chassis_stop aggregation contract (pure state machine, no ROS runtime).
+  add_executable(estop_state_test tests/estop_state_test.cpp)
+  target_compile_features(estop_state_test PRIVATE cxx_std_17)
+  add_test(NAME estop_state_test COMMAND estop_state_test)
 endif()
 
 ament_package()
