@@ -148,6 +148,8 @@ if(BUILD_TESTING)
   target_compile_features(lidar_dock_detector_test PRIVATE cxx_std_17)
   target_link_libraries(lidar_dock_detector_test nlohmann_json::nlohmann_json)
   add_test(NAME lidar_dock_detector_test COMMAND lidar_dock_detector_test)
+  # exit 77 == telemetry dataset missing on this host; treat as skipped, not failed
+  set_tests_properties(lidar_dock_detector_test PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 ament_package()

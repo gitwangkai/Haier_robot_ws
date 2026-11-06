@@ -3,9 +3,11 @@
 // Unit & Benchmark Test for LidarDockDetectorCore using Real Telemetry Datasets
 
 #include "robot_bringup/lidar_dock_detector_core.hpp"
-#include <json.hpp>
+#include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -173,7 +175,24 @@ int main() {
 
   LidarDockDetectorCore detector(config);
 
-  const std::string base_dir = "/Users/wk/Sflare/导航相关/双反光条五位置测试_20261020/";
+  // Dataset location is machine-specific (originally a developer workstation path).
+  // Override with LIDAR_DOCK_DATASET_DIR=<dir holding position_1..5.jsonl>.
+  std::string base_dir = "/Users/wk/Sflare/导航相关/双反光条五位置测试_20261020/";
+  if (const char* env_dir = std::getenv("LIDAR_DOCK_DATASET_DIR")) {
+    if (env_dir[0] != '\0') {
+      base_dir = env_dir;
+      if (!base_dir.empty() && base_dir.back() != '/') base_dir += '/';
+    }
+  }
+  {
+    std::error_code fs_ec;
+    if (!std::filesystem::exists(base_dir, fs_ec)) {
+      std::cout << "[SKIP] telemetry dataset not available: " << base_dir << "\n"
+                << "[SKIP] set LIDAR_DOCK_DATASET_DIR to the folder containing "
+                   "position_1..5.jsonl to run this benchmark\n";
+      return 77;
+    }
+  }
   const std::vector<std::pair<std::string, std::string>> tests = {
       {"Pos 1 (1.0m 正前)", base_dir + "position_1.jsonl"},
       {"Pos 2 (0.5m 左前45°)", base_dir + "position_2.jsonl"},
