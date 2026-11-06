@@ -62,25 +62,7 @@ def generate_launch_description():
         emulate_tty=True
     )
 
-    # pico 模式：启动 pico_reader_node（TCP → pico_pose_shm + 按键新协议服务）
-    pico_reader_node = Node(
-        package='hair_arm_control',
-        executable='pico_reader_node',
-        name='pico_reader_manager',
-        output='screen',
-        parameters=[config_file],
-        emulate_tty=True,
-    )
 
-    # 末端位姿正解发布节点 (C++ 版, 订阅 /arm_joint_states + /arm_joint_command, KDL 正解)
-    tcp_pose_node = Node(
-        package='haier_opt_driver',
-        executable='tcp_pose_publisher',
-        name='tcp_pose_publisher',
-        output='screen',
-        emulate_tty=True,
-        additional_env=common_env
-    )
 
     # servo_control_node 延迟 3 秒启动，确保其他节点先就绪
     delayed_node = TimerAction(period=3.0, actions=[node])
@@ -101,8 +83,6 @@ def generate_launch_description():
         ),
         
         fish_driver_launch,
-        tcp_pose_node,
-        pico_reader_node,
         delayed_node,
     ]
     if is_aarch64:
