@@ -16,9 +16,16 @@
 #include "robot_bringup/thread_waker.hpp"
 #include "aid_robot_msgs/msg/bool_sensor.hpp"
 #include "filter_factory.h"
+#include "robot_bringup/can_frame_guard.hpp"
 #include "robot_bringup/estop_state.hpp"
 
 static rclcpp::Logger LOGGER = rclcpp::get_logger("can_sensor");
+
+// Minimum payload lengths required before the safety bytes may be read.
+// 0x104 carries the emergency-stop byte at index 3; 0x109 carries the
+// wired-charging voltage at 0..1.
+static constexpr uint8_t kEstopMinDlc = 4;
+static constexpr uint8_t kWiredMinDlc = 2;
 
 enum class ControlState: int{
 	kIdleStatus = 0,
@@ -143,7 +150,13 @@ class CANSensorNode : public rclcpp::Node {
 		// it. The aggregator that produced it was lost in the v1.0.50 source
 		// sync, which left the driver on its fail-safe default (blocked) for
 		// ever -- see docs/estop_chain.md and the fix note 2026-11-06.
-		this->declare_parameter("enable_wired_charging_interlock", false);
+		// The pre-v1.0.50 binary ORed wired charging into chassis_stop. That
+		// protection is part of the contract, so it stays ON by default; the
+		// parameter only exists as a field escape hatch. NOTE: the 0x109
+		// voltage semantics and the >200 threshold are taken from the old
+		// binary and are NOT confirmed by a protocol document -- see the
+		// blocked items in the rework report.
+		this->declare_parameter("enable_wired_charging_interlock", true);
 		this->declare_parameter("wired_charging_voltage_threshold", 200);
 		wired_interlock_enabled_ =
 			this->get_parameter("enable_wired_charging_interlock").as_bool();
@@ -492,7 +505,21 @@ private:
 			}
 			last_gyro_time_ = current_time;
 			imu_pub_->publish(imu_data_);
-		} else if (std_id == 0x104 && msg->dlc >= 4) {
+		} else if (std_id == 0x104) {
+			// Only a standard-id data frame of the agreed length may move the
+			// safety state. A remote-request or truncated frame leaves the
+			// unused payload bytes at zero, which would otherwise read as a
+			// perfectly valid "released".
+			const robot_bringup::FrameVerdict verdict =
+				robot_bringup::accept_data_frame(
+					msg->id, 0x104, msg->is_rtr, msg->is_error, msg->is_extended,
+					msg->dlc, kEstopMinDlc);
+			if (!verdict.accepted) {
+				RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+					"Rejected CAN 0x104 frame (%s); emergency state unchanged",
+					robot_bringup::to_string(verdict.reason));
+				return;
+			}
 			auto button_status_msg = std_msgs::msg::Int32();
 			button_status_msg.data = data[0];
 			button_pub_->publish(button_status_msg);
@@ -505,12 +532,24 @@ private:
 			estop_agg_.set_mcu_report(static_cast<int32_t>(data[3]));
 			publish_chassis_stop();
 			RCLCPP_INFO(this->get_logger(), "receive s_stop data is: %d", e_stop_msg.data);
-		} else if (std_id == 0x109 && msg->dlc >= 2 && wired_interlock_enabled_) {
+		} else if (std_id == 0x109) {
+			const robot_bringup::FrameVerdict verdict =
+				robot_bringup::accept_data_frame(
+					msg->id, 0x109, msg->is_rtr, msg->is_error, msg->is_extended,
+					msg->dlc, kWiredMinDlc);
+			if (!verdict.accepted) {
+				RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+					"Rejected CAN 0x109 frame (%s); wired-charging state unchanged",
+					robot_bringup::to_string(verdict.reason));
+				return;
+			}
+			if (!wired_interlock_enabled_) {
+				return;
+			}
 			// Wired-charging interlock, recovered from the pre-v1.0.50 binary
 			// (CANSensorNode::updateWiredCharging): big-endian int16 on
-			// data[0..1] compared against a voltage threshold. Disabled by
-			// default because no 0x109 frame was observed on the production bus
-			// on 2026-11-06, so the semantics are unverified for this firmware.
+			// data[0..1] compared against a voltage threshold. The threshold
+			// and the unit are unverified -- see the blocked items.
 			const int32_t raw_voltage =
 				static_cast<int32_t>(data[0]) * 256 + static_cast<int32_t>(data[1]);
 			const bool charging = raw_voltage > wired_voltage_threshold_;
