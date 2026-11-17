@@ -3,13 +3,18 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, TimerAction, IncludeLaunchDescription
+from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 # 臂型（decoupled | differential）：由 ros2_robot_start.bash 探测后传入；
 # 留空时 servo_control.launch.py 会回退读 haier_opt_driver 的 yaml。
 wrist_model = LaunchConfiguration('wrist_model')
+
+# 回充感知模式（apriltag | lidar）：
+# 默认保持官方后置红外/AprilTag回充模式（apriltag）；可传参 docking_mode:=lidar 切到纯激光雷达回充
+docking_mode = LaunchConfiguration('docking_mode')
 
 
 def sensor_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
@@ -44,6 +49,16 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
             launch_arguments={'wrist_model': wrist_model}.items()
         ),
 
+        # 1. 官方后置红外/AprilTag回充 (默认保持，当 docking_mode 不为 'lidar' 时启用)
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                robot_bringup_launch_dir,
+                "/robot_docking_with_apriltag_real.launch.py"
+            ]),
+            condition=UnlessCondition(PythonExpression(["'", docking_mode, "' == 'lidar'"]))
+        ),
+
+        # 2. 纯激光雷达回充 (可选模式，当 docking_mode 为 'lidar' 时启用)
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 robot_bringup_launch_dir,
@@ -54,9 +69,10 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
                 'docking_params_file': os.path.join(
                     get_package_share_directory('robot_bringup'),
                     'param',
-                    'robot_docking.yaml'
+                    'robot_docking_lidar.yaml'
                 )
-            }.items()
+            }.items(),
+            condition=IfCondition(PythonExpression(["'", docking_mode, "' == 'lidar'"]))
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
@@ -283,6 +299,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'wrist_model', default_value='',
             description='臂型: decoupled | differential（留空=回退读驱动 yaml）'
+        ),
+        DeclareLaunchArgument(
+            'docking_mode', default_value='apriltag',
+            description='充电桩回充感知模式: apriltag (官方后置红外/AprilTag回充，默认) | lidar (纯激光雷达双反光柱回充)'
         ),
         *timed_actions,  # 依次启动
     ])

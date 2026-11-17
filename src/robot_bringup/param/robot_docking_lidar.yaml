@@ -1,0 +1,118 @@
+docking_server:
+  ros__parameters:
+    use_sim_time: false
+    controller_frequency: 10.0
+    initial_perception_timeout: 30.0
+    wait_charge_timeout: 15.0
+    dock_approach_timeout: 60.0
+    rotate_to_dock_timeout: 15.0
+    undock_linear_tolerance: 0.05
+    undock_angular_tolerance: 0.1
+    undock_distance: 0.20
+    rotate_to_dock: true
+    rotation_angular_tolerance: 0.05
+    max_retries: 3
+    base_frame: "base_link"
+    fixed_frame: "odom"
+    dock_backwards: true
+    dock_prestaging_tolerance: 0.15
+    use_camera_detector: false
+    enable_pile_control: false
+    align_distance: 0.38
+    align_linear_tolerance: 0.06
+    align_lateral_tolerance: 0.080
+    align_angular_tolerance: 0.080
+    pre_dock_max_angle_deg: 10.0        # Pre-dock 检查最大允许偏角 (度，默认 10.0 度，超标启动全局重规划)
+    pre_dock_max_lateral_offset: 0.10   # Pre-dock 检查最大允许横向偏差 (米，默认 0.10m / 10cm，超标启动全局重规划)
+    total_docking_timeout: 240.0
+
+    # Backward docking approach velocity settings (可配置倒车对桩速度)
+    dock_reverse_speed_fast: 0.08       # Fast approach speed before contact zone (m/s)
+    dock_reverse_speed_slow: 0.04       # Final crawl speed into contacts (m/s)
+    dock_reverse_slowdown_dist: 0.20    # Distance to switch to slow crawl (m)
+
+    # Charging station contact holding settings (回充成功后充电桩保压顶紧参数，防止驱动轮掉使能导致前移脱落)
+    dock_charging_holding_enable: true        # 是否开启在桩保压顶紧 (true/false)
+    dock_charging_holding_velocity: -0.015    # 顶紧微速/力大小 (m/s，负数表示向桩倒车顶紧，可根据弹簧硬度调节，如 -0.01 ~ -0.03)
+    dock_charging_holding_timeout: 180.0      # 顶紧持续时间 (秒，保压 180 秒建立稳定物理接触并刷新看门狗，避免无限期抢占 cmd_vel)
+
+    # Types of docks
+    dock_plugins: ['robot_dock']
+    robot_dock:
+      # plugin: 'robot_dock::NovaCarterChargingDock'
+      plugin: 'opennav_docking::SimpleChargingDock'
+      docking_threshold: 0.08
+      staging_x_offset:  -0.85
+      staging_yaw_offset: 0.0
+      use_external_detection_pose: true
+      use_battery_status: true # true
+      use_stall_detection: false
+      stall_joint_names: ['wheel_left_joint', 'wheel_right_joint']
+      stall_effort_threshold: 0.3
+      stall_velocity_threshold: 0.05
+
+      external_detection_timeout: 1.5
+      external_detection_translation_x: -0.05
+      external_detection_translation_y: 0.0
+      external_detection_rotation_roll: 0.0
+      external_detection_rotation_pitch: 0.0
+      external_detection_rotation_yaw: 0.0
+      filter_coef: 0.75
+      charging_threshold: 0.3
+
+    # Dock instances
+    docks: ['home_dock']
+    home_dock:
+      type: 'robot_dock'
+      frame: map
+      pose: [0.0, 0.0, 0.0]
+
+    controller:
+      k_phi: 2.0
+      k_delta: 1.0
+      beta: 0.4
+      lambda: 2.0
+      v_linear_min: 0.02
+      v_linear_max: 0.045
+      v_angular_max: 0.25
+      slowdown_radius: 0.35
+      rotate_to_heading_angular_vel: 0.8
+      rotate_to_heading_max_angular_accel: 2.0
+      transform_tolerance: 0.5
+      use_collision_detection: false
+
+dock_pose_detector:
+  ros__parameters:
+    use_sim_time: false
+    scan_topic: "/scan"
+    pose_topic: "detected_dock_pose"
+    marker_topic: "dock_detector_markers"
+    cloud_topic: "dock_reflector_cloud"
+    min_range: 0.15
+    max_range: 2.80
+    min_intensity_nominal: 200.0
+    min_intensity_oblique: 160.0
+    cluster_max_index_diff: 2
+    cluster_min_points: 1
+    cluster_max_points: 15
+    cluster_max_width: 0.09
+    pair_target_distance: 0.154
+    pair_distance_tolerance: 0.025
+    check_valley: true
+    valley_max_intensity: 140.0
+    ema_alpha: 0.35
+    max_lost_frames: 5
+    enable_single_fallback: false
+    single_cluster_min_points: 3
+    publish_markers: true
+    publish_cloud: true
+
+auto_docking_server:
+  ros__parameters:
+    use_sim_time: false
+    tf_timeout: 1.0
+    service_timeout: 5.0
+    action_timeout: 30.0
+    charging_threshold: 0.01
+    rear_charging_contact_offset: 0.20
+    detected_dock_pose_topic: "detected_dock_pose"

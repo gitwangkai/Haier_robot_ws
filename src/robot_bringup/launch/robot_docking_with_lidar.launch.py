@@ -17,7 +17,7 @@ def generate_launch_description():
     use_sim_time = LaunchConfiguration('use_sim_time', default='False')
     params_file = LaunchConfiguration(
         'docking_params_file',
-        default=os.path.join(robot_dock_params_dir, 'robot_docking.yaml'))
+        default=os.path.join(robot_dock_params_dir, 'robot_docking_lidar.yaml'))
 
     # 1. Pure 2D LiDAR Dual-Reflector Detector Node
     lidar_dock_detector = Node(
