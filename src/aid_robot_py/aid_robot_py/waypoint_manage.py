@@ -66,6 +66,10 @@ class WaypointFollower(Node):
         # 路径巡逻状态
         self._patrol_path_poses = None       # 当前路径巡逻使用的整条路径
         self._patrol_path_is_closed = False  # 首尾闭合则绕圈巡逻, 否则往返巡逻
+        self._patrol_direction = 1           # 开路径行进方向: 1 正向 / -1 反向
+        self._patrol_progress = 0            # 开路径进度索引(原始路径坐标)
+        self._patrol_index_window = 20       # 进度搜索窗口(索引数), 加载路径时重算
+        self._patrol_search_window_m = 2.0   # 进度搜索窗口(米), 限制最近点搜索范围
         self._path_goal_handle = None
         self._path_goal_generation = 0
         # 跟踪终点与机器人需保持的最小距离, 必须大于控制器目标检查容差(0.10m),
@@ -236,6 +240,7 @@ class WaypointFollower(Node):
         self._latest_robot_pose = msg
         if self._is_recording:
             self._record_pose(msg)
+        self._update_patrol_progress()
 
     # ------------------ 路径录制 ------------------
     def _record_pose(self, msg: PoseStamped):
@@ -344,11 +349,10 @@ class WaypointFollower(Node):
             f'Path saved: id={result.id}, name={result.message}, '
             f'{len(self._recorded_points)} points, map_id={map_id}'
         )
-        self._patrol_path_poses = self._recorded_path_msg
-        start_pose = self._recorded_path_msg.poses[0].pose.position
-        end_pose = self._recorded_path_msg.poses[-1].pose.position
-        self._patrol_path_is_closed = math.hypot(
-            start_pose.x - end_pose.x, start_pose.y - end_pose.y) <= 0.5
+        self._set_patrol_path(self._recorded_path_msg)
+        # 刚录完机器人停在终点, 返程方向
+        self._patrol_direction = -1
+        self._patrol_progress = len(self._recorded_path_msg.poses) - 1
         self._last_patrol_task_type = self.TASK_PATH
         response.success = True
         response.message = (
@@ -473,14 +477,20 @@ class WaypointFollower(Node):
 
     def _start_path_patrol(self, path_msg, request):
         self.cancel_all_goals()
-        self._patrol_path_poses = path_msg
-        start_pose = path_msg.poses[0].pose.position
-        end_pose = path_msg.poses[-1].pose.position
-        self._patrol_path_is_closed = math.hypot(
-            start_pose.x - end_pose.x, start_pose.y - end_pose.y) <= 0.5
+        self._set_patrol_path(path_msg)
+        if not self._patrol_path_is_closed and self._latest_robot_pose is not None:
+            # 起始方向取距机器人较近的一端
+            start_dist = self._pose_distance(
+                self._latest_robot_pose.pose, path_msg.poses[0].pose)
+            end_dist = self._pose_distance(
+                self._latest_robot_pose.pose, path_msg.poses[-1].pose)
+            self._patrol_direction = 1 if start_dist <= end_dist else -1
+            self._patrol_progress = (
+                0 if self._patrol_direction > 0 else len(path_msg.poses) - 1)
         self.get_logger().info(
             f'Path patrol path: {len(path_msg.poses)} poses, '
-            f'closed={self._patrol_path_is_closed}')
+            f'closed={self._patrol_path_is_closed}, '
+            f'direction={self._patrol_direction}')
         self._last_patrol_task_type = self.TASK_PATH
         self.current_goal_list = []
         self.current_index = 0
@@ -708,12 +718,18 @@ class WaypointFollower(Node):
         pass  # 可处理 feedback
 
     # ------------------ FollowPath 路径跟踪 ------------------
-    def _nearest_path_index(self, poses):
+    def _nearest_path_index(self, poses, start=0, end=None):
+        """在 poses[start:end] 范围内找距机器人最近的点索引"""
+        if not poses or self._latest_robot_pose is None:
+            return 0
+        end = len(poses) if end is None else min(end, len(poses))
+        if start >= end:
+            start, end = 0, len(poses)
         distances = [
-            self._pose_distance(self._latest_robot_pose.pose, pose.pose)
-            for pose in poses
+            self._pose_distance(self._latest_robot_pose.pose, poses[i].pose)
+            for i in range(start, end)
         ]
-        return min(range(len(distances)), key=distances.__getitem__)
+        return start + min(range(len(distances)), key=distances.__getitem__)
 
     def _copy_pose(self, pose):
         copy_msg = PoseStamped()
@@ -742,6 +758,80 @@ class WaypointFollower(Node):
         for i in range(len(poses) - 1):
             total += self._pose_distance(poses[i].pose, poses[i + 1].pose)
         return total
+
+    # ------------------ 巡逻进度跟踪 ------------------
+    def _set_patrol_path(self, path_msg):
+        """设置当前巡逻路径, 并重置进度跟踪状态"""
+        self._patrol_path_poses = path_msg
+        start_pose = path_msg.poses[0].pose.position
+        end_pose = path_msg.poses[-1].pose.position
+        self._patrol_path_is_closed = math.hypot(
+            start_pose.x - end_pose.x, start_pose.y - end_pose.y) <= 0.5
+        n = len(path_msg.poses)
+        spacing = (self._segment_length(path_msg.poses) / max(n - 1, 1)
+                   if n >= 2 else self._record_interval_m)
+        if spacing > 1e-3:
+            self._patrol_index_window = max(
+                1, int(self._patrol_search_window_m / spacing))
+        else:
+            self._patrol_index_window = max(1, n // 4)
+        self._patrol_progress = 0
+        self._patrol_direction = 1
+
+    def _path_forward_indices(self, start_idx, direction):
+        """从 start_idx 沿 direction 返回原始路径索引序列(含起点)"""
+        n = len(self._patrol_path_poses.poses)
+        if n == 0:
+            return []
+        if self._patrol_path_is_closed:
+            return [(start_idx + direction * i) % n for i in range(n)]
+        if direction > 0:
+            return list(range(start_idx, n))
+        return list(range(start_idx, -1, -1))
+
+    def _update_patrol_progress(self):
+        """在进度附近窗口内更新开路径进度索引.
+        路径自相交时不能全局找最近点, 否则进度会跳到相交的另一分支;
+        另一分支在索引上很远, 不会落进局部窗口, 因此按进度连续性跟踪是可靠的."""
+        path = self._patrol_path_poses
+        if (path is None or self._latest_robot_pose is None
+                or self._patrol_path_is_closed or len(path.poses) < 2):
+            return
+        n = len(path.poses)
+        window = max(1, min(self._patrol_index_window, n - 1))
+        lo = max(0, self._patrol_progress - window)
+        hi = min(n, self._patrol_progress + window + 1)
+        robot_pose = self._latest_robot_pose.pose
+        best_idx = self._patrol_progress
+        best_distance = None
+        for i in range(lo, hi):
+            d = self._pose_distance(robot_pose, path.poses[i].pose)
+            if best_distance is None or d < best_distance:
+                best_distance = d
+                best_idx = i
+        # 仅在匹配足够近时推进, 避免噪声把进度带偏
+        if best_distance is not None and best_distance <= self._patrol_search_window_m:
+            self._patrol_progress = best_idx
+
+    def _open_path_forward_indices(self):
+        """以已跟踪的进度为锚点, 沿当前行进方向返回原始路径索引序列.
+        直接信任进度而不再全局重搜, 从根本避免自交处跳分支."""
+        src = self._patrol_path_poses.poses
+        n = len(src)
+        if n < 2 or self._latest_robot_pose is None:
+            return None
+        robot_pose = self._latest_robot_pose.pose
+        anchor = max(0, min(self._patrol_progress, n - 1))
+        anchor_distance = self._pose_distance(robot_pose, src[anchor].pose)
+        if anchor_distance > self._patrol_search_window_m:
+            # 进度丢失(机器人可能被搬动), 退回全局最近点重新锚定
+            anchor = self._nearest_path_index(src)
+            self._patrol_progress = anchor
+            self.get_logger().warn(
+                f'Patrol progress lost (anchor {anchor_distance:.2f}m), '
+                f're-anchor at nearest path point {anchor}'
+            )
+        return self._path_forward_indices(anchor, self._patrol_direction)
 
     def _build_follow_path(self):
         """按机器人当前位置裁剪出实际下发的跟踪路径.
@@ -774,13 +864,24 @@ class WaypointFollower(Node):
                     break
                 idx = (idx + 1) % n
         else:
-            k = self._nearest_path_index(src)
-            if self._segment_length(src[k:]) >= self._path_goal_clearance_m:
-                follow = src[k:]
-            else:
-                work = [self._copy_pose(p) for p in reversed(src)]
+            follow_indices = self._open_path_forward_indices()
+            if follow_indices is None:
+                return self._patrol_path_poses
+            follow = [src[i] for i in follow_indices]
+            remaining = self._segment_length(follow)
+            if remaining < self._path_goal_clearance_m:
+                # 当前方向剩余过短, 调头反向跟踪, 形成完整往返
+                self._patrol_direction = -self._patrol_direction
+                follow_indices = self._open_path_forward_indices()
+                follow = [src[i] for i in follow_indices]
+                remaining = self._segment_length(follow)
+                self.get_logger().info(
+                    f'Open path end reached, reverse direction '
+                    f'(remaining {remaining:.2f}m)')
+            if self._patrol_direction < 0:
+                # 反向跟踪: 用副本重算朝向, 避免污染原始录制路径的朝向
                 follow = self._apply_path_orientations(
-                    work[self._nearest_path_index(work):])
+                    [self._copy_pose(p) for p in follow])
 
         if len(follow) < 2 or self._segment_length(follow) < 0.15:
             self.get_logger().warn(

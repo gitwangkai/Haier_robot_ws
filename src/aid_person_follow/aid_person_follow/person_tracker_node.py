@@ -19,6 +19,11 @@ Published topics (relative to the node namespace, default ``/person_tracker``)::
     ~/target_points      sensor_msgs/PointCloud2     the cloud points that landed in the box
     ~/debug/compressed   sensor_msgs/CompressedImage annotated JPEG
 
+``~/debug/compressed`` is produced only while somebody subscribes (set
+``debug_always_publish`` to stream continuously). It also works while tracking
+is disarmed (``debug_when_disabled``, no detection runs), so the front end's
+box-drawing page gets a picture as soon as it subscribes after launch.
+
 Services::
 
     ~/enable       std_srvs/SetBool    arm/disarm tracking (also arms the follower)
@@ -105,6 +110,7 @@ import tf2_ros
 from geometry_msgs.msg import PoseStamped, Vector3
 from rclpy.duration import Duration
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile,
                        ReliabilityPolicy, qos_profile_sensor_data)
 from rclpy.time import Time
@@ -189,6 +195,19 @@ class PersonTrackerNode(Node):
             "publish_debug_image", True).value)
         self.debug_image_topic = str(self.declare_parameter(
             "debug_image_topic", "~/debug/compressed").value)
+        # The annotated JPEG used to be produced only while somebody subscribed
+        # and only while tracking was armed, so ~/debug/compressed stayed silent
+        # until the app enabled tracking. Now:
+        #   debug_always_publish : false (default) = render only for real
+        #                          subscribers, so an idle node costs nothing;
+        #                          true = stream continuously (ros2 topic hz)
+        #   debug_when_disabled  : annotate frames while tracking is disarmed,
+        #                          so the box-drawing page gets a picture as
+        #                          soon as it subscribes (no detection runs)
+        self.debug_always_publish = bool(self.declare_parameter(
+            "debug_always_publish", False).value)
+        self.debug_when_disabled = bool(self.declare_parameter(
+            "debug_when_disabled", True).value)
         self.debug_jpeg_quality = int(self.declare_parameter("debug_jpeg_quality", 70).value)
         # CPU control. The QNN calls below busy-wait on the CPU (~17 ms detector +
         # ~7 ms ReID per frame on this board), so the cost scales with how often we
@@ -460,14 +479,38 @@ class PersonTrackerNode(Node):
         # ---- live extrinsic correction ------------------------------------
         # Vector3 (degrees): x=roll, y=pitch, z=yaw of an extra rotation applied
         # in the camera *link* frame on top of camera_rpy_deg, so the head pitch
-        # can be tuned online while watching ~/debug/compressed. Publishing the
-        # same numbers on camera_rpy_deg makes it permanent.
+        # can be tuned online while watching ~/debug/compressed. Whatever is
+        # published here is saved to camera_offset_file and reloaded on start.
         self.extrinsic_correction_topic = str(self.declare_parameter(
             "extrinsic_correction_topic", "~/camera_extrinsic_correction").value)
-        # Same offset as a launch/ros param, so a value found with the topic can
-        # be made permanent: camera_offset_deg:='0 -19 0'.
+        # Same offset as a launch/ros param, so the value can also come from the
+        # command line: camera_offset_deg:='0 -19 0'.
         self._camera_offset_rpy = self._parse_rpy(
             self.declare_parameter("camera_offset_deg", "0 0 0").value)
+        # Persistence: every offset published on the correction topic is written
+        # to this file and restored on the next start, so a value tuned live
+        # survives a restart without editing the launch file. Set
+        # camera_offset_file:='' to disable the feature, or delete the file to
+        # fall back to the camera_offset_deg launch argument.
+        self.camera_offset_file = os.path.expanduser(str(self.declare_parameter(
+            "camera_offset_file",
+            "~/.ros/aid_person_follow/camera_offset.yaml").value).strip())
+        self.camera_offset_autoload = bool(self.declare_parameter(
+            "camera_offset_autoload", True).value)
+        # Degrees last written to disk, so republishing the same offset does not
+        # keep rewriting the file.
+        self._camera_offset_saved_deg = None
+        saved_offset = self._load_camera_offset()
+        if saved_offset is not None:
+            self._camera_offset_rpy = saved_offset
+            self._camera_offset_saved_deg = tuple(
+                round(math.degrees(a), 3) for a in saved_offset)
+            self._update_camera_offset_param(saved_offset)
+            self.get_logger().info(
+                f"camera offset loaded from {self.camera_offset_file}: "
+                f"roll={self._camera_offset_saved_deg[0]:.2f} "
+                f"pitch={self._camera_offset_saved_deg[1]:.2f} "
+                f"yaw={self._camera_offset_saved_deg[2]:.2f} deg")
 
         # ---- 3D position: depth image (legacy, off by default) ------------
         # Averages the depth image inside the target box and deprojects it.
@@ -579,6 +622,11 @@ class PersonTrackerNode(Node):
         self.debug_pub = None
         if self.publish_debug_image:
             self.debug_pub = self.create_publisher(CompressedImage, self.debug_image_topic, 1)
+            self.get_logger().info(
+                f"Debug image: {self.debug_image_topic} "
+                f"({'continuous' if self.debug_always_publish else 'on subscriber'}, "
+                f"when_disabled={self.debug_when_disabled}, "
+                f"cap={self.debug_fps:.1f} fps)")
         self.position_pub = self.create_publisher(PoseStamped, "~/target_position", 10)
         self.target_points_pub = None
         if self.publish_target_points:
@@ -1002,6 +1050,8 @@ class PersonTrackerNode(Node):
             # camera is still starting), so report it from the tracker rather
             # than assuming nothing is pending.
             pending_box = self.tracker.pending_box if self._enabled else None
+            offset_roll, offset_pitch, offset_yaw = (
+                round(math.degrees(a), 2) for a in self._extrinsic_correction)
             status = {
                 "enabled": bool(self._enabled),
                 "enable_dropped": int(self._enable_dropped),
@@ -1017,6 +1067,11 @@ class PersonTrackerNode(Node):
                 "preview": bool(self._preview),
                 "camera_managed": bool(self.manage_camera and self.camera_launch_file),
                 "camera_on": self._camera_on,
+                # The app's cross buttons step these values, so they must be
+                # available while tracking is still disarmed (preview only).
+                "camera_extrinsic_correction_deg": [offset_roll, offset_pitch,
+                                                    offset_yaw],
+                "camera_offset_file": self.camera_offset_file or None,
             }
             self.status_pub.publish(String(data=json.dumps(status, ensure_ascii=False)))
             self._last_status_time = time.monotonic()
@@ -1260,7 +1315,7 @@ class PersonTrackerNode(Node):
         return rz @ ry @ rx
 
     def on_extrinsic_correction(self, msg):
-        """Update the camera roll/pitch/yaw offset (degrees) at runtime."""
+        """Update the camera offset (degrees) at runtime and store it on disk."""
         correction = (math.radians(float(msg.x)), math.radians(float(msg.y)),
                       math.radians(float(msg.z)))
         self._extrinsic_correction = correction
@@ -1268,6 +1323,81 @@ class PersonTrackerNode(Node):
         self.get_logger().info(
             f"camera extrinsic correction: roll={msg.x:.2f} pitch={msg.y:.2f} "
             f"yaw={msg.z:.2f} deg (applied on top of camera_rpy_deg)")
+        # Keep ros2 param get/set and the next start in sync with what is used.
+        self._update_camera_offset_param(correction)
+        self._save_camera_offset(correction)
+
+    def _load_camera_offset(self):
+        """Read (roll, pitch, yaw) radians from camera_offset_file, or None."""
+        if not self.camera_offset_file or not self.camera_offset_autoload:
+            return None
+        try:
+            with open(self.camera_offset_file, "r", encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            return None
+        values = {}
+        for line in text.splitlines():
+            line = line.split("#", 1)[0].strip()
+            if ":" not in line:
+                continue
+            key, _, raw = line.partition(":")
+            key = key.strip()
+            if key not in ("roll_deg", "pitch_deg", "yaw_deg"):
+                continue
+            try:
+                values[key] = float(raw.strip().strip("'\""))
+            except ValueError:
+                self.get_logger().warning(
+                    f"ignoring malformed camera offset file "
+                    f"{self.camera_offset_file}: bad {key}")
+                return None
+        if len(values) != 3:
+            return None
+        return tuple(math.radians(values[key]) for key in
+                     ("roll_deg", "pitch_deg", "yaw_deg"))
+
+    def _save_camera_offset(self, rpy_rad):
+        """Write the offset (radians) to camera_offset_file for the next start."""
+        if not self.camera_offset_file:
+            return
+        degrees = tuple(round(math.degrees(a), 3) for a in rpy_rad)
+        if self._camera_offset_saved_deg == degrees:
+            return
+        path = self.camera_offset_file
+        body = (
+            "# aid_person_follow person_tracker camera extrinsic offset (degrees)\n"
+            "# Written by /person_tracker/camera_extrinsic_correction and loaded\n"
+            "# automatically on the next start. Delete this file to fall back to\n"
+            "# the camera_offset_deg launch argument.\n"
+            f"roll_deg: {degrees[0]:.3f}\n"
+            f"pitch_deg: {degrees[1]:.3f}\n"
+            f"yaw_deg: {degrees[2]:.3f}\n"
+            f"updated: {time.strftime('%Y-%m-%dT%H:%M:%S')}\n")
+        tmp_path = path + ".tmp"
+        try:
+            directory = os.path.dirname(path)
+            if directory:
+                os.makedirs(directory, exist_ok=True)
+            with open(tmp_path, "w", encoding="utf-8") as handle:
+                handle.write(body)
+            os.replace(tmp_path, path)     # atomic: never leaves a torn file
+        except OSError as exc:
+            self.get_logger().warning(
+                f"cannot save camera offset to {path}: {exc}")
+            return
+        self._camera_offset_saved_deg = degrees
+        self.get_logger().info(
+            f"camera offset saved to {path} (roll={degrees[0]:+.2f} "
+            f"pitch={degrees[1]:+.2f} yaw={degrees[2]:+.2f} deg)")
+
+    def _update_camera_offset_param(self, rpy_rad):
+        """Mirror the effective offset into the camera_offset_deg parameter."""
+        text = " ".join(f"{math.degrees(a):.3f}" for a in rpy_rad)
+        try:
+            self.set_parameters([Parameter("camera_offset_deg", value=text)])
+        except Exception:  # noqa: BLE001 - read-only/fixed type is not fatal
+            pass
 
     def _camera_correction(self):
         """Rotation from the URDF camera link to the optical frame (REP103).
@@ -2073,9 +2203,11 @@ class PersonTrackerNode(Node):
             if now - self._gate_log_time > 30.0:
                 self._gate_log_time = now
                 self.get_logger().info(
-                    "Tracking is disabled; dropping frames "
+                    "Tracking is disabled; dropping frames before detection "
                     f"({self._enable_dropped} so far). Arm it with "
                     "/person_tracker/enable or /person_tracker/start")
+            # ... but keep the annotated preview alive (no detection runs here).
+            self._publish_idle_debug(msg)
             return
         # Throttle before decoding: skipping a frame here is essentially free,
         # whereas the pipeline below costs ~25-33 ms of CPU per processed frame.
@@ -2092,13 +2224,7 @@ class PersonTrackerNode(Node):
             return
         if msg.header.frame_id:
             self._image_frame = str(msg.header.frame_id)
-        # cv2 flip code: 0 = vertical, 1 = horizontal, -1 = both (180 degrees).
-        if self.flip_vertical and self.flip_horizontal:
-            frame = cv2.flip(frame, -1)
-        elif self.flip_vertical:
-            frame = cv2.flip(frame, 0)
-        elif self.flip_horizontal:
-            frame = cv2.flip(frame, 1)
+        frame = self._flip_frame(frame)
         self._frame_wh = (int(frame.shape[1]), int(frame.shape[0]))
 
         started = time.perf_counter()
@@ -2244,6 +2370,7 @@ class PersonTrackerNode(Node):
                                 if position_info else None),
             "camera_extrinsic_correction_deg": [offset_roll, offset_pitch,
                                                 offset_yaw],
+            "camera_offset_file": self.camera_offset_file or None,
             "cloud_sync_ms": (round(float(self._cloud_sync_ms), 1)
                               if self._cloud_sync_ms is not None else None),
             "ankle_points": ankle_info["points"] if ankle_info else 0,
@@ -2483,8 +2610,8 @@ class PersonTrackerNode(Node):
             self._warn_throttled(f"deferred 3D position failed: {exc}")
 
     def _publish_debug(self, frame, result, header):
-        """Publish the annotated frame, but only if someone is watching."""
-        if self.debug_pub.get_subscription_count() == 0:
+        """Publish the annotated frame, throttled to ``debug_fps``."""
+        if not self._debug_wanted():
             return
         now = time.monotonic()
         if now - self._last_debug_time < self._debug_period:
@@ -2507,6 +2634,79 @@ class PersonTrackerNode(Node):
         debug_msg.format = "jpeg"
         debug_msg.data = encoded.tobytes()
         self.debug_pub.publish(debug_msg)
+
+    def _debug_wanted(self):
+        """Whether the annotated JPEG should be produced right now.
+
+        By default only while somebody subscribes: rendering the overlay (cloud
+        projection) and JPEG-encoding it for nobody is wasted CPU. Set
+        ``debug_always_publish`` to stream continuously instead.
+        """
+        if self.debug_pub is None:
+            return False
+        if self.debug_always_publish:
+            return True
+        return self.debug_pub.get_subscription_count() > 0
+
+    def _publish_idle_debug(self, msg):
+        """Publish an annotated frame while tracking is disarmed.
+
+        Frames are dropped at the arming gate above, before decoding, which used
+        to leave ``~/debug/compressed`` silent until somebody armed tracking.
+        The app's box-drawing page, the extrinsic tuning tool and a plain
+        ``ros2 topic hz`` all need frames right after startup, so the frame is
+        decoded and annotated here at ``debug_fps`` - the detector, which is the
+        expensive part, is not run.
+        """
+        if self.debug_pub is None or not self.debug_when_disabled:
+            return
+        if not self._debug_wanted():
+            return
+        if time.monotonic() - self._last_debug_time < self._debug_period:
+            return
+        frame = self._to_bgr(msg)
+        if frame is None:
+            self._warn_throttled(
+                f"failed to decode frame from {self.image_topic} "
+                f"(type={getattr(msg, 'encoding', type(msg).__name__)})")
+            return
+        if msg.header.frame_id:
+            self._image_frame = str(msg.header.frame_id)
+        frame = self._flip_frame(frame)
+        self._frame_wh = (int(frame.shape[1]), int(frame.shape[0]))
+        self._publish_debug(frame, self._idle_result(), msg.header)
+
+    def _flip_frame(self, frame):
+        """Apply the configured camera orientation (R04M is mounted upside down)."""
+        # cv2 flip code: 0 = vertical, 1 = horizontal, -1 = both (180 degrees).
+        if self.flip_vertical and self.flip_horizontal:
+            return cv2.flip(frame, -1)
+        if self.flip_vertical:
+            return cv2.flip(frame, 0)
+        if self.flip_horizontal:
+            return cv2.flip(frame, 1)
+        return frame
+
+    @staticmethod
+    def _idle_result():
+        """Tracker-shaped result for a frame that was not run through YOLO."""
+        return {
+            "state": "DISABLED",
+            "candidates": [],
+            "scores": {},
+            "target_track_id": None,
+            "identity_track_id": None,
+            "similarity": None,
+            "model_ms": 0.0,
+            "lost_seconds": 0.0,
+            "lost_direction": None,
+            "pending_frames": 0,
+            "reselect_started": False,
+            "reselect_after_lost_seconds": 0.0,
+            "selection_frames": 0,
+            "selection_required_frames": 0,
+            "select_pending": False,
+        }
 
     def _annotate(self, frame, result, header=None):
         vis = frame.copy()

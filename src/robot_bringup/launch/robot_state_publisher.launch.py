@@ -8,7 +8,7 @@ from scipy.spatial.transform import Rotation
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -223,17 +223,45 @@ def replace_rgbd_joint(robot_desc, joint_name, calibration):
     return ET.tostring(root, encoding='unicode')
 
 
-def generate_launch_description():
+# ============================================================================
+# URDF 选择：由外部传入的 wrist_model 参数决定
+#   decoupled    → urdf/old/haier_robot_urdf_moveit.urdf（解耦腕 + 灵巧手）
+#   differential → urdf/new/haier_robot_urdf_moveit.urdf（差速腕 + 电缸）
+#   本项目内由 robot_timer.launch.py 负责透传（其值来自启动脚本探测 / launch 参数）
+# ============================================================================
+URDF_SUBDIR = 'urdf'
+URDF_FILE = 'haier_robot_urdf_moveit.urdf'
 
-    use_sim_time = LaunchConfiguration('use_sim_time', default='false')
-    urdf_file_name = 'haier_robot_urdf_moveit.urdf'
 
-    print("urdf_file_name : {}".format(urdf_file_name))
+def _resolve_urdf_path(wrist_model: str) -> str:
+    """differential → urdf/new，其余 → urdf/old；目标文件缺失时回退到另一侧。"""
+    share = get_package_share_directory('haier_robot_urdf')
+    variant = 'new' if wrist_model == 'differential' else 'old'
+    for candidate in (variant, 'old' if variant == 'new' else 'new'):
+        path = os.path.join(share, URDF_SUBDIR, candidate, URDF_FILE)
+        if os.path.exists(path):
+            if candidate != variant:
+                print(f'[robot_state_publisher.launch] [WARN] '
+                      f'{URDF_SUBDIR}/{variant}/{URDF_FILE} 不存在，回退 {URDF_SUBDIR}/{candidate}/')
+            return path
+    raise RuntimeError(
+        f'找不到 {URDF_SUBDIR}/<old|new>/{URDF_FILE}（package share: {share}）')
 
-    urdf = os.path.join(
-        get_package_share_directory('haier_robot_urdf'),
-        'urdf',
-        urdf_file_name)
+
+def _build(context, *args, **kwargs):
+    # —— 臂型：完全由外部传入，不在本文件读任何配置文件 ——
+    wrist_model = LaunchConfiguration('wrist_model').perform(context).strip()
+    if not wrist_model:
+        wrist_model = 'decoupled'
+        print('[robot_state_publisher.launch] [WARN] 未收到 wrist_model 参数，'
+              '按 decoupled 加载 urdf/old；差速臂请传 wrist_model:=differential')
+    print(f'[robot_state_publisher.launch] wrist_model={wrist_model} (外部传入)')
+
+    urdf = _resolve_urdf_path(wrist_model)
+    urdf_share = get_package_share_directory('haier_robot_urdf')
+    print("urdf_file_name : {}".format(os.path.relpath(urdf, urdf_share)))
+
+    use_sim_time = LaunchConfiguration('use_sim_time')
 
     with open(urdf, 'r') as infp:
         robot_desc = infp.read()
@@ -266,11 +294,7 @@ def generate_launch_description():
 
     rsp_params = {'robot_description': robot_desc}
 
-    return LaunchDescription([
-        DeclareLaunchArgument(
-            'use_sim_time',
-            default_value='false',
-            description='Use simulation (Gazebo) clock if true'),
+    return [
         Node(
             package='robot_state_publisher',
             executable='robot_state_publisher',
@@ -282,4 +306,18 @@ def generate_launch_description():
             executable='joint_state_aggregator',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}])
+    ]
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='false',
+            description='Use simulation (Gazebo) clock if true'),
+        DeclareLaunchArgument(
+            'wrist_model',
+            default_value='differential',
+            description='臂型: decoupled(urdf/old) | differential(urdf/new)，由上层 launch 透传'),
+        OpaqueFunction(function=_build),
     ])

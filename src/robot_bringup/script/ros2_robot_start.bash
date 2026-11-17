@@ -1,6 +1,6 @@
 ROS_DISTRO=humble
 export ROS_DOMAIN_ID=15
-sleep 15
+sleep 45
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ETH2_GUARD_SERVICE_NAME="eth2_ip_guard.service"
@@ -184,16 +184,24 @@ if detect_dvt2_hardware; then
     remove_iface_via_raw_broadcast "eth1"
     # 设置 eth4
     ensure_iface_via_raw_broadcast "eth4" "ia:s,ip:192.168.3.120,sm:24,gw:192.168.3.1,dns1:114.114.114.114,dns2:8.8.8.8"
+    ip route del 192.168.3.0/24 dev eth4 2>/dev/null || true
+    ip route add 192.168.3.100/32 dev eth4 src 192.168.3.120 2>/dev/null || true
     # 设置 eth3
     ensure_iface_via_raw_broadcast "eth3" "ia:s,ip:10.251.251.120,sm:24,gw:10.251.251.1,dns1:114.114.114.114,dns2:8.8.8.8"
+    ip route del 10.251.251.0/24 dev eth3 2>/dev/null || true
+    ip route add 10.251.251.100/32 dev eth3 src 10.251.251.120 2>/dev/null || true
 else
     # Remove DVT2 interface configs first
     remove_iface_via_raw_broadcast "eth3"
     remove_iface_via_raw_broadcast "eth4"
     # 设置 eth1
     ensure_iface_via_raw_broadcast "eth1" "ia:s,ip:192.168.3.120,sm:24,gw:192.168.3.1,dns1:114.114.114.114,dns2:8.8.8.8"
+    ip route del 192.168.3.0/24 dev eth1 2>/dev/null || true
+    ip route add 192.168.3.100/32 dev eth1 src 192.168.3.120 2>/dev/null || true
     # 设置 eth0
     ensure_iface_via_raw_broadcast "eth0" "ia:s,ip:10.251.251.120,sm:24,gw:10.251.251.1,dns1:114.114.114.114,dns2:8.8.8.8"
+    ip route del 10.251.251.0/24 dev eth0 2>/dev/null || true
+    ip route add 10.251.251.100/32 dev eth0 src 10.251.251.120 2>/dev/null || true
 fi
 
 
@@ -253,8 +261,40 @@ if [ -f ${ENVFILE} ] ; then
 # 合并自定义路径 + 系统路径（确保root能识别）
 export PYTHONPATH=/usr/local/lib:$PYTHON_SITE_PACKAGES:$PYTHONPATH
 echo "PYTHONPATH: $PYTHONPATH"
+  # ---------------------------------------------------------------------------
+  # 臂型探测：新机型(3指)=差速+电缸 → differential；旧机型(5指)=解耦+灵巧手 → decoupled
+  #   探测脚本内部：ping 不通 → 立即返回；connect → get_product_identity → disconnect
+  #   任何失败一律回退 differential，不阻塞开机
+  # ---------------------------------------------------------------------------
+  ARM_TYPE="differential"
+  ARM_DETECT_TIMEOUT=15
+  ARM_DETECT_SCRIPT=""
+  ROBOT_BRINGUP_PREFIX="$(ros2 pkg prefix robot_bringup 2>/dev/null)"
+  if [ -n "${ROBOT_BRINGUP_PREFIX}" ]; then
+    ARM_DETECT_SCRIPT="${ROBOT_BRINGUP_PREFIX}/share/robot_bringup/script/detect_arm_type.py"
+  fi
+
+  if [ -f "${ARM_DETECT_SCRIPT}" ]; then
+    if command -v timeout >/dev/null 2>&1; then
+      ARM_DETECTED="$(timeout ${ARM_DETECT_TIMEOUT} python3 "${ARM_DETECT_SCRIPT}" 2>/dev/null | tr -d '\r' | tail -n 1)"
+    else
+      ARM_DETECTED="$(python3 "${ARM_DETECT_SCRIPT}" 2>/dev/null | tr -d '\r' | tail -n 1)"
+    fi
+    case "${ARM_DETECTED}" in
+      decoupled|differential)
+        ARM_TYPE="${ARM_DETECTED}"
+        echo "Arm type detected: ${ARM_TYPE}"
+        ;;
+      *)
+        echo "WARN: 臂型探测失败(输出='${ARM_DETECTED}')，回退 differential"
+        ;;
+    esac
+  else
+    echo "WARN: 未找到 ${ARM_DETECT_SCRIPT}，回退 differential"
+  fi
+
   #nohup ros2 run aid_robot_py launch_manager_node &
-  ros2 launch robot_bringup robot_timer.launch.py
+  ros2 launch robot_bringup robot_timer.launch.py wrist_model:="${ARM_TYPE}"
 else
   echo "ros robot ws not found"
 fi

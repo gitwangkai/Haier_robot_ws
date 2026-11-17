@@ -215,6 +215,14 @@ def generate_launch_description():
             executable='waypoint_manage_node',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
+        # 外围阻挡监测: 仅在导航中(有新鲜全局路径/导航 action 在执行)时,
+        # 1m 内持续有人/障碍 3s -> /block_status = BLOCKED
+        Node(
+            prefix=["taskset -c 3-7"],
+            package='aid_robot_py',
+            executable='block_monitor_node',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}]),
         # Node(
         #     package='aid_cartographer',
         #     executable='map_to_cartomap_publisher.py',

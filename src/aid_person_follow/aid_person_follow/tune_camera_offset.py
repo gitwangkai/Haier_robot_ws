@@ -9,8 +9,11 @@ sits at floor level, ends up below the bottom edge.
 This tool publishes :class:`geometry_msgs/Vector3` offsets (degrees) on
 ``/person_tracker/camera_extrinsic_correction`` and reads back
 ``cloud_debug_points`` from ``/person_tracker/status``, printing a table so the
-best value can be picked by eye and then made permanent with the
-``camera_offset_deg`` launch argument.
+best value can be picked by eye. The tracker writes every offset it receives to
+``camera_offset_file`` (default ``~/.ros/aid_person_follow/camera_offset.yaml``)
+and reloads it on the next start, so the last published value is already
+permanent. The launch argument ``camera_offset_deg`` is only the fallback used
+when that file does not exist (``camera_offset_autoload:=false``).
 
 Usage::
 
@@ -157,9 +160,12 @@ def main(argv=None):
             roll, pitch, yaw = best[0]
             print(f"\nbest: r{roll:+.1f} p{pitch:+.1f} y{yaw:+.1f} deg "
                   f"with {best[1]} cloud px")
-            print("make it permanent with:")
+            print("the tracker saves the offset it receives, so the value left "
+                  "applied below is reused on the next start")
+            print("to reuse it on another robot instead, pass it explicitly:")
             print(f"  ros2 launch aid_person_follow person_tracker.launch.py "
-                  f"camera_offset_deg:='{roll:.1f} {pitch:.1f} {yaw:.1f}'")
+                  f"camera_offset_deg:='{roll:.1f} {pitch:.1f} {yaw:.1f}' "
+                  f"camera_offset_autoload:=false")
         node.apply(*(best[0] or (0.0, 0.0, 0.0)), settle=0.2)
     finally:
         try:

@@ -24,6 +24,7 @@
 """
 
 import json
+import os
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -485,6 +486,13 @@ class ArmTestNode(Node):
 
 
 def main(args=None):
+    # rclpy 日志文件名通常是 python3_<pid>_<timestamp>.log，
+    # 按节点名放入独立目录，便于现场直接定位。
+    log_root = os.environ.get('ROS_LOG_DIR', os.path.expanduser('~/.ros/log'))
+    node_log_dir = os.path.join(log_root, 'arm_test_node')
+    os.makedirs(node_log_dir, exist_ok=True)
+    os.environ['ROS_LOG_DIR'] = node_log_dir
+
     rclpy.init(args=args)
     node = ArmTestNode()
     try:

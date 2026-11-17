@@ -21,6 +21,7 @@ set(msg_files
   "msg/LocalizationConfidence.msg"
   "msg/PathRecord.msg"
   "msg/PowerBoardTelemetry.msg"
+  "msg/BlockStatus.msg"
 )
 
 set(srv_files

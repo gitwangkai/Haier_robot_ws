@@ -7,6 +7,10 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+# 臂型（decoupled | differential）：由 ros2_robot_start.bash 探测后传入；
+# 留空时 servo_control.launch.py 会回退读 haier_opt_driver 的 yaml。
+wrist_model = LaunchConfiguration('wrist_model')
+
 
 def sensor_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
     sequence += [
@@ -36,7 +40,8 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                [robot_bringup_launch_dir, '/robot_state_publisher.launch.py'])
+                [robot_bringup_launch_dir, '/robot_state_publisher.launch.py']),
+            launch_arguments={'wrist_model': wrist_model}.items()
         ),
 
         IncludeLaunchDescription(
@@ -126,21 +131,10 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
         Node(prefix=prefix, package='aid_robot_py',
              executable='waypoint_manage_node', output='screen',
              parameters=[{'use_sim_time': use_sim_time}]),
-        Node(
-            prefix=["taskset -c 3-7"],
-            package='hair_arm_control',
-            executable='servo_status_node',
-            output='screen',
-            parameters=[{'use_sim_time': use_sim_time}]),
+        # servo_status_node / handle_fixing_operation 已移入 hair_arm_control/launch/servo_control.launch.py
         Node(
             package='aid_robot_py',
             executable='tracker',
-            output='screen',
-            parameters=[{'use_sim_time': use_sim_time}]),
-        Node(
-            prefix=["taskset -c 3-7"],
-            package='hair_arm_control',
-            executable='handle_fixing_operation',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
         Node(
@@ -149,11 +143,23 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
             executable='relative_motion_node',
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}]),
+        # 外围阻挡监测: 仅在导航中(有新鲜全局路径/导航 action 在执行)时,
+        # 1m 内持续有人/障碍 3s -> /block_status = BLOCKED
+        Node(
+            prefix=["taskset -c 3-7"],
+            package='aid_robot_py',
+            executable='block_monitor_node',
+            output='screen',
+            parameters=[{'use_sim_time': use_sim_time}]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 os.path.join(get_package_share_directory('hair_arm_control'), 'launch'),
                 "/servo_control.launch.py"
-            ])
+            ]),
+            launch_arguments={
+                'wrist_model': wrist_model,
+                'use_sim_time': use_sim_time,
+            }.items(),
         ),
     ]
 
@@ -274,5 +280,9 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='False'),
+        DeclareLaunchArgument(
+            'wrist_model', default_value='',
+            description='臂型: decoupled | differential（留空=回退读驱动 yaml）'
+        ),
         *timed_actions,  # 依次启动
     ])

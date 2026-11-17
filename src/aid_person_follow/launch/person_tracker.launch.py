@@ -70,6 +70,8 @@ def generate_launch_description():
     image_topic = LaunchConfiguration("image_topic")
     image_type = LaunchConfiguration("image_type")
     publish_debug_image = LaunchConfiguration("publish_debug_image")
+    debug_always_publish = LaunchConfiguration("debug_always_publish")
+    debug_when_disabled = LaunchConfiguration("debug_when_disabled")
     flip_vertical = LaunchConfiguration("flip_vertical")
     flip_horizontal = LaunchConfiguration("flip_horizontal")
     process_fps = LaunchConfiguration("process_fps")
@@ -90,6 +92,8 @@ def generate_launch_description():
     camera_hfov_deg = LaunchConfiguration("camera_hfov_deg")
     camera_rpy_deg = LaunchConfiguration("camera_rpy_deg")
     camera_offset_deg = LaunchConfiguration("camera_offset_deg")
+    camera_offset_file = LaunchConfiguration("camera_offset_file")
+    camera_offset_autoload = LaunchConfiguration("camera_offset_autoload")
     pointcloud_topic = LaunchConfiguration("pointcloud_topic")
     pointcloud_enable = LaunchConfiguration("pointcloud_enable")
     pointcloud_max_age = LaunchConfiguration("pointcloud_max_age")
@@ -196,13 +200,24 @@ def generate_launch_description():
             "publish_debug_image", default_value="true",
             description="Publish an annotated JPEG on ~/debug/compressed"),
         DeclareLaunchArgument(
+            "debug_always_publish", default_value="false",
+            description="Publish ~/debug/compressed even when nobody subscribes. "
+                        "Off by default: the annotated JPEG (cloud projection + "
+                        "encode) is only produced while a subscriber is connected"),
+        DeclareLaunchArgument(
+            "debug_when_disabled", default_value="true",
+            description="Also annotate/publish frames while tracking is disarmed "
+                        "(no detection runs), so the app's box-drawing page shows "
+                        "the picture as soon as the node starts"),
+        DeclareLaunchArgument(
             "process_fps", default_value="15.0",
             description="Pipeline rate cap, realised as an integer stride of the "
                         "camera rate (0 = process every frame). QNN busy-waits on "
                         "the CPU, so this cuts CPU almost linearly"),
         DeclareLaunchArgument(
             "debug_fps", default_value="5.0",
-            description="Cap the annotated JPEG rate; also skipped when nobody subscribes"),
+            description="Cap the annotated JPEG rate (produced only while a "
+                        "subscriber is connected; frames are skipped, not queued)"),
         DeclareLaunchArgument(
             "fps", default_value="15.0",
             description="Camera frame rate; must match the topic's actual rate. It is "
@@ -437,6 +452,17 @@ def generate_launch_description():
                         "URDF head_camer_joint is pitched -19 deg, so try '0 -19 0' "
                         "when the projected points sit too low in the image"),
         DeclareLaunchArgument(
+            "camera_offset_file",
+            default_value="~/.ros/aid_person_follow/camera_offset.yaml",
+            description="YAML file where an offset published on "
+                        "/person_tracker/camera_extrinsic_correction is stored and "
+                        "from which it is reloaded on the next start ('' disables)"),
+        DeclareLaunchArgument(
+            "camera_offset_autoload", default_value="true",
+            description="Load the saved camera offset at startup; it overrides "
+                        "camera_offset_deg. Set false (or delete the file) to use "
+                        "the launch argument instead"),
+        DeclareLaunchArgument(
             "target_frame", default_value="odom",
             description="Frame the ~/target_position PoseStamped is expressed in; "
                         "person_follower consumes odom directly"),
@@ -521,6 +547,10 @@ def generate_launch_description():
             "image_topic": image_topic,
             "image_type": image_type,
             "publish_debug_image": ParameterValue(publish_debug_image, value_type=bool),
+            "debug_always_publish": ParameterValue(debug_always_publish,
+                                                   value_type=bool),
+            "debug_when_disabled": ParameterValue(debug_when_disabled,
+                                                  value_type=bool),
             "flip_vertical": ParameterValue(flip_vertical, value_type=bool),
             "flip_horizontal": ParameterValue(flip_horizontal, value_type=bool),
             "process_fps": ParameterValue(process_fps, value_type=float),
@@ -595,6 +625,9 @@ def generate_launch_description():
             "camera_hfov_deg": ParameterValue(camera_hfov_deg, value_type=float),
             "camera_rpy_deg": camera_rpy_deg,
             "camera_offset_deg": camera_offset_deg,
+            "camera_offset_file": camera_offset_file,
+            "camera_offset_autoload": ParameterValue(camera_offset_autoload,
+                                                     value_type=bool),
             "camera_frame": camera_frame,
             "target_frame": target_frame,
             "fx": ParameterValue(fx, value_type=float),

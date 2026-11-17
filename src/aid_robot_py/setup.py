@@ -35,6 +35,7 @@ setup(
             'robot_status_manager_node = aid_robot_py.robot_status_manager:main',
             'follow_waypionts_transform = aid_robot_py.follow_waypionts_transform:main',
             'waypoint_manage_node = aid_robot_py.waypoint_manage:main',
+            'block_monitor_node = aid_robot_py.block_monitor_node:main',
             'patrol_dock_test = aid_robot_py.patrol_dock_test:main',
             'pointcloud_latency_test = aid_robot_py.pointcloud_latency_test:main',
             'joint_state_aggregator_node = aid_robot_py.joint_state_aggregator:main',
