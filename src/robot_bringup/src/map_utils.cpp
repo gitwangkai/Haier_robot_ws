@@ -20,7 +20,7 @@ namespace robot_bringup {
  * @return 如果成功获取到地图ID，则返回true；否则返回false
  */
 bool GetCurrentMapId(uint32_t &map_id) {
-  auto node = rclcpp::Node::make_shared("get_current_map_id_client");
+  auto node = rclcpp::Node::make_shared("get_current_map_id_client", rclcpp::NodeOptions().use_global_arguments(false));
   auto get_current_map_id_client =
       node->create_client<aid_robot_msgs::srv::GetCurrentMap>(
           "get_current_map_id");
@@ -65,7 +65,7 @@ bool GetCurrentMapId(uint32_t &map_id) {
  * @return 如果成功获取到地图路径，则返回true；否则返回false
  */
 bool GetCurrentMapPath(std::string &map_file_path) {
-  auto node = rclcpp::Node::make_shared("get_current_map_id_client");
+  auto node = rclcpp::Node::make_shared("get_current_map_id_client", rclcpp::NodeOptions().use_global_arguments(false));
   auto get_current_map_id_client =
       node->create_client<aid_robot_msgs::srv::GetCurrentMap>(
           "get_current_map_id");

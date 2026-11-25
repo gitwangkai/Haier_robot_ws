@@ -32,6 +32,7 @@
         <RoundRobin name="RecoveryActions">
           <Sequence name="ClearingActions">
             <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            <ComputePathToPose name="ReplanAfterClearing" goal="{goal}" path="{path}" planner_id="GridBased"/>
           </Sequence>
           <Spin name="SpinRecovery" spin_dist="1.57"/>
           <Wait name="WaitRecovery" wait_duration="5"/>

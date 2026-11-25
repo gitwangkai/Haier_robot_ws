@@ -301,7 +301,7 @@ def generate_launch_description():
             description='臂型: decoupled | differential（留空=回退读驱动 yaml）'
         ),
         DeclareLaunchArgument(
-            'docking_mode', default_value='apriltag',
+            'docking_mode', default_value='lidar',
             description='充电桩回充感知模式: apriltag (官方后置红外/AprilTag回充，默认) | lidar (纯激光雷达双反光柱回充)'
         ),
         *timed_actions,  # 依次启动

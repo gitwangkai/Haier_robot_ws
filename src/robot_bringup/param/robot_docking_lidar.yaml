@@ -22,14 +22,18 @@ docking_server:
     align_linear_tolerance: 0.06
     align_lateral_tolerance: 0.080
     align_angular_tolerance: 0.080
+    align_max_intercept_deg: 42.0       # 前向直瞄中心线最大切入角 (度，支持 ros2 param set 实时热更新)
+    align_speed_fast: 0.14              # 前向对准最大巡航速度 (m/s，支持实时热更新)
+    align_speed_slow: 0.04              # 前向近场收敛最低速度 (m/s，支持实时热更新)
+    undock_speed: 0.10                  # 脱桩直线前进速度 (m/s，支持实时热更新)
     pre_dock_max_angle_deg: 10.0        # Pre-dock 检查最大允许偏角 (度，默认 10.0 度，超标启动全局重规划)
     pre_dock_max_lateral_offset: 0.10   # Pre-dock 检查最大允许横向偏差 (米，默认 0.10m / 10cm，超标启动全局重规划)
     total_docking_timeout: 240.0
 
-    # Backward docking approach velocity settings (可配置倒车对桩速度)
-    dock_reverse_speed_fast: 0.08       # Fast approach speed before contact zone (m/s)
-    dock_reverse_speed_slow: 0.04       # Final crawl speed into contacts (m/s)
-    dock_reverse_slowdown_dist: 0.20    # Distance to switch to slow crawl (m)
+    # Backward docking approach velocity settings (可配置倒车对桩速度，均支持实时热更新)
+    dock_reverse_speed_fast: 0.13       # Fast approach speed before contact zone (m/s)
+    dock_reverse_speed_slow: 0.05       # Final crawl speed into contacts (m/s)
+    dock_reverse_slowdown_dist: 0.15    # Distance to switch to slow crawl (m)
 
     # Charging station contact holding settings (回充成功后充电桩保压顶紧参数，防止驱动轮掉使能导致前移脱落)
     dock_charging_holding_enable: true        # 是否开启在桩保压顶紧 (true/false)
@@ -57,7 +61,7 @@ docking_server:
       external_detection_rotation_roll: 0.0
       external_detection_rotation_pitch: 0.0
       external_detection_rotation_yaw: 0.0
-      filter_coef: 0.75
+      filter_coef: 0.40
       charging_threshold: 0.3
 
     # Dock instances
@@ -76,8 +80,8 @@ docking_server:
       v_linear_max: 0.045
       v_angular_max: 0.25
       slowdown_radius: 0.35
-      rotate_to_heading_angular_vel: 0.8
-      rotate_to_heading_max_angular_accel: 2.0
+      rotate_to_heading_angular_vel: 0.60
+      rotate_to_heading_max_angular_accel: 0.6
       transform_tolerance: 0.5
       use_collision_detection: false
 
@@ -100,7 +104,7 @@ dock_pose_detector:
     pair_distance_tolerance: 0.025
     check_valley: true
     valley_max_intensity: 140.0
-    ema_alpha: 0.35
+    ema_alpha: 0.25
     max_lost_frames: 5
     enable_single_fallback: false
     single_cluster_min_points: 3

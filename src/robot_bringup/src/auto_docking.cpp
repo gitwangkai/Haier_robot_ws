@@ -101,8 +101,21 @@ class DockServiceServer : public rclcpp::Node {
     // Create action and service clients
     dock_action_client_ =
         rclcpp_action::create_client<Dock>(this, "dock_robot");
-    // undock_action_client_ =
-    //     rclcpp_action::create_client<Undock>(this, "undock_robot");
+
+    // 持久化内部辅助节点与持久 client：避免每次 getDockPose / setDockPose / Undock
+    // 临时新建 rclcpp::Node 触发全网 600+ 服务的重复 DDS 发现（每次白卡 3~5 秒）
+    helper_node_ = std::make_shared<rclcpp::Node>(
+        "auto_docking_helper_client_node",
+        rclcpp::NodeOptions().use_global_arguments(false));
+    get_current_map_id_client_ =
+        helper_node_->create_client<aid_robot_msgs::srv::GetCurrentMap>("get_current_map_id");
+    get_dock_pose_client_ =
+        helper_node_->create_client<aid_robot_msgs::srv::GetDockPose>("get_dock_pose");
+    set_dock_pose_client_ =
+        helper_node_->create_client<aid_robot_msgs::srv::SetDockPose>("set_dock_pose");
+    undock_action_client_ =
+        rclcpp_action::create_client<UndockRobot>(helper_node_, "undock_robot");
+
     status_publisher_ =
         this->create_publisher<std_msgs::msg::String>("dock_state", 10);
     result_publisher_ =
@@ -126,6 +139,12 @@ class DockServiceServer : public rclcpp::Node {
   rclcpp::Service<aid_robot_msgs::srv::SetString>::SharedPtr
       set_dock_pose_service_;
   rclcpp_action::Client<Dock>::SharedPtr dock_action_client_;
+  std::mutex helper_node_mutex_;
+  rclcpp::Node::SharedPtr helper_node_;
+  rclcpp::Client<aid_robot_msgs::srv::GetCurrentMap>::SharedPtr get_current_map_id_client_;
+  rclcpp::Client<aid_robot_msgs::srv::GetDockPose>::SharedPtr get_dock_pose_client_;
+  rclcpp::Client<aid_robot_msgs::srv::SetDockPose>::SharedPtr set_dock_pose_client_;
+  rclcpp_action::Client<UndockRobot>::SharedPtr undock_action_client_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_publisher_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr result_publisher_;
   rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr
@@ -236,30 +255,51 @@ class DockServiceServer : public rclcpp::Node {
     }
   }
 
+  bool getCurrentMapIdFastLocked(uint32_t& map_id) {
+    auto request = std::make_shared<aid_robot_msgs::srv::GetCurrentMap::Request>();
+    if (!get_current_map_id_client_->wait_for_service(std::chrono::duration<double>(
+            this->get_parameter("service_timeout").as_double()))) {
+      RCLCPP_ERROR(this->get_logger(), "Service get_current_map_id not available");
+      return false;
+    }
+    auto future = get_current_map_id_client_->async_send_request(request);
+    if (rclcpp::spin_until_future_complete(helper_node_, future,
+                                           std::chrono::seconds(5)) !=
+        rclcpp::FutureReturnCode::SUCCESS) {
+      RCLCPP_ERROR(this->get_logger(), "Service get_current_map_id call failed");
+      return false;
+    }
+    auto res = future.get();
+    if (!res->success) {
+      RCLCPP_ERROR(this->get_logger(), "Service get_current_map_id returned false");
+      return false;
+    }
+    map_id = res->map_id;
+    return true;
+  }
+
   bool getDockPose(geometry_msgs::msg::PoseStamped& pose) {
+    std::lock_guard<std::mutex> lock(helper_node_mutex_);
     uint32_t map_id;
-    if (!GetCurrentMapId(map_id)) {
+    if (!getCurrentMapIdFastLocked(map_id)) {
       RCLCPP_ERROR(this->get_logger(), "Failed to get current map ID");
       return false;
     }
-    auto node = std::make_shared<rclcpp::Node>("get_dock_pose_client_node");
-    auto get_dock_pose_client =
-        node->create_client<aid_robot_msgs::srv::GetDockPose>("get_dock_pose");
 
     auto request = std::make_shared<aid_robot_msgs::srv::GetDockPose::Request>();
     request->map_id = map_id;
 
-    if (!get_dock_pose_client->wait_for_service(std::chrono::duration<double>(
+    if (!get_dock_pose_client_->wait_for_service(std::chrono::duration<double>(
             this->get_parameter("service_timeout").as_double()))) {
-      RCLCPP_ERROR(this->get_logger(), "Service not available");
+      RCLCPP_ERROR(this->get_logger(), "Service get_dock_pose not available");
       return false;
     }
 
-    auto future = get_dock_pose_client->async_send_request(request);
-    if (rclcpp::spin_until_future_complete(node, future,
+    auto future = get_dock_pose_client_->async_send_request(request);
+    if (rclcpp::spin_until_future_complete(helper_node_, future,
                                            std::chrono::seconds(5)) !=
         rclcpp::FutureReturnCode::SUCCESS) {
-      RCLCPP_ERROR(this->get_logger(), "Service call failed");
+      RCLCPP_ERROR(this->get_logger(), "Service get_dock_pose call failed");
       return false;
     }
     auto result = future.get();
@@ -275,29 +315,27 @@ class DockServiceServer : public rclcpp::Node {
   }
 
   bool setDockPose(const geometry_msgs::msg::PoseStamped& pose) {
+    std::lock_guard<std::mutex> lock(helper_node_mutex_);
     uint32_t map_id;
-    if (!GetCurrentMapId(map_id)) {
+    if (!getCurrentMapIdFastLocked(map_id)) {
       RCLCPP_ERROR(this->get_logger(), "Failed to get current map ID");
       return false;
     }
     RCLCPP_INFO(this->get_logger(), "Setting dock pose for map %d",
                 map_id);
-    auto node = std::make_shared<rclcpp::Node>("set_dock_pose_client_node");
-    auto set_dock_pose_client =
-        node->create_client<aid_robot_msgs::srv::SetDockPose>("set_dock_pose");
 
     auto request = std::make_shared<aid_robot_msgs::srv::SetDockPose::Request>();
     request->map_id = map_id;
     request->point = pose.pose;
 
-    if (!set_dock_pose_client->wait_for_service(std::chrono::duration<double>(
+    if (!set_dock_pose_client_->wait_for_service(std::chrono::duration<double>(
             this->get_parameter("service_timeout").as_double()))) {
       RCLCPP_ERROR(this->get_logger(), "Service set_dock_pose not available");
       return false;
     }
 
-    auto future = set_dock_pose_client->async_send_request(request);
-    if (rclcpp::spin_until_future_complete(node, future,
+    auto future = set_dock_pose_client_->async_send_request(request);
+    if (rclcpp::spin_until_future_complete(helper_node_, future,
                                            std::chrono::seconds(5)) !=
         rclcpp::FutureReturnCode::SUCCESS) {
       RCLCPP_ERROR(this->get_logger(), "Service set_dock_pose call failed");
@@ -658,13 +696,6 @@ class DockServiceServer : public rclcpp::Node {
       return;
     }
 
-    geometry_msgs::msg::PoseStamped dock_pose;
-    if (!getDockPose(dock_pose)) {
-      response->success = false;
-      response->message = "Failed to get dock pose";
-      return;
-    }
-
     if (!sendDockGoal(true)) {
       response->success = false;
       response->message = "Failed to send docking goal";
@@ -676,14 +707,13 @@ class DockServiceServer : public rclcpp::Node {
   }
 
   bool Undock() {
-    auto node2 = std::make_shared<rclcpp::Node>("client_node");
-    auto client = rclcpp_action::create_client<UndockRobot>(node2, "undock_robot");
+    std::lock_guard<std::mutex> lock(helper_node_mutex_);
     namespace dp = robot_bringup::dock_policy;
 
     // Every branch below is decided by dp::ClassifyUndockCall, so the pass/fail
     // and "must cancel" rules are exercised by tests/regression/
     // test_dock_outcome_policy.cpp instead of only by review.
-    const bool server_available = client->wait_for_action_server(std::chrono::seconds(5));
+    const bool server_available = undock_action_client_->wait_for_action_server(std::chrono::seconds(5));
 
     bool goal_send_answered = false;
     bool goal_accepted = false;
@@ -694,18 +724,18 @@ class DockServiceServer : public rclcpp::Node {
     if (server_available) {
       auto goal_msg = UndockRobot::Goal();
       goal_msg.dock_type = "";
-      auto future_goal_handle = client->async_send_goal(goal_msg);
+      auto future_goal_handle = undock_action_client_->async_send_goal(goal_msg);
       goal_send_answered = rclcpp::spin_until_future_complete(
-        node2, future_goal_handle, std::chrono::seconds(5)) ==
+        helper_node_, future_goal_handle, std::chrono::seconds(5)) ==
         rclcpp::FutureReturnCode::SUCCESS;
       if (goal_send_answered) {
         goal_handle = future_goal_handle.get();
         goal_accepted = goal_handle != nullptr;
       }
       if (goal_accepted) {
-        auto future_result = client->async_get_result(goal_handle);
+        auto future_result = undock_action_client_->async_get_result(goal_handle);
         result_answered = rclcpp::spin_until_future_complete(
-          node2, future_result, std::chrono::seconds(35)) ==
+          helper_node_, future_result, std::chrono::seconds(35)) ==
           rclcpp::FutureReturnCode::SUCCESS;
         if (result_answered) {
           auto wrapped_result = future_result.get();
@@ -724,22 +754,22 @@ class DockServiceServer : public rclcpp::Node {
     // "We stopped waiting" is not "the robot stopped undocking". If a goal is
     // live when we give up, cancel it explicitly before reporting failure.
     if (decision.cancel_goal && goal_handle) {
-      auto future_cancel = client->async_cancel_goal(goal_handle);
+      auto future_cancel = undock_action_client_->async_cancel_goal(goal_handle);
       const auto cancel_rc = rclcpp::spin_until_future_complete(
-        node2, future_cancel, std::chrono::seconds(2));
-      RCLCPP_WARN(node2->get_logger(),
+        helper_node_, future_cancel, std::chrono::seconds(2));
+      RCLCPP_WARN(helper_node_->get_logger(),
         "Undock %s: goal still live, cancel requested (%s)",
         dp::UndockStageLabel(decision.stage),
         cancel_rc == rclcpp::FutureReturnCode::SUCCESS ? "answered" : "no answer");
     }
 
     if (decision.success) {
-      RCLCPP_INFO(node2->get_logger(), "Undock succeeded (%s)",
+      RCLCPP_INFO(helper_node_->get_logger(), "Undock succeeded (%s)",
         dp::UndockStageLabel(decision.stage));
       current_status_ = "undock";
       return true;
     }
-    RCLCPP_WARN(node2->get_logger(), "Undock failed (stage=%s)",
+    RCLCPP_WARN(helper_node_->get_logger(), "Undock failed (stage=%s)",
       dp::UndockStageLabel(decision.stage));
     return false;
   }

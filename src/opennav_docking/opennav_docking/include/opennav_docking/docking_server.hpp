@@ -222,6 +222,7 @@ protected:
   void rotateFacingDock(const geometry_msgs::msg::PoseStamped & dock_pose);
   bool backOffFromDock(double distance);
   bool backAwayFromDockFacing(double distance);
+  bool smartBackAwayToCenter(const geometry_msgs::msg::PoseStamped & dock_pose, double distance);
   void startChargingHolding();
   void stopChargingHolding();
   void yieldChargingHolding();
@@ -287,6 +288,10 @@ protected:
   double align_distance_;
   double align_lateral_tolerance_;
   double align_angular_tolerance_;
+  double align_max_intercept_deg_{42.0};
+  double align_speed_fast_{0.14};
+  double align_speed_slow_{0.04};
+  double undock_speed_{0.10};
 
   // Pre-dock check threshold parameters (对准前偏差门禁参数: 偏角阈值 10.0°, 横偏阈值 10cm)
   double pre_dock_max_angle_deg_{10.0};

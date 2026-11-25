@@ -7,6 +7,9 @@
             </Interfaces>
             <AllowMulticast>spdp</AllowMulticast>
         </General>
+        <Internal>
+            <SocketReceiveBufferSize min="10MB"/>
+        </Internal>
         <Discovery>
             <ParticipantIndex>auto</ParticipantIndex>
             <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>

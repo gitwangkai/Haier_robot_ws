@@ -45,7 +45,7 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("undock_distance", 0.20);
   declare_parameter("max_retries", 2);
   declare_parameter("total_docking_timeout", 180.0);
-  declare_parameter("max_contact_travel", 0.55);
+  declare_parameter("max_contact_travel", 0.85);
   declare_parameter("base_frame", "base_link");
   declare_parameter("fixed_frame", "odom");
   declare_parameter("dock_backwards", false);
@@ -57,7 +57,11 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("align_distance", 0.45);
   declare_parameter("align_lateral_tolerance", 0.02);
   declare_parameter("align_angular_tolerance", 0.035);
-  declare_parameter("dock_reverse_speed_fast", 0.08);
+  declare_parameter("align_max_intercept_deg", 42.0);
+  declare_parameter("align_speed_fast", 0.14);
+  declare_parameter("align_speed_slow", 0.04);
+  declare_parameter("undock_speed", 0.10);
+  declare_parameter("dock_reverse_speed_fast", 0.13);
   declare_parameter("dock_reverse_speed_slow", 0.04);
   declare_parameter("dock_reverse_slowdown_dist", 0.20);
   declare_parameter("dock_charging_holding_enable", true);
@@ -160,6 +164,10 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("align_distance", align_distance_);
   get_parameter("align_lateral_tolerance", align_lateral_tolerance_);
   get_parameter("align_angular_tolerance", align_angular_tolerance_);
+  get_parameter("align_max_intercept_deg", align_max_intercept_deg_);
+  get_parameter("align_speed_fast", align_speed_fast_);
+  get_parameter("align_speed_slow", align_speed_slow_);
+  get_parameter("undock_speed", undock_speed_);
   get_parameter("dock_reverse_speed_fast", dock_reverse_speed_fast_);
   get_parameter("dock_reverse_speed_slow", dock_reverse_speed_slow_);
   get_parameter("dock_reverse_slowdown_dist", dock_reverse_slowdown_dist_);
@@ -468,113 +476,274 @@ void DockingServer::dockRobot()
 
     bool has_navigated_to_staging = false;
 
-    // 1. First, smoothly turn the robot in place to face towards the charging dock
-    publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
-    RCLCPP_INFO(get_logger(), "Executing in-place rotation to face towards dock...");
-    rotateFacingDock(dock_pose);
-
-    // Refresh dock_pose from live LiDAR detection if available
-    dock->plugin->getRefinedPose(dock_pose);
-
-    // 2. Evaluate robot's position and angular alignment relative to the dock's frontal corridor
+    // 1. 先按地图/数据库桩位计算粗距离：
+    //    - 若机器人离桩较远 (>1.35m，例如在大厅远端)，先直接用 Nav2 全局导航开到桩前 0.85m 预备点，绝不在原地干等 30s 激光！
+    //    - 若机器人已在桩前 (<=1.35m，例如情况 1 脱桩即充)，原地转向面桩并做短超时 (2.0s) 快速激光锁定。
     const auto initial_staging_pose = dock->getStagingPose();
-    const auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
+    {
+      const auto init_robot_pose = getRobotPoseInFrame(fixed_frame_);
+      const double coarse_dist = std::hypot(
+        init_robot_pose.pose.position.x - dock_pose.pose.position.x,
+        init_robot_pose.pose.position.y - dock_pose.pose.position.y);
 
-    const double dx = robot_pose.pose.position.x - dock_pose.pose.position.x;
-    const double dy = robot_pose.pose.position.y - dock_pose.pose.position.y;
-    const double dist_to_dock = std::hypot(dx, dy);
-
-    // In fixed_frame, dock orientation vector points INTO the dock.
-    // The outward-facing normal axis into the room is dock_yaw + PI
-    const double dock_yaw = tf2::getYaw(dock_pose.pose.orientation);
-    const double dock_normal_yaw = angles::normalize_angle(dock_yaw + M_PI);
-
-    // Vector from dock to robot
-    const double angle_dock_to_robot = std::atan2(dy, dx);
-    const double corridor_angle_dev = std::fabs(
-      angles::shortest_angular_distance(angle_dock_to_robot, dock_normal_yaw));
-
-    // Heading error of robot relative to facing dock normal (robot should face dock_yaw)
-    const double robot_yaw = tf2::getYaw(robot_pose.pose.orientation);
-    const double heading_err_to_dock = std::fabs(
-      angles::shortest_angular_distance(robot_yaw, dock_yaw));
-
-    const double max_angle_dev_rad = std::max(corridor_angle_dev, heading_err_to_dock);
-    const double max_angle_dev_deg = max_angle_dev_rad * 180.0 / M_PI;
-
-    // Calculate lateral distance to dock central axis:
-    // dock_yaw points into dock. Lateral offset: y_dock = -dx * sin(dock_yaw) + dy * cos(dock_yaw)
-    const double lateral_offset = std::fabs(-dx * std::sin(dock_yaw) + dy * std::cos(dock_yaw));
-
-    RCLCPP_INFO(
-      get_logger(),
-      "[Pre-Dock Check] Robot at D=%.3fm from dock. Corridor dev=%.2f deg, Heading dev=%.2f deg (Max=%.2f deg, Threshold=%.1f deg), Lateral offset=%.3fm (Threshold=%.2fm / %.0fcm)",
-      dist_to_dock, corridor_angle_dev * 180.0 / M_PI, heading_err_to_dock * 180.0 / M_PI, max_angle_dev_deg,
-      pre_dock_max_angle_deg_, lateral_offset, pre_dock_max_lateral_offset_, pre_dock_max_lateral_offset_ * 100.0);
-
-    // 门禁阈值：偏角阈值 (默认 10.0°)，横向走廊偏差阈值 (默认 0.10m / 10cm)
-    const double angle_threshold_rad = pre_dock_max_angle_deg_ * M_PI / 180.0;
-    const bool within_angle = (max_angle_dev_rad <= angle_threshold_rad);
-    const bool within_lateral_corridor = (lateral_offset <= pre_dock_max_lateral_offset_);
-    const bool within_micro_dock_range = (dist_to_dock >= 0.15 && dist_to_dock <= 1.30);
-    const bool deviation_too_large = (!within_angle || !within_lateral_corridor || !within_micro_dock_range);
-
-    if (!goal->navigate_to_staging_pose || !deviation_too_large) {
-      RCLCPP_INFO(
-        get_logger(),
-        "[Pre-Dock Check] 机器人对桩良好 (偏角 %.2f deg <= %.1f deg, 横偏 %.3fm <= %.2fm / %.0fcm, D=%.3fm)，按原逻辑直接执行激光微调！",
-        max_angle_dev_deg, pre_dock_max_angle_deg_, lateral_offset, pre_dock_max_lateral_offset_, pre_dock_max_lateral_offset_ * 100.0, dist_to_dock);
-      // 如果机器人贴桩过近 (<0.40m)，在保持当前对准朝向下轻微笔直后退以提供 180° 旋转安全半径
-      if (dist_to_dock < 0.40) {
-        const double gentle_pullback = std::clamp(0.48 - dist_to_dock, 0.10, 0.25);
+      if (coarse_dist > 1.35 && goal->navigate_to_staging_pose) {
         RCLCPP_INFO(
           get_logger(),
-          "[Pre-Dock Check] 机器人距桩较近 (D=%.3fm < 0.40m)，笔直微退 %.2fm 预留掉头安全半径...",
-          dist_to_dock, gentle_pullback);
-        backAwayFromDockFacing(gentle_pullback);
-        rotateFacingDock(dock_pose);
-      }
-    } else {
-      // 激光检测到偏差过大 (偏角 > 10.0° 或 横差 > 0.10m 或 距离异常)：
-      // 首次：先导航至预设点位 (~0.85m 开阔中心线)，而不是后退，然后尝试一次！
-      // 后续第 2 次及以后：再执行后退调整
-      if (!has_navigated_to_staging) {
-        RCLCPP_INFO(
-          get_logger(),
-          "[Pre-Dock Check] 激光检测到偏差过大 (偏角: %.2f deg %s %.1f deg, 横偏: %.3fm %s %.2fm, 距桩: %.3fm)，首次优先启动全局导航前往预设点位 (0.85m 开阔中心线)...",
-          max_angle_dev_deg, (max_angle_dev_deg > pre_dock_max_angle_deg_ ? ">" : "<="), pre_dock_max_angle_deg_,
-          lateral_offset, (lateral_offset > pre_dock_max_lateral_offset_ ? ">" : "<="), pre_dock_max_lateral_offset_,
-          dist_to_dock);
-
+          "[Pre-Dock] 当前距桩较远 (coarse_dist=%.2fm > 1.35m)，优先启动 Nav2 全局导航前往桩前预备点 (~0.85m)...",
+          coarse_dist);
+        publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
         std::function<bool()> isPreempted = [this]() {
           return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
                  checkAndWarnIfPreempted<DockRobot>(docking_action_server_, "dock_robot");
         };
-
         try {
           navigator_->goToPose(
             initial_staging_pose,
             rclcpp::Duration::from_seconds(goal->max_staging_time),
             isPreempted);
           has_navigated_to_staging = true;
-          RCLCPP_INFO(get_logger(), "[Pre-Dock Check] 成功导航至预设点位，重新原地旋转对准充电桩...");
-          rotateFacingDock(dock_pose);
+          RCLCPP_INFO(get_logger(), "[Pre-Dock] 已到达桩前预备点，开始原地转向面桩识别...");
         } catch (const opennav_docking_core::FailedToStage & ex) {
-          RCLCPP_WARN(get_logger(), "[Pre-Dock Check] 全局导航失败 (%s)，降级为后撤调整...", ex.what());
-          const double backup_needed = std::clamp(0.85 - dist_to_dock, 0.35, 0.55);
-          backAwayFromDockFacing(backup_needed);
-          rotateFacingDock(dock_pose);
+          RCLCPP_WARN(get_logger(), "[Pre-Dock] 全局导航至预备点失败 (%s)，继续尝试本地激光识别...", ex.what());
         }
+      }
+    }
+
+    if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+      return;
+    }
+
+    publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
+    RCLCPP_INFO(get_logger(), "Executing in-place rotation to face towards dock for LiDAR recognition...");
+    rotateFacingDock(dock_pose);
+
+    // 短超时 (2.0s) 快速锁定实时激光桩位，并在锁住后静止多采 6 帧 (~0.6s) 洗掉旋转过程中的滤波滞后残留！
+    bool quick_lidar_locked = false;
+    {
+      publishZeroVelocity();
+      rclcpp::sleep_for(std::chrono::milliseconds(150));
+      rclcpp::Rate wait_rate(10.0);
+      auto wait_start = this->now();
+      int settled_frames = 0;
+      while (rclcpp::ok() && (this->now() - wait_start).seconds() < 2.5) {
+        if (dock->plugin->getRefinedPose(dock_pose)) {
+          quick_lidar_locked = true;
+          settled_frames++;
+          if (settled_frames >= 6) {
+            break;
+          }
+        }
+        if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+          checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+        {
+          publishZeroVelocity();
+          docking_action_server_->terminate_all(result);
+          return;
+        }
+        wait_rate.sleep();
+      }
+      if (!quick_lidar_locked) {
+        RCLCPP_WARN(get_logger(), "[Pre-Dock Check] 原地 2.5s 内未扫到双反光板（可能处于侧盲区或距离过远），转入位置调整/全局导航至正前方预备点...");
       } else {
-        // 后续第 2 次及以后：后退调整
-        const double backup_needed = std::clamp(0.85 - dist_to_dock, 0.35, 0.55);
-        RCLCPP_WARN(
+        RCLCPP_INFO(get_logger(), "[Pre-Dock Check] 静止激光稳定采样完成 (%d 帧)，获取纯净充电桩位姿", settled_frames);
+      }
+    }
+
+    if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+      return;
+    }
+
+    // 2. Evaluate robot's position and angular alignment relative to the dock's frontal corridor
+
+    // Transform dock_pose to fixed_frame (odom) to evaluate geometry in invariant coordinates
+    geometry_msgs::msg::PoseStamped dock_in_fixed = dock_pose;
+    dock_in_fixed.header.stamp = rclcpp::Time(0);
+    bool dock_tf_ok = quick_lidar_locked;
+    try {
+      tf2_buffer_->transform(dock_in_fixed, dock_in_fixed, fixed_frame_);
+    } catch (const tf2::TransformException & ex) {
+      dock_tf_ok = false;
+      RCLCPP_WARN(get_logger(), "TF error transforming dock_pose for pre-dock check: %s", ex.what());
+    }
+
+    const auto robot_pose = getRobotPoseInFrame(fixed_frame_);
+
+    const double dock_yaw = tf2::getYaw(dock_in_fixed.pose.orientation);
+    const double robot_yaw = tf2::getYaw(robot_pose.pose.orientation);
+
+    const double dx_world = robot_pose.pose.position.x - dock_in_fixed.pose.position.x;
+    const double dy_world = robot_pose.pose.position.y - dock_in_fixed.pose.position.y;
+
+    const double cos_dock = std::cos(dock_yaw);
+    const double sin_dock = std::sin(dock_yaw);
+
+    // x_dock: along dock X axis (pointing into dock). Robot in front -> x_dock < 0.
+    const double x_dock = dx_world * cos_dock + dy_world * sin_dock;
+    const double D = -x_dock;  // distance to dock contact plane
+
+    // y_dock: lateral cross-track error to dock symmetry line
+    const double y_dock = -dx_world * sin_dock + dy_world * cos_dock;
+
+    // e_theta: heading error between robot heading and dock axis (pointing into dock)
+    const double e_theta = angles::normalize_angle(robot_yaw - dock_yaw);
+    const double heading_err_deg = std::fabs(e_theta) * 180.0 / M_PI;
+    const double lateral_err_m = std::fabs(y_dock);
+
+    RCLCPP_INFO(
+      get_logger(),
+      "[Pre-Dock Check] 转向识别完成：D=%.3fm, 横偏 y_dock=%.3fm (%.1fcm), 航向角偏 e_theta=%.2f deg (tf_ok=%s)",
+      D, y_dock, y_dock * 100.0, heading_err_deg, dock_tf_ok ? "true" : "false");
+
+    // Direct docking criteria (情况1：脱桩后在可接受范围内直接 180° 原地转回对桩倒车入库，不调整位置，不向外移动):
+    // 1. 横偏在可接受范围内: |y_dock| <= 0.08m (8cm，充电桩喇叭口导向裕度为 ±12cm)
+    // 2. 面向桩识别偏角在合理正面视场内: |e_theta| <= 15.0 deg (注意 rotateToDock 会原地 180° 严格对正桩法线清零偏角)
+    // 3. 距离在安全原地旋转与倒车范围内: D 处于 [0.25m, 0.70m] (S01 底盘半径 0.225m，旋转安全半径充裕)
+    const double direct_dock_lat_tol = std::max(align_lateral_tolerance_, 0.080);
+    const double direct_dock_ang_tol_deg = 15.0;
+
+    const bool direct_dock_lateral_ok = (lateral_err_m <= direct_dock_lat_tol);
+    const bool direct_dock_angular_ok = (heading_err_deg <= direct_dock_ang_tol_deg);
+    const bool direct_dock_dist_ok = (D >= 0.25 && D <= 0.70);
+
+    const bool can_direct_dock =
+      (dock_tf_ok && direct_dock_lateral_ok && direct_dock_angular_ok && direct_dock_dist_ok);
+
+    if (can_direct_dock) {
+      RCLCPP_INFO(
+        get_logger(),
+        "[Direct Dock] 转向识别误差在可接受范围内 (D=%.3fm, e_y=%.3fm (%.1fcm) <= %.1fcm, e_theta=%.2f deg <= %.1f deg)！无需调整机器人当前位置，不要再移动出去，直接 180° 原地转回去倒车对桩！",
+        D, y_dock, y_dock * 100.0, direct_dock_lat_tol * 100.0, heading_err_deg, direct_dock_ang_tol_deg);
+
+      requireMotionAllowed();
+      if (enable_pile_control_ && !pile_opened) {
+        if (!openPile()) {
+          RCLCPP_WARN(get_logger(), "open_pile 失败，仍继续回充");
+        }
+        pile_opened = true;
+      }
+
+      // Step: 180° 原地自转，严格背对充电桩法线
+      if (rotate_to_dock_) {
+        rotateToDock(dock_pose);
+      }
+
+      if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+        return;
+      }
+      if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+        checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+      {
+        if (pile_opened) closePile();
+        publishZeroVelocity();
+        docking_action_server_->terminate_all(result);
+        return;
+      }
+
+      // 临时覆盖倒车行程上限以覆盖当前直连距离，结束后必须恢复原值避免污染成员变量
+      const double saved_max_contact_travel = max_contact_travel_;
+      max_contact_travel_ = std::max(saved_max_contact_travel, D + 0.35);
+
+      bool approach_ok = false;
+      try {
+        approach_ok = approachDock(dock, dock_pose);
+      } catch (const opennav_docking_core::DockingException & e) {
+        RCLCPP_WARN(get_logger(), "[Direct Dock] approachDock 异常: %s", e.what());
+        approach_ok = false;
+      }
+      max_contact_travel_ = saved_max_contact_travel;
+
+      if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+        checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+      {
+        if (pile_opened) closePile();
+        publishZeroVelocity();
+        docking_action_server_->terminate_all(result);
+        return;
+      }
+
+      bool charge_ok = false;
+      if (approach_ok) {
+        RCLCPP_INFO(get_logger(), "[Direct Dock] 接触到达，等待 BMS 充电确认...");
+        try {
+          charge_ok = waitForCharge(dock);
+        } catch (const opennav_docking_core::FailedToCharge & e) {
+          RCLCPP_WARN(get_logger(), "[Direct Dock] waitForCharge 超时: %s", e.what());
+          charge_ok = false;
+        }
+      }
+
+      if (charge_ok) {
+        RCLCPP_INFO(get_logger(), "Robot confirmed charging via Direct Dock! Docking SUCCEEDED.");
+        result->success = true;
+        result->num_retries = 0;
+        stashDockData(goal->use_dock_id, dock, true);
+        if (dock_charging_holding_enable_) {
+          startChargingHolding();
+        } else {
+          publishZeroVelocity();
+        }
+        docking_action_server_->succeeded_current(result);
+        SetApriltagDetector(false);
+        return;
+      }
+
+      if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+        return;
+      }
+      if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+        checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+      {
+        if (pile_opened) closePile();
+        publishZeroVelocity();
+        docking_action_server_->terminate_all(result);
+        return;
+      }
+
+      RCLCPP_WARN(
+        get_logger(),
+        "[Direct Dock] 直接倒车未成功确认充电，主动后撤拉开视距转入重试与位置调整流程...");
+      backOffFromDock(0.55);
+      rotateFacingDock(dock_pose);
+    } else {
+      RCLCPP_INFO(
+        get_logger(),
+        "[Position Adjust] 转向识别检测到位姿相差较大 (D=%.3fm, e_y=%.3fm (%.1fcm), e_theta=%.2f deg)，先调整机器人位置...",
+        D, y_dock, y_dock * 100.0, heading_err_deg);
+
+      // 如果机器人贴桩过近 (<0.25m)，在保持当前对准朝向下轻微笔直后退以提供调头与纠偏安全半径
+      if (dock_tf_ok && D < 0.25) {
+        const double gentle_pullback = std::clamp(0.38 - D, 0.10, 0.20);
+        RCLCPP_INFO(
           get_logger(),
-          "[Pre-Dock Check] 已尝试过预设点，后续第 2 次及以后执行后退调整: 后撤 %.2fm 拉开视距...",
-          backup_needed);
-        backAwayFromDockFacing(backup_needed);
+          "[Position Adjust] 机器人距桩过近 (D=%.3fm < 0.25m)，笔直微退 %.2fm 预留安全半径...",
+          D, gentle_pullback);
+        backAwayFromDockFacing(gentle_pullback);
         rotateFacingDock(dock_pose);
-        RCLCPP_INFO(get_logger(), "[Pre-Dock Check] 后退调整与朝向重对准完成，进入激光微调！");
+      } else if (!dock_tf_ok || D > 1.30 || lateral_err_m > 0.35) {
+        // 距离过远或横偏巨大时，首次优先启动全局导航前往预设点位
+        if (!has_navigated_to_staging && goal->navigate_to_staging_pose) {
+          RCLCPP_INFO(
+            get_logger(),
+            "[Position Adjust] 距离或横偏过大 (D=%.3fm, e_y=%.3fm)，启动全局导航前往预设点位 (~0.85m)...",
+            D, y_dock);
+          std::function<bool()> isPreempted = [this]() {
+            return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
+                   checkAndWarnIfPreempted<DockRobot>(docking_action_server_, "dock_robot");
+          };
+          try {
+            navigator_->goToPose(
+              initial_staging_pose,
+              rclcpp::Duration::from_seconds(goal->max_staging_time),
+              isPreempted);
+            has_navigated_to_staging = true;
+            rotateFacingDock(dock_pose);
+          } catch (const opennav_docking_core::FailedToStage & ex) {
+            RCLCPP_WARN(get_logger(), "[Position Adjust] 全局导航失败 (%s)，降级为后撤调整...", ex.what());
+            const double backup_needed = std::clamp(0.85 - D, 0.35, 0.55);
+            backAwayFromDockFacing(backup_needed);
+            rotateFacingDock(dock_pose);
+          }
+        }
       }
     }
 
@@ -957,12 +1126,15 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(rotate_to_dock_timeout_);
+  double last_omega = 0.0;
+  // 收紧 180° 背对充电桩最终对准容差至 <= 0.025 rad (~1.4 deg)，防止转完本身偏 3° 导致倒车压偏
+  const double fine_rot_tol = std::min(rotation_angular_tolerance_, 0.025);
 
   while (rclcpp::ok()) {
     auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
     auto angular_distance_to_heading = angles::shortest_angular_distance(
       tf2::getYaw(robot_pose.pose.orientation), tf2::getYaw(target_pose.pose.orientation));
-    if (fabs(angular_distance_to_heading) < rotation_angular_tolerance_) {
+    if (fabs(angular_distance_to_heading) < fine_rot_tol) {
       break;
     }
 
@@ -972,19 +1144,27 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
     auto command = controller_->computeRotateToHeadingCommand(
       angular_distance_to_heading, current_vel, dt);
 
-    // Prevent deceleration stall in the mid-spin, but smoothly ramp down near tolerance to prevent overshoot
+    // 平滑减速与防急刹抖动：近目标 (<0.30 rad) 按比例平滑降速，配合角加速度斜坡限幅消除停转晃动与过冲
     const double angle_dist = std::fabs(angular_distance_to_heading);
-    if (angle_dist > rotation_angular_tolerance_) {
-      double min_spin_speed = 0.08;
-      if (angle_dist < 0.12) {
-        // Ramp down smoothly from 0.08 rad/s at 0.12 rad (~6.8 deg) to 0.035 rad/s at tolerance (0.05 rad / ~2.86 deg)
-        double ratio = (angle_dist - rotation_angular_tolerance_) / (0.12 - rotation_angular_tolerance_);
-        min_spin_speed = 0.035 + 0.045 * std::clamp(ratio, 0.0, 1.0);
-      }
-      if (std::fabs(command.angular.z) < min_spin_speed) {
-        command.angular.z = (angular_distance_to_heading > 0.0 ? 1.0 : -1.0) * min_spin_speed;
+    const double sign = angular_distance_to_heading > 0.0 ? 1.0 : -1.0;
+    if (angle_dist < 0.30) {
+      const double smooth_cap = std::clamp(0.85 * angle_dist, 0.032, 0.25);
+      if (std::fabs(command.angular.z) > smooth_cap) {
+        command.angular.z = sign * smooth_cap;
       }
     }
+    if (angle_dist > fine_rot_tol) {
+      double min_spin_speed = 0.06;
+      if (angle_dist < 0.14) {
+        double ratio = (angle_dist - fine_rot_tol) / (0.14 - fine_rot_tol);
+        min_spin_speed = 0.030 + 0.030 * std::clamp(ratio, 0.0, 1.0);
+      }
+      if (std::fabs(command.angular.z) < min_spin_speed) {
+        command.angular.z = sign * min_spin_speed;
+      }
+    }
+    command.angular.z = std::clamp(command.angular.z, last_omega - 0.06, last_omega + 0.06);
+    last_omega = command.angular.z;
 
     publishMotionCommand(command);
 
@@ -1010,6 +1190,7 @@ void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & doc
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(rotate_to_dock_timeout_);
+  double last_omega = 0.0;
 
   while (rclcpp::ok()) {
     auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
@@ -1031,17 +1212,25 @@ void DockingServer::rotateFacingDock(const geometry_msgs::msg::PoseStamped & doc
       angular_distance_to_heading, current_vel, dt);
 
     const double angle_dist = std::fabs(angular_distance_to_heading);
-    if (angle_dist > rotation_angular_tolerance_) {
-      double min_spin_speed = 0.08;
-      if (angle_dist < 0.12) {
-        // Ramp down smoothly from 0.08 rad/s at 0.12 rad (~6.8 deg) to 0.035 rad/s at tolerance (0.05 rad / ~2.86 deg)
-        double ratio = (angle_dist - rotation_angular_tolerance_) / (0.12 - rotation_angular_tolerance_);
-        min_spin_speed = 0.035 + 0.045 * std::clamp(ratio, 0.0, 1.0);
-      }
-      if (std::fabs(command.angular.z) < min_spin_speed) {
-        command.angular.z = (angular_distance_to_heading > 0.0 ? 1.0 : -1.0) * min_spin_speed;
+    const double sign = angular_distance_to_heading > 0.0 ? 1.0 : -1.0;
+    if (angle_dist < 0.30) {
+      const double smooth_cap = std::clamp(0.85 * angle_dist, 0.040, 0.25);
+      if (std::fabs(command.angular.z) > smooth_cap) {
+        command.angular.z = sign * smooth_cap;
       }
     }
+    if (angle_dist > rotation_angular_tolerance_) {
+      double min_spin_speed = 0.06;
+      if (angle_dist < 0.14) {
+        double ratio = (angle_dist - rotation_angular_tolerance_) / (0.14 - rotation_angular_tolerance_);
+        min_spin_speed = 0.035 + 0.025 * std::clamp(ratio, 0.0, 1.0);
+      }
+      if (std::fabs(command.angular.z) < min_spin_speed) {
+        command.angular.z = sign * min_spin_speed;
+      }
+    }
+    command.angular.z = std::clamp(command.angular.z, last_omega - 0.06, last_omega + 0.06);
+    last_omega = command.angular.z;
 
     publishMotionCommand(command);
 
@@ -1070,6 +1259,8 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
   auto timeout = rclcpp::Duration::from_seconds(dock_approach_timeout_);
   rclcpp::Time dock_contact_time(0, 0, this->get_clock()->get_clock_type());
   geometry_msgs::msg::PoseStamped reverse_start_pose = getRobotPoseInFrame(fixed_frame_);
+  double last_vx = 0.0;
+  double last_omega = 0.0;
 
   while (rclcpp::ok()) {
     publishDockingFeedback(DockRobot::Feedback::CONTROLLING);
@@ -1149,24 +1340,34 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
       throw opennav_docking_core::FailedToControl("Failed to get control");
     }
 
-    // 可配置倒车对桩速度策略：
-    // 在倒车对接后半程（距离小于 dock_reverse_slowdown_dist_），将线速度平滑过渡至微动爬行，
-    // 前半程使用 dock_reverse_speed_fast_ 快速倒退，缩短回充总耗时
+    // 可配置倒车对桩速度策略（防甩尾笔直入库 + 连续平滑插值 + 线/角加速度斜坡限幅）：
+    // 特别保护：最后 0.15m 压桩段严格锁定 angular.z = 0 笔直顶入，中段严格收紧角速度 <= 0.06 rad/s 防止 SmoothControlLaw 短距扭屁股偏离电极！
     if (dock_backwards_) {
-      if (dist_to_dock < dock_reverse_slowdown_dist_) {
-        double max_reverse_speed = std::clamp(
-          (dock_reverse_speed_slow_ / std::max(dock_reverse_slowdown_dist_, 0.05)) * dist_to_dock,
-          0.025, dock_reverse_speed_slow_);
-        if (command.linear.x < -max_reverse_speed) {
-          command.linear.x = -max_reverse_speed;
-        }
-        command.angular.z = std::clamp(command.angular.z, -0.06, 0.06);
+      const double slowdown_dist = std::max(dock_reverse_slowdown_dist_, 0.05);
+      const double blend = std::clamp((dist_to_dock - slowdown_dist) / 0.15, 0.0, 1.0);
+      const double slow_speed = std::clamp(
+        (dock_reverse_speed_slow_ / slowdown_dist) * dist_to_dock,
+        0.025, dock_reverse_speed_slow_);
+      const double max_reverse_speed = slow_speed + blend * (dock_reverse_speed_fast_ - slow_speed);
+
+      double max_reverse_omega = 0.0;
+      if (dist_to_dock > 0.15) {
+        max_reverse_omega = 0.025 + blend * (0.06 - 0.025);
       } else {
-        if (command.linear.x < -dock_reverse_speed_fast_) {
-          command.linear.x = -dock_reverse_speed_fast_;
-        }
-        command.angular.z = std::clamp(command.angular.z, -0.15, 0.15);
+        // 最后 15cm 压桩触点段：严格禁止转向甩尾，笔直压紧充电电极
+        max_reverse_omega = 0.0;
       }
+
+      if (command.linear.x < -max_reverse_speed) {
+        command.linear.x = -max_reverse_speed;
+      }
+      command.angular.z = std::clamp(command.angular.z, -max_reverse_omega, max_reverse_omega);
+
+      // 线速度与角速度斜坡平滑，防止底盘顿挫抖动
+      command.linear.x = std::clamp(command.linear.x, last_vx - 0.015, last_vx + 0.015);
+      command.angular.z = std::clamp(command.angular.z, last_omega - 0.020, last_omega + 0.020);
+      last_vx = command.linear.x;
+      last_omega = command.angular.z;
 
       // 接触行程与持续时间限幅：在距离小于 0.06m 持续顶桩超过 4.5s 时主动制动停车，转入充电判定
       if (dist_to_dock < 0.06) {
@@ -1296,7 +1497,9 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
   int stable_aligned_cycles = 0;
   const int required_stable_cycles = 3;  // 3 consecutive cycles (0.3s at 10Hz)
+  double last_vx = 0.0;
   double last_omega = 0.0;
+  bool in_large_deviation_stage = false;
   int auto_backup_count = 0;
   const int max_auto_backups = 2;
   rclcpp::Time last_detection_time = this->now();
@@ -1338,6 +1541,7 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
 
     // Transform dock_pose to fixed_frame (odom) to evaluate geometry in invariant coordinates
     geometry_msgs::msg::PoseStamped dock_in_fixed = dock_pose;
+    dock_in_fixed.header.stamp = rclcpp::Time(0);
     try {
       tf2_buffer_->transform(dock_in_fixed, dock_in_fixed, fixed_frame_);
     } catch (const tf2::TransformException & ex) {
@@ -1415,17 +1619,19 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     }
 
     // 终点死区检测：到达或轻微超越停靠线 (s_remaining < -0.02m)
-    // 若横偏过大 (|y_dock| > 0.12m)，超出物理喇叭口纠偏裕度，杜绝输出零速度死等60秒僵死，立即主动后撤！
+    // 若横偏过大 (|y_dock| > 0.12m)，超出物理喇叭口纠偏裕度，使用纠偏式后撤同时将横偏拉回中心线！
     if (s_remaining < -0.02 && std::fabs(y_dock) > 0.120) {
       if (auto_backup_count < max_auto_backups) {
         auto_backup_count++;
         RCLCPP_WARN(
           get_logger(),
-          "[forwdApproachDock] 已达停靠线 (s_rem=%.3fm) 且横偏过大 (e_y=%.3fm > 0.12m)，超出导向片物理纠偏范围，立即主动后撤 0.40m 重新切入 (第 %d/%d 次)...",
+          "[forwdApproachDock] 已达停靠线 (s_rem=%.3fm) 且横偏过大 (e_y=%.3fm > 0.12m)，执行纠偏式后撤 0.42m 同步拉回中心线 (第 %d/%d 次)...",
           s_remaining, y_dock, auto_backup_count, max_auto_backups);
-        backAwayFromDockFacing(0.40);
+        smartBackAwayToCenter(dock_pose, 0.42);
         rotateFacingDock(dock_pose);
-        start = this->now();  // 重置对准计时器
+        last_vx = 0.0;
+        last_omega = 0.0;
+        start = this->now();
         continue;
       } else {
         publishZeroVelocity();
@@ -1437,23 +1643,22 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
       }
     }
 
-    // 18° 阈值与中心位置校验：
-    // 若中心位置偏角 atan2(|y_dock|, D) 或航向偏差 e_theta 超过 18°，且横偏显著超标（|y_dock| > 0.05m），
-    // 且距离充电桩过近（D < 0.43m），无法在狭窄近场通过前行完成纠偏（前移将碰撞桩体），才主动后撤拉开距离
-    const double center_pos_angle_deg = std::fabs(std::atan2(y_dock, std::max(D, 0.10))) * 180.0 / M_PI;
+    // 航向与横偏严重超标校验：
+    // 只有当航向角确实偏斜 (|e_theta| > 22.0 deg) 且横偏超过 10cm，并在临近终点 (s_remaining < 0.04) 无法前向修正时才执行纠偏式后撤
     const double heading_angle_deg = std::fabs(e_theta) * 180.0 / M_PI;
-    const double max_angle_dev = std::max(center_pos_angle_deg, heading_angle_deg);
 
-    if (max_angle_dev > 18.0 && std::fabs(y_dock) > 0.050 && s_remaining < 0.05) {
+    if (heading_angle_deg > 22.0 && std::fabs(y_dock) > 0.100 && s_remaining < 0.04) {
       if (auto_backup_count < max_auto_backups) {
         auto_backup_count++;
         RCLCPP_WARN(
           get_logger(),
-          "[forwdApproachDock] 中心偏角/航向角 (%.2f deg) 且横偏 (%.3fm) 超过安全范围且距桩过近 (D=%.3fm < 0.43m)，主动后撤 0.40m 退出盲区重返对准走廊 (第 %d/%d 次)...",
-          max_angle_dev, y_dock, D, auto_backup_count, max_auto_backups);
-        backAwayFromDockFacing(0.40);
+          "[forwdApproachDock] 近线偏角 (%.2f deg > 22 deg) 且横偏 (%.3fm > 0.10m)，执行纠偏式后撤 0.42m 同步拉回中心线 (第 %d/%d 次)...",
+          heading_angle_deg, y_dock, auto_backup_count, max_auto_backups);
+        smartBackAwayToCenter(dock_pose, 0.42);
         rotateFacingDock(dock_pose);
-        start = this->now();  // 重置前向对准计时器，避免后撤耗时累加导致超时误判
+        last_vx = 0.0;
+        last_omega = 0.0;
+        start = this->now();
         continue;
       } else {
         publishZeroVelocity();
@@ -1466,86 +1671,101 @@ bool DockingServer::forwdApproachDock(Dock * dock, geometry_msgs::msg::PoseStamp
     }
 
     geometry_msgs::msg::Twist command;
+    double target_vx = 0.0;
+    double target_omega = 0.0;
+    double max_omega_step = 0.035;
 
-    if (s_remaining < -0.02) {
-      // 距离已达或轻微超越对准线：禁止继续前冲（防止撞桩），但在原地旋转纠正 e_theta 航向偏角！
-      command.linear.x = 0.0;
+    if (s_remaining < -0.02 || (s_remaining <= 0.02 && lateral_ok && !angular_ok)) {
+      // 距离已达停靠线（或横偏已合格仅剩偏角未摆正）：停止前冲，在原地柔和旋转把车头摆正到 0°！
+      target_vx = 0.0;
       if (!angular_ok) {
-        double rot_speed = std::clamp(-1.2 * e_theta, -0.20, 0.20);
-        if (std::fabs(rot_speed) < 0.08) {
-          rot_speed = (rot_speed > 0 ? 1.0 : -1.0) * 0.08;
+        double cur_omega = odom_sub_->getTwist().theta;
+        double rot_speed = std::clamp(-1.1 * e_theta - 0.20 * cur_omega, -0.22, 0.22);
+        if (std::fabs(rot_speed) < 0.040) {
+          rot_speed = (e_theta < 0 ? 1.0 : -1.0) * 0.040;
         }
-        command.angular.z = rot_speed;
+        target_omega = rot_speed;
       } else {
-        command.angular.z = 0.0;
+        target_omega = 0.0;
       }
+      max_omega_step = 0.035;
     } else {
-      // Dynamic lookahead distance for cross-track pursuit:
-      const double lookahead = std::clamp(0.60 * std::max(s_remaining, 0.10), 0.25, 0.50);
+      // === 直瞄桩中心线目标点 (D_target = align_distance_, y = 0) ===
+      // 核心理念：直接计算当前机器人中心指向桩中心线目标点 (align_distance_, 0) 的真实几何切入角，
+      // 不再人为按 s_remaining 掐死切入角，确保横偏 15~30cm 也能在单次前进中直接压回 y = 0！
+      const double max_intercept_rad = std::clamp(align_max_intercept_deg_, 15.0, 55.0) * M_PI / 180.0;
+      const double eff_s = std::max(s_remaining, 0.08);
 
-      // Desired intercept heading in dock frame to eliminate lateral offset y_dock
-      // If y_dock > 0 (robot on left), psi_desired < 0 (turn right towards dock axis)
-      // 开阔区切向角自适应放宽：在远场开阔区（D > 0.60m 且 s_rem > 0.25m）时放宽至 40° (0.70 rad)；
-      // 近场（D <= 0.60m 或 s_rem <= 0.25m）严格收紧至 16° (0.28 rad)，杜绝近桩大幅晃动与视野脱落
-      const bool in_open_space = (D > 0.60 && s_remaining > 0.25);
-      const double max_intercept_upper = in_open_space ? 0.70 : 0.28;
-      const double intercept_scale = in_open_space ? 0.75 : 0.40;
-      const double max_intercept = std::clamp(0.16 + intercept_scale * s_remaining, 0.10, max_intercept_upper);
-      const double psi_desired = std::clamp(-std::atan2(1.2 * y_dock, lookahead), -max_intercept, max_intercept);
+      double psi_desired = 0.0;
+      if (std::fabs(y_dock) > 0.025) {
+        // 横偏 > 2.5cm：全力直瞄中心线目标点 (align_distance_, 0)
+        const double raw_aim = -std::atan2(y_dock, eff_s);
+        psi_desired = std::clamp(raw_aim, -max_intercept_rad, max_intercept_rad);
+      } else {
+        // 横偏已压进 2.5cm 以内：平滑归零切入角，引导车身笔直对正桩法线
+        const double gentle_aim = -std::atan2(y_dock, std::max(eff_s, 0.25));
+        psi_desired = std::clamp(gentle_aim, -0.12, 0.12);
+      }
 
-      // Heading error: angle between desired intercept heading and current robot heading
+      // Heading error: angle between desired center-aiming heading and current robot heading
       const double psi_err = angles::normalize_angle(psi_desired - e_theta);
 
-      // Dual-stage policy:
-      // Stage A (大幅度调整): large lateral error (|y_dock| > 0.04m) or large heading deviation (|psi_err| > 0.14 rad ≈ 8.0 deg)
-      // Stage B (小幅度优化): small lateral error and small heading error
-      const bool large_deviation = (std::fabs(y_dock) > 0.040) || (std::fabs(psi_err) > 0.14);
+      // 施密特触发滞回（Hysteresis）：防止 Stage A/B 在边界高频横跳引起抖动
+      if (!in_large_deviation_stage) {
+        if (std::fabs(y_dock) > 0.045 || std::fabs(psi_err) > 0.16) {
+          in_large_deviation_stage = true;
+        }
+      } else {
+        if (std::fabs(y_dock) < 0.025 && std::fabs(psi_err) < 0.10) {
+          in_large_deviation_stage = false;
+        }
+      }
 
-      if (large_deviation) {
-        // === Stage A: 大幅度调整阶段 ===
-        // 1. 远场巡航速度增加且平滑收敛：保证在大视野内能够快速消除大范围位移，越近越平稳收敛
-        if (std::fabs(psi_err) > 0.35) {
-          // 转向偏角较大时保持自适应转向推进速度（远场 5.5cm/s，近场平缓降至 3.0cm/s）
-          command.linear.x = std::clamp(0.08 * s_remaining, 0.030, 0.055);
+      const double v_fast = std::clamp(align_speed_fast_, 0.05, 0.30);
+      const double v_slow = std::clamp(align_speed_slow_, 0.025, v_fast);
+
+      if (in_large_deviation_stage) {
+        // === Stage A: 大幅度切入中心线阶段 ===
+        if (std::fabs(psi_err) > 0.30) {
+          // 偏角还没转到目标切入角：先原地/微速把车头转向中心线方向，避免白白往前冲浪费纵距！
+          target_vx = (std::fabs(psi_err) > 0.45) ? 0.0 : v_slow * 0.6;
         } else {
-          // 偏向航向已切向对准，远场提速至最高 0.095 m/s (~10 cm/s)，随距离平滑收敛至 0.035 m/s
+          // 车头已瞄准中心线目标点：按可调巡航速度直接斜切回中心线
           double cos_err = std::max(0.0, std::cos(psi_err));
-          double v_scale = cos_err * cos_err;
-          double v_base = std::clamp(0.16 * s_remaining, 0.035, 0.095);
-          command.linear.x = v_base * v_scale;
+          double v_base = std::clamp(0.32 * s_remaining, v_slow, v_fast);
+          target_vx = v_base * cos_err;
         }
 
-        // 2. 引入角速度阻尼抑制左右晃动超调；在开阔区角速度上限放宽至 0.28 rad/s 保证快速切向响应
-        const double omega_max = in_open_space ? 0.28 : 0.20;
         double cur_omega = odom_sub_->getTwist().theta;
-        double target_omega = std::clamp(1.3 * psi_err - 0.25 * cur_omega, -omega_max, omega_max);
-        command.angular.z = std::clamp(target_omega, last_omega - 0.040, last_omega + 0.040);
+        target_omega = std::clamp(1.3 * psi_err - 0.25 * cur_omega, -0.32, 0.32);
+        max_omega_step = 0.045;
       } else {
-        // === Stage B: 小幅度平滑优化阶段 ===
-        // 1. 死区滤波：横向 1.2cm 以内、偏角 1.5° 以内滤除传感器毫米级噪声
+        // === Stage B: 已回中心线，小幅度平滑收尾阶段 ===
         double eff_y = 0.0;
-        if (std::fabs(y_dock) > 0.012) {
-          eff_y = y_dock > 0 ? (y_dock - 0.012) : (y_dock + 0.012);
+        if (std::fabs(y_dock) > 0.010) {
+          eff_y = y_dock > 0 ? (y_dock - 0.010) : (y_dock + 0.010);
         }
         double eff_e_theta = 0.0;
-        if (std::fabs(e_theta) > 0.025) {
-          eff_e_theta = e_theta > 0 ? (e_theta - 0.025) : (e_theta + 0.025);
+        if (std::fabs(e_theta) > 0.020) {
+          eff_e_theta = e_theta > 0 ? (e_theta - 0.020) : (e_theta + 0.020);
         }
 
-        // 2. 临近停靠线横向增益平滑衰减：在最后 15cm，横向修正权重平滑归零，确保严格笔直前行
-        double lat_gain = std::clamp(s_remaining / 0.15, 0.0, 1.0);
-        double fine_steer = lat_gain * std::clamp(-std::atan2(1.2 * eff_y, 0.35), -0.15, 0.15) - 0.70 * eff_e_theta;
+        double lat_gain = std::clamp(s_remaining / 0.12, 0.0, 1.0);
+        double fine_steer = lat_gain * std::clamp(-std::atan2(1.2 * eff_y, 0.30), -0.15, 0.15) - 0.80 * eff_e_theta;
 
-        // 3. 稳态巡航线速度：平滑减速至停靠线 (2.5 ~ 5.5 cm/s)
-        command.linear.x = std::clamp(0.15 * s_remaining, 0.025, 0.055);
+        target_vx = std::clamp(0.25 * s_remaining, v_slow, std::min(v_fast, 0.10));
 
-        // 4. 引入角速度阻尼抑制左右晃动，严格限幅 +/- 0.12 rad/s，角加速度限制 0.025
         double cur_omega = odom_sub_->getTwist().theta;
-        double target_omega = std::clamp(1.0 * fine_steer - 0.25 * cur_omega, -0.12, 0.12);
-        command.angular.z = std::clamp(target_omega, last_omega - 0.025, last_omega + 0.025);
+        target_omega = std::clamp(1.0 * fine_steer - 0.25 * cur_omega, -0.16, 0.16);
+        max_omega_step = 0.025;
       }
     }
 
+    // 统一线速度与角速度斜坡限幅，消除启停/切档/传感器毛刺带来的底盘抖动
+    command.linear.x = std::clamp(target_vx, last_vx - 0.020, last_vx + 0.020);
+    command.angular.z = std::clamp(target_omega, last_omega - max_omega_step, last_omega + max_omega_step);
+
+    last_vx = command.linear.x;
     last_omega = command.angular.z;
     publishMotionCommand(command);
 
@@ -1710,7 +1930,7 @@ bool DockingServer::backAwayFromDockFacing(double distance)
     // Robot is facing towards dock, negative linear.x moves backwards away from dock
     geometry_msgs::msg::Twist cmd;
     double remaining = distance - traveled;
-    cmd.linear.x = -std::clamp(0.20 * remaining, 0.035, 0.080);
+    cmd.linear.x = -std::clamp(0.28 * remaining, 0.045, 0.110);
     cmd.angular.z = 0.0;
     publishMotionCommand(cmd);
 
@@ -1718,6 +1938,71 @@ bool DockingServer::backAwayFromDockFacing(double distance)
   }
   publishZeroVelocity();
   return false;
+}
+
+bool DockingServer::smartBackAwayToCenter(const geometry_msgs::msg::PoseStamped & dock_pose, double distance)
+{
+  // 纠偏式后撤：先原地把车头转到“倒退时正好把横偏拉回 y=0 中心线”的最优角度，再笔直倒退！
+  // 彻底根治带着偏角直退导致“越退越偏”的死循环。
+  geometry_msgs::msg::PoseStamped dock_in_fixed = dock_pose;
+  dock_in_fixed.header.stamp = rclcpp::Time(0);
+  try {
+    tf2_buffer_->transform(dock_in_fixed, dock_in_fixed, fixed_frame_);
+    const auto robot_pose = getRobotPoseInFrame(fixed_frame_);
+    const double dock_yaw = tf2::getYaw(dock_in_fixed.pose.orientation);
+    const double dx = robot_pose.pose.position.x - dock_in_fixed.pose.position.x;
+    const double dy = robot_pose.pose.position.y - dock_in_fixed.pose.position.y;
+    const double y_dock = -dx * std::sin(dock_yaw) + dy * std::cos(dock_yaw);
+
+    // 面桩倒退 distance 时，若车头相对桩法线偏角为 alpha，则横向位移 delta_y = -distance * sin(alpha)。
+    // 令 delta_y = -y_dock => sin(alpha) = y_dock / distance（限幅 ±22° 保障安全与雷达视野）
+    const double sin_val = std::clamp(y_dock / std::max(distance, 0.25), -0.38, 0.38);
+    const double desired_alpha = std::asin(sin_val);
+    const double target_yaw = angles::normalize_angle(dock_yaw + desired_alpha);
+
+    RCLCPP_INFO(
+      get_logger(),
+      "[SmartBackAway] 当前横偏 y_dock=%.3fm (%.1fcm)，先原地转向纠偏角 %.1f deg 再倒退 %.2fm 以拉回中心线...",
+      y_dock, y_dock * 100.0, desired_alpha * 180.0 / M_PI, distance);
+
+    rclcpp::Rate loop_rate(controller_frequency_);
+    auto start = this->now();
+    auto timeout = rclcpp::Duration::from_seconds(8.0);
+    double last_omega = 0.0;
+
+    while (rclcpp::ok()) {
+      if (this->now() - start > timeout) {
+        break;
+      }
+      if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+        checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+      {
+        publishZeroVelocity();
+        return false;
+      }
+      auto cur_pose = getRobotPoseInFrame(fixed_frame_);
+      double err = angles::shortest_angular_distance(tf2::getYaw(cur_pose.pose.orientation), target_yaw);
+      if (std::fabs(err) < 0.06) {
+        break;
+      }
+      geometry_msgs::msg::Twist cmd;
+      double cur_omega = odom_sub_->getTwist().theta;
+      double target_w = std::clamp(1.2 * err - 0.20 * cur_omega, -0.35, 0.35);
+      if (std::fabs(target_w) < 0.05) {
+        target_w = (err > 0 ? 1.0 : -1.0) * 0.05;
+      }
+      cmd.angular.z = std::clamp(target_w, last_omega - 0.06, last_omega + 0.06);
+      last_omega = cmd.angular.z;
+      publishMotionCommand(cmd);
+      loop_rate.sleep();
+    }
+    publishZeroVelocity();
+    rclcpp::sleep_for(std::chrono::milliseconds(80));
+  } catch (const tf2::TransformException & ex) {
+    RCLCPP_WARN(get_logger(), "[SmartBackAway] TF error (%s), fallback to direct backAway", ex.what());
+  }
+
+  return backAwayFromDockFacing(distance);
 }
 
 bool DockingServer::resetApproach(const geometry_msgs::msg::PoseStamped & staging_pose)
@@ -1938,10 +2223,11 @@ void DockingServer::undockRobot()
         return;
       }
 
-      // 严格直线前行速度规划：平稳 4~6 cm/s，角速度严格为 0
+      // 严格直线前行速度规划：可调参数 undock_speed_，角速度严格为 0
       geometry_msgs::msg::Twist command;
       double remaining = undock_distance_ - traveled;
-      command.linear.x = std::clamp(0.25 * remaining, 0.035, 0.060);
+      const double u_max = std::clamp(undock_speed_, 0.04, 0.25);
+      command.linear.x = std::clamp(0.40 * remaining, 0.040, u_max);
       command.angular.z = 0.0;
       publishMotionCommand(command);
 
@@ -2170,6 +2456,18 @@ DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramete
         dock_reverse_speed_slow_ = parameter.as_double();
       } else if (name == "dock_reverse_slowdown_dist") {
         dock_reverse_slowdown_dist_ = parameter.as_double();
+      } else if (name == "align_max_intercept_deg") {
+        align_max_intercept_deg_ = parameter.as_double();
+      } else if (name == "align_speed_fast") {
+        align_speed_fast_ = parameter.as_double();
+      } else if (name == "align_speed_slow") {
+        align_speed_slow_ = parameter.as_double();
+      } else if (name == "undock_speed") {
+        undock_speed_ = parameter.as_double();
+      } else if (name == "align_lateral_tolerance") {
+        align_lateral_tolerance_ = parameter.as_double();
+      } else if (name == "align_angular_tolerance") {
+        align_angular_tolerance_ = parameter.as_double();
       } else if (name == "dock_charging_holding_velocity") {
         std::lock_guard<std::mutex> h_lock(holding_mutex_);
         dock_charging_holding_velocity_ = parameter.as_double();
