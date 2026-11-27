@@ -4,7 +4,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
@@ -35,6 +36,7 @@ def generate_launch_description():
 
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='false')
+    enable_depth_cameras = LaunchConfiguration('enable_depth_cameras', default='false')
 
     LDS_LAUNCH_FILE = '/udp_lidar.launch'
     lidar_pkg_dir = LaunchConfiguration(
@@ -42,6 +44,10 @@ def generate_launch_description():
         default=os.path.join(get_package_share_directory('bluesea2'), 'launch'))
 
     return LaunchDescription([
+        DeclareLaunchArgument(
+            'enable_depth_cameras',
+            default_value='false',
+            description='Enable aurora_1/aurora_2 depth camera drivers (true/false)'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 [robot_bringup_launch_dir, "/camera_rear.launch.py"]),
@@ -52,6 +58,7 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(
                 [robot_bringup_launch_dir, "/aurora930_multi_launch.py"]),
             launch_arguments={}.items(),
+            condition=IfCondition(enable_depth_cameras),
         ),
         # IncludeLaunchDescription(
         #     PythonLaunchDescriptionSource(

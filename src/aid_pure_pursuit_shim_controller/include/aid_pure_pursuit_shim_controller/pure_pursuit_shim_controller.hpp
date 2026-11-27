@@ -101,6 +101,9 @@ protected:
     geometry_msgs::msg::TwistStamped cmd,
     const geometry_msgs::msg::PoseStamped & pose);
   geometry_msgs::msg::TwistStamped zeroCommand();
+  bool computeInflationEscapeCommand(
+    const geometry_msgs::msg::PoseStamped & pose,
+    geometry_msgs::msg::TwistStamped & escape_cmd);
   std::recursive_mutex mutex_;
   CommandPolicy policy_;
   std::atomic<unsigned int> estop_epoch_{0};
@@ -153,6 +156,16 @@ protected:
   double align_angle_threshold_;
   double align_angle_exit_threshold_{0.7854};
   double controller_frequency_;
+
+  // Inflation-zone gradient escape parameters & state
+  bool escape_enabled_{true};
+  double escape_max_duration_{2.5};
+  double escape_linear_vel_{0.10};
+  double escape_angular_vel_{0.45};
+  double escape_sim_time_{0.4};
+  bool in_escape_{false};
+  int consecutive_collision_blocks_{0};
+  rclcpp::Time escape_start_time_{0, 0, RCL_ROS_TIME};
 
   std::unique_ptr<nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *>>
   collision_checker_;

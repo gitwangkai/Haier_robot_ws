@@ -152,6 +152,7 @@ class DockServiceServer : public rclcpp::Node {
   rclcpp::Subscription<aid_robot_msgs::msg::LocalizationConfidence>::SharedPtr
         loc_confidence_sub_;
   GoalHandleDock::SharedPtr goal_handle_;
+  rclcpp::Time dock_start_time_{0, 0, RCL_ROS_TIME};
   rclcpp::TimerBase::SharedPtr status_timer_;
   std::string current_status_;
   std::string last_status_;
@@ -181,7 +182,48 @@ class DockServiceServer : public rclcpp::Node {
   std::deque<geometry_msgs::msg::PoseStamped> detected_poses_history_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr detected_dock_pose_sub_;
   
+  void evaluateDockWatchdog() {
+    if (current_status_ != "goto_dock_pose") {
+      return;
+    }
+    const double elapsed =
+        (dock_start_time_.nanoseconds() > 0)
+            ? (this->now() - dock_start_time_).seconds()
+            : 0.0;
+
+    if (!goal_handle_) {
+      if (elapsed > 10.0) {
+        RCLCPP_WARN(
+            this->get_logger(),
+            "[DockWatchdog] Stale goto_dock_pose with null goal_handle for %.1fs; auto-recovering",
+            elapsed);
+        current_status_ = is_charging_ ? "charging" : "undock";
+        dock_result_ = "dock_failed";
+      }
+      return;
+    }
+
+    const auto st = goal_handle_->get_status();
+    const bool terminal =
+        (st == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED ||
+         st == action_msgs::msg::GoalStatus::STATUS_CANCELED ||
+         st == action_msgs::msg::GoalStatus::STATUS_ABORTED);
+    if (terminal || elapsed > 270.0) {
+      RCLCPP_WARN(
+          this->get_logger(),
+          "[DockWatchdog] Docking goal %s (status=%d, elapsed=%.1fs); auto-recovering state",
+          terminal ? "already terminal" : "exceeded 270s watchdog",
+          static_cast<int>(st), elapsed);
+      goal_handle_.reset();
+      current_status_ = is_charging_ ? "charging" : "undock";
+      if (!is_charging_ && dock_result_.empty()) {
+        dock_result_ = "dock_failed";
+      }
+    }
+  }
+
   void timer_publish() {
+    evaluateDockWatchdog();
     auto msg = std_msgs::msg::String();
     msg.data = current_status_;
     status_publisher_->publish(msg);
@@ -367,6 +409,7 @@ class DockServiceServer : public rclcpp::Node {
     goal_msg->use_dock_id = false;
 
     current_status_ = "goto_dock_pose";
+    dock_start_time_ = this->now();
 
     auto send_goal_options = rclcpp_action::Client<Dock>::SendGoalOptions();
     send_goal_options.goal_response_callback =
@@ -385,8 +428,15 @@ class DockServiceServer : public rclcpp::Node {
         [this, allow_charge_recovery_retry](
             const GoalHandleDock::WrappedResult& result) {
           if (!goal_handle_ || goal_handle_->get_goal_id() != result.goal_id) {
-            RCLCPP_WARN(this->get_logger(),
-                        "Ignoring result from a stale docking goal");
+            if (!goal_handle_ && current_status_ == "goto_dock_pose") {
+              RCLCPP_WARN(this->get_logger(),
+                          "Result arrived while goal_handle_ was null; resetting goto_dock_pose");
+              current_status_ = is_charging_ ? "charging" : "undock";
+              dock_result_ = is_charging_ ? "dock_succeeded" : "dock_failed";
+            } else {
+              RCLCPP_WARN(this->get_logger(),
+                          "Ignoring result from a stale docking goal");
+            }
             return;
           }
 
@@ -664,6 +714,14 @@ class DockServiceServer : public rclcpp::Node {
   void handleCancelDockService(
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
     if (!goal_handle_) {
+      if (current_status_ == "goto_dock_pose") {
+        RCLCPP_WARN(get_logger(), "Clearing stale goto_dock_pose state with null goal_handle");
+        current_status_ = is_charging_ ? "charging" : "undock";
+        dock_result_ = "dock_canceled";
+        response->success = true;
+        response->message = "Cleared stale docking state";
+        return;
+      }
       response->success = false;
       response->message = "No active docking goal";
       return;

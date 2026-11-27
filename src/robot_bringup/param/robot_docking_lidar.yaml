@@ -8,7 +8,7 @@ docking_server:
     rotate_to_dock_timeout: 15.0
     undock_linear_tolerance: 0.05
     undock_angular_tolerance: 0.1
-    undock_distance: 0.20
+    undock_distance: 0.40
     rotate_to_dock: true
     rotation_angular_tolerance: 0.05
     max_retries: 3
@@ -28,7 +28,7 @@ docking_server:
     undock_speed: 0.10                  # 脱桩直线前进速度 (m/s，支持实时热更新)
     pre_dock_max_angle_deg: 10.0        # Pre-dock 检查最大允许偏角 (度，默认 10.0 度，超标启动全局重规划)
     pre_dock_max_lateral_offset: 0.10   # Pre-dock 检查最大允许横向偏差 (米，默认 0.10m / 10cm，超标启动全局重规划)
-    total_docking_timeout: 240.0
+    total_docking_timeout: 360.0
 
     # Backward docking approach velocity settings (可配置倒车对桩速度，均支持实时热更新)
     dock_reverse_speed_fast: 0.13       # Fast approach speed before contact zone (m/s)

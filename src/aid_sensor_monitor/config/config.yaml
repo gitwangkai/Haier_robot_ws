@@ -57,12 +57,12 @@ aid_sensor_monitor_node:
               topic: /aurora_1/points2
               desc: "下方深度相机"
               timeout: 0.5
-              switch: true
+              switch: false
           "1": 
               topic: /aurora_2/points2
               desc: "上方深度相机"
               timeout: 0.5
-              switch: true
+              switch: false
     node_list:
       "0": 
           node: apriltag_node 
