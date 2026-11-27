@@ -126,8 +126,8 @@ controller_server:
 
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
-      required_movement_radius: 0.03
-      movement_time_allowance: 20.0
+      required_movement_radius: 0.08
+      movement_time_allowance: 3.5
 
     general_goal_checker:
       stateful: true
@@ -156,13 +156,13 @@ controller_server:
       pp_deceleration: 0.5              # 到点减速曲线 v = sqrt(2*a*d)，与 velocity_smoother max_decel 一致，过大会冲过目标点
       pp_min_approach_linear_vel: 0.05  # 接近阶段最低线速度，避免停滞
       pp_rotate_to_goal_angular_vel: 1.0
-      pp_simulate_ahead_time: 1.0
+      pp_simulate_ahead_time: 0.45
       # [防碰撞语义修正] 用 LETHAL(254) 而不是 INSCRIBED_INFLATED(253)：
       # 253 时"足迹外沿压到膨胀区"即判碰撞，足迹半径0.225 + 内切膨胀0.225 => 有效禁行半径约0.45m，
       # 目标点离障碍物<0.45m时（如充电桩附近）永远判"预测碰撞"，shim与MPPI互相踢皮球直至 Failed to make progress。
       # 254 + pp_collision_margin 表示"外扩后的足迹真实压到致命障碍"才算碰撞。
       pp_max_cost_threshold: 254.0      # LETHAL_OBSTACLE
-      pp_collision_margin: 0.05         # 足迹外扩安全裕量(m)，有效禁行半径=0.225+0.05=0.275m；需更贴近可降到0.02~0.03
+      pp_collision_margin: 0.03         # 足迹外扩安全裕量(m)，有效禁行半径=0.225+0.03=0.255m
       # 沿当前速度圆弧预测首次碰撞距离，同时作用于 MPPI 和纯跟踪输出
       pp_obstacle_slowdown_enabled: false
       pp_obstacle_slowdown_distance: 1.0
@@ -191,7 +191,7 @@ controller_server:
       motion_model: "DiffDrive"
 
       vx_max: 0.60
-      vx_min: 0.0
+      vx_min: -0.10
 
       vy_max: 0.0
       vy_min: 0.0
@@ -236,10 +236,10 @@ controller_server:
         enabled: true
         collision_cost: 100000.0
         critical_weight: 18.0
-        repulsion_weight: 1.5
-        inflation_radius: 0.50
+        repulsion_weight: 2.5
+        inflation_radius: 0.60
         # 必须与本地膨胀层一致
-        cost_scaling_factor: 8.0
+        cost_scaling_factor: 5.5
 
         consider_footprint: false
 
@@ -254,7 +254,7 @@ controller_server:
 
       PathAlignCritic:
         enabled: true
-        cost_weight: 3.5
+        cost_weight: 6.0
         cost_power: 1
         offset_from_furthest: 20
         # [短距离目标优化] 1.0m 内关闭，与 GoalCritic 切换半径统一，避免与跟点打架
@@ -314,8 +314,8 @@ local_costmap:
 
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 8.0
-        inflation_radius: 0.5   # 建议略大于半径 + 安全距离
+        cost_scaling_factor: 5.5
+        inflation_radius: 0.60   # 建议略大于半径 + 安全距离
       range_sensor_layer:
         plugin: "aid_costmap_plugin/RangeSensorLayer"
         enabled: true
@@ -430,7 +430,7 @@ local_costmap:
 
       stvl_voxel_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
-        enabled:                  true
+        enabled:                  false
         voxel_decay:              3.0   # [防碰撞优化] 动态障碍快速衰减，减少幽灵障碍
         decay_model:              0     # 0=linear, 1=exponential, -1=persistent
         voxel_size:               0.05  # meters
@@ -609,7 +609,7 @@ global_costmap:
 
       stvl_voxel_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
-        enabled:                  true
+        enabled:                  false
         voxel_decay:              10.0  # seconds if linear, e^n if exponential
         decay_model:              0     # 0=linear, 1=exponential, -1=persistent
         voxel_size:               0.05  # meters
@@ -702,8 +702,8 @@ global_costmap:
 
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 6.0
-        inflation_radius: 0.5
+        cost_scaling_factor: 3.5
+        inflation_radius: 0.70
       always_send_full_costmap: true
       
 
@@ -745,12 +745,12 @@ planner_server:
       max_iterations: 1000000               # maximum total iterations to search for before failing (in case unreachable), set to -1 to disable
       max_on_approach_iterations: 1000      # maximum number of iterations to attempt to reach goal once in tolerance
       max_planning_time: 2.0                # max time in s for planner to plan, smooth
-      cost_travel_multiplier: 3.0           # 空旷区优先生成远离障碍的路径，窄道无替代路线时仍可通过
+      cost_travel_multiplier: 6.0           # 窄廊与弯道优先走中线远离障碍，不切内角
       use_final_approach_orientation: false # Whether to set the final path pose at the goal's orientation to the requested orientation (false) or in line with the approach angle so the robot doesn't rotate to heading (true)
       smoother:
         max_iterations: 1000
-        w_smooth: 0.3
-        w_data: 0.2
+        w_smooth: 0.2
+        w_data: 0.4
         tolerance: 1.0e-10
 
 smoother_server:
@@ -791,7 +791,7 @@ behavior_server:
     global_frame: odom
     robot_base_frame: base_footprint
     transform_tolerance: 0.3
-    simulate_ahead_time: 1.0
+    simulate_ahead_time: 0.5
     max_rotational_vel: 1.0
     min_rotational_vel: 0.4
     rotational_acc_lim: 3.2
@@ -818,7 +818,7 @@ velocity_smoother:
     scale_velocities: false
     feedback: "OPEN_LOOP"
     max_velocity: [0.6, 0.0, 1.0]  # [防碰撞优化] 与 TEB 最大速度一致
-    min_velocity: [0.0, 0.0, -1.0]  # [防碰撞优化] 与 TEB 最大角速度一致
+    min_velocity: [-0.10, 0.0, -1.0]  # 解锁 -0.10 m/s 慢速微倒车脱困
     max_accel: [0.5, 0.0, 1.0]
     max_decel: [-0.8, 0.0, -1.0]
     odom_topic: "odom"

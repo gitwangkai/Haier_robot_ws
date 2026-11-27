@@ -263,6 +263,8 @@ void PurePursuitShimController::deactivate()
 {
   std::lock_guard<std::recursive_mutex> lock(mutex_);
   policy_.reset();
+  in_escape_ = false;
+  consecutive_collision_blocks_ = 0;
   if (primary_controller_) {
     primary_controller_->deactivate();
   }
@@ -289,7 +291,10 @@ void PurePursuitShimController::setPlan(const nav_msgs::msg::Path & path)
     current_path_.header.frame_id == path.header.frame_id &&
     std::hypot(current_path_.poses.back().pose.position.x - path.poses.back().pose.position.x,
       current_path_.poses.back().pose.position.y - path.poses.back().pose.position.y) < 1e-3;
-  if (!same_goal) {policy_.reset();}
+  if (!same_goal) {
+    policy_.reset();
+    in_escape_ = false;
+  }
   current_path_ = path;
   for (auto & pt : current_path_.poses) {
     if (pt.header.frame_id.empty()) {pt.header.frame_id = path.header.frame_id;}
@@ -372,6 +377,7 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityComma
     observed_estop_epoch_ = epoch;
     policy_.reset();
     in_pursuit_ = false;
+    in_escape_ = false;
     last_linear_vel_ = 0;
     last_angular_vel_ = 0;
   }
@@ -401,7 +407,36 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityComma
       "PurePursuitShim: dist to goal %.2f m >= %.2f m threshold (plan: %zu pts in frame '%s'), using primary '%s'",
       dist_to_goal, goal_distance_threshold_, current_path_.poses.size(),
       current_path_.header.frame_id.c_str(), primary_controller_type_.c_str());
-    return boundedCommand(primary_controller_->computeVelocityCommands(pose, velocity, goal_checker), pose);
+    try {
+      auto primary_cmd = primary_controller_->computeVelocityCommands(pose, velocity, goal_checker);
+      in_escape_ = false;
+      return boundedCommand(primary_cmd, pose);
+    } catch (const nav2_core::PlannerException & ex) {
+      if (escape_enabled_) {
+        const auto now = clock_->now();
+        if (!in_escape_) {
+          in_escape_ = true;
+          escape_start_time_ = now;
+          RCLCPP_WARN(
+            logger_,
+            "PurePursuitShim: primary controller failed (%s), activating inflation-zone gradient escape",
+            ex.what());
+        }
+        if ((now - escape_start_time_).seconds() <= escape_max_duration_) {
+          geometry_msgs::msg::TwistStamped escape_cmd;
+          if (computeInflationEscapeCommand(pose, escape_cmd)) {
+            return escape_cmd;
+          }
+        } else {
+          RCLCPP_WARN(
+            logger_,
+            "PurePursuitShim: gradient escape exceeded %.1fs, handing back to BT recovery",
+            escape_max_duration_);
+          in_escape_ = false;
+        }
+      }
+      throw;
+    }
   }
 
   if (!in_pursuit_) {
@@ -735,12 +770,154 @@ void PurePursuitShimController::applyObstacleSlowdown(
 geometry_msgs::msg::TwistStamped PurePursuitShimController::zeroCommand()
 {
   policy_.reset();
+  in_escape_ = false;
   last_linear_vel_ = 0;
   last_angular_vel_ = 0;
   geometry_msgs::msg::TwistStamped cmd;
   cmd.header.stamp = clock_->now();
   cmd.header.frame_id = costmap_ros_->getBaseFrameID();
   return cmd;
+}
+
+bool PurePursuitShimController::computeInflationEscapeCommand(
+  const geometry_msgs::msg::PoseStamped & pose,
+  geometry_msgs::msg::TwistStamped & escape_cmd)
+{
+  if (policy_.blocked(estop_enabled_) || estop_epoch_.load() != observed_estop_epoch_ ||
+    !costmap_ros_->isCurrent())
+  {
+    return false;
+  }
+
+  geometry_msgs::msg::PoseStamped global_pose;
+  try {
+    global_pose = transformToFrame(pose, costmap_ros_->getGlobalFrameID());
+  } catch (const std::exception &) {
+    return false;
+  }
+
+  const double x0 = global_pose.pose.position.x;
+  const double y0 = global_pose.pose.position.y;
+  const double yaw0 = tf2::getYaw(global_pose.pose.orientation);
+
+  auto * map = costmap_ros_->getCostmap();
+  if (!map) {
+    return false;
+  }
+  const auto footprint = costmap_ros_->getRobotFootprint();
+
+  const double v_fwd = std::min(escape_linear_vel_, forward_limit_ * speed_scale_);
+  const double v_rev = std::min(escape_linear_vel_, std::max(reverse_limit_ * speed_scale_, 0.08));
+  const double w_esc = std::min(escape_angular_vel_, max_angular_vel_);
+
+  struct Candidate {
+    double v;
+    double w;
+    double tie_bias;
+  };
+  const std::vector<Candidate> candidates = {
+    {-v_rev, 0.0, 0.0},
+    {-v_rev, +w_esc, 0.5},
+    {-v_rev, -w_esc, 0.5},
+    {+v_fwd, 0.0, 0.2},
+    {+v_fwd, +w_esc, 0.7},
+    {+v_fwd, -w_esc, 0.7},
+    {0.0, +w_esc, 2.0},
+    {0.0, -w_esc, 2.0},
+  };
+
+  constexpr int kSteps = 4;
+  const double dt = escape_sim_time_ / static_cast<double>(kSteps);
+  constexpr double kLethalThreshold = 254.0;
+
+  double best_score = std::numeric_limits<double>::infinity();
+  double best_v = 0.0;
+  double best_w = 0.0;
+  bool found = false;
+
+  {
+    std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> map_lock(*map->getMutex());
+    unsigned int mx0 = 0, my0 = 0;
+    if (!map->worldToMap(x0, y0, mx0, my0)) {
+      return false;
+    }
+    const double cur_center_cost = static_cast<double>(map->getCost(mx0, my0));
+
+    for (const auto & cand : candidates) {
+      if (std::abs(cand.v) < 1e-4 && std::abs(cand.w) < 1e-4) {
+        continue;
+      }
+      double x = x0;
+      double y = y0;
+      double yaw = yaw0;
+      bool lethal_hit = false;
+      double end_center_cost = cur_center_cost;
+      double end_fp_cost = cur_center_cost;
+
+      for (int i = 1; i <= kSteps; ++i) {
+        x += cand.v * std::cos(yaw) * dt;
+        y += cand.v * std::sin(yaw) * dt;
+        yaw += cand.w * dt;
+
+        unsigned int mx = 0, my = 0;
+        if (!map->worldToMap(x, y, mx, my)) {
+          lethal_hit = true;
+          break;
+        }
+        const double cell_cost = static_cast<double>(map->getCost(mx, my));
+        const double fp_cost = collision_checker_->footprintCostAtPose(x, y, yaw, footprint);
+        if (!std::isfinite(fp_cost) || fp_cost < 0.0 ||
+          cell_cost >= kLethalThreshold || fp_cost >= kLethalThreshold)
+        {
+          lethal_hit = true;
+          break;
+        }
+        end_center_cost = cell_cost;
+        end_fp_cost = fp_cost;
+      }
+
+      if (lethal_hit) {
+        continue;
+      }
+      // Require either strictly lower center cost or clearly safe free-space exit
+      if (end_center_cost > cur_center_cost + 5.0 && cur_center_cost > 10.0) {
+        continue;
+      }
+
+      const double score = end_center_cost + 0.5 * end_fp_cost + cand.tie_bias;
+      if (score < best_score) {
+        best_score = score;
+        best_v = cand.v;
+        best_w = cand.w;
+        found = true;
+      }
+    }
+  }
+
+  if (!found) {
+    return false;
+  }
+
+  const double forward_cap = forward_limit_ * speed_scale_;
+  const double reverse_cap = std::max(reverse_limit_ * speed_scale_, 0.08);
+  escape_cmd.twist.linear.x = policy_.linear(
+    best_v, forward_cap, reverse_cap, max_linear_accel_, control_duration_);
+  escape_cmd.twist.linear.y = 0.0;
+  escape_cmd.twist.linear.z = 0.0;
+  escape_cmd.twist.angular.x = 0.0;
+  escape_cmd.twist.angular.y = 0.0;
+  escape_cmd.twist.angular.z = policy_.angular(
+    best_w, max_angular_vel_, max_angular_accel_, control_duration_);
+  escape_cmd.header.stamp = clock_->now();
+  escape_cmd.header.frame_id = costmap_ros_->getBaseFrameID();
+  last_linear_vel_ = escape_cmd.twist.linear.x;
+  last_angular_vel_ = escape_cmd.twist.angular.z;
+
+  RCLCPP_INFO_THROTTLE(
+    logger_, *clock_, 500,
+    "PurePursuitShim: gradient escape cmd v=%.3f w=%.3f (score=%.1f)",
+    escape_cmd.twist.linear.x, escape_cmd.twist.angular.z, best_score);
+  return true;
 }
 
 geometry_msgs::msg::TwistStamped PurePursuitShimController::boundedCommand(
@@ -769,7 +946,22 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::boundedCommand(
   cmd.twist.angular.z = policy_.angular(cmd.twist.angular.z, max_angular_vel_,
     max_angular_accel_, control_duration_);
   if (obstacle_slowdown_enabled_) {applyObstacleSlowdown(cmd, pose);}
-  if (!isCollisionFree(cmd, pose)) {return zeroCommand();}
+  if (!isCollisionFree(cmd, pose)) {
+    ++consecutive_collision_blocks_;
+    if (escape_enabled_ && consecutive_collision_blocks_ >= 5) {
+      geometry_msgs::msg::TwistStamped escape_cmd;
+      if (computeInflationEscapeCommand(pose, escape_cmd)) {
+        return escape_cmd;
+      }
+      if (consecutive_collision_blocks_ >= 15) {
+        consecutive_collision_blocks_ = 0;
+        throw nav2_core::PlannerException(
+          "PurePursuitShim: collision-blocked >1.5s without safe escape");
+      }
+    }
+    return zeroCommand();
+  }
+  consecutive_collision_blocks_ = 0;
   if (policy_.blocked(estop_enabled_) || estop_epoch_.load() != observed_estop_epoch_ ||
     !costmap_ros_->isCurrent()) {return zeroCommand();}
   cmd.header.stamp = clock_->now();

@@ -1,6 +1,7 @@
 #include "robot_bringup/map_utils.hpp"
 #include "aid_robot_msgs/msg/localization_confidence.hpp"
 #include "aid_robot_msgs/srv/get_dock_pose.hpp"
+#include "aid_robot_msgs/srv/relocalize.hpp"
 #include "aid_robot_msgs/srv/set_dock_pose.hpp"
 #include "aid_robot_msgs/srv/set_string.hpp"
 #include "opennav_docking_msgs/action/dock_robot.hpp"
@@ -42,10 +43,19 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<double>("charging_threshold", 0.01);
     this->declare_parameter<double>("rear_charging_contact_offset", 0.20);
     this->declare_parameter<std::string>("detected_dock_pose_topic", "detected_dock_pose");
-    
+    this->declare_parameter<bool>("dock_anchor_enabled", true);
+    this->declare_parameter<double>("dock_anchor_stable_sec", 2.0);
+    this->declare_parameter<double>("dock_anchor_dist_threshold", 0.15);
+    this->declare_parameter<double>("dock_anchor_yaw_threshold_deg", 5.0);
+
     charging_threshold_ = this->get_parameter("charging_threshold").as_double();
     rear_charging_contact_offset_ = this->get_parameter("rear_charging_contact_offset").as_double();
     std::string detected_dock_pose_topic = this->get_parameter("detected_dock_pose_topic").as_string();
+    dock_anchor_enabled_ = this->get_parameter("dock_anchor_enabled").as_bool();
+    dock_anchor_stable_sec_ = this->get_parameter("dock_anchor_stable_sec").as_double();
+    dock_anchor_dist_threshold_ = this->get_parameter("dock_anchor_dist_threshold").as_double();
+    dock_anchor_yaw_threshold_rad_ =
+        this->get_parameter("dock_anchor_yaw_threshold_deg").as_double() * M_PI / 180.0;
     
     // Create service servers
     dock_service_ = create_service<aid_robot_msgs::srv::SetString>(
@@ -83,6 +93,8 @@ class DockServiceServer : public rclcpp::Node {
                   std::placeholders::_1, std::placeholders::_2));
     set_robot_action_client_ =
         this->create_client<aid_robot_msgs::srv::SetString>("set_action_srv");
+    relocalize_client_ =
+        this->create_client<aid_robot_msgs::srv::Relocalize>("relocalize");
 
     detected_dock_pose_sub_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
         detected_dock_pose_topic, 10,
@@ -122,6 +134,16 @@ class DockServiceServer : public rclcpp::Node {
   rclcpp::Service<aid_robot_msgs::srv::SetString>::SharedPtr dock_service_;
   rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedPtr
       set_robot_action_client_;
+  rclcpp::Client<aid_robot_msgs::srv::Relocalize>::SharedPtr relocalize_client_;
+  bool dock_anchor_enabled_ = true;
+  double dock_anchor_stable_sec_ = 2.0;
+  double dock_anchor_dist_threshold_ = 0.15;
+  double dock_anchor_yaw_threshold_rad_ = 5.0 * M_PI / 180.0;
+  bool dock_anchor_done_this_charge_ = false;
+  rclcpp::Time charging_since_{0, 0, RCL_ROS_TIME};
+  rclcpp::Time uncharged_since_{0, 0, RCL_ROS_TIME};
+  bool charging_timer_active_ = false;
+  bool uncharged_timer_active_ = false;
   rclcpp::Service<aid_robot_msgs::srv::SetString>::SharedPtr
       set_dock_pose_service_;
   rclcpp_action::Client<Dock>::SharedPtr dock_action_client_;
@@ -132,6 +154,7 @@ class DockServiceServer : public rclcpp::Node {
   rclcpp::Subscription<aid_robot_msgs::msg::LocalizationConfidence>::SharedPtr
         loc_confidence_sub_;
   GoalHandleDock::SharedPtr goal_handle_;
+  rclcpp::Time dock_start_time_{0, 0, RCL_ROS_TIME};
   rclcpp::TimerBase::SharedPtr status_timer_;
   std::string current_status_;
   std::string last_status_;
@@ -161,7 +184,48 @@ class DockServiceServer : public rclcpp::Node {
   std::deque<geometry_msgs::msg::PoseStamped> detected_poses_history_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr detected_dock_pose_sub_;
   
+  void evaluateDockWatchdog() {
+    if (current_status_ != "goto_dock_pose") {
+      return;
+    }
+    const double elapsed =
+        (dock_start_time_.nanoseconds() > 0)
+            ? (this->now() - dock_start_time_).seconds()
+            : 0.0;
+
+    if (!goal_handle_) {
+      if (elapsed > 10.0) {
+        RCLCPP_WARN(
+            this->get_logger(),
+            "[DockWatchdog] Stale goto_dock_pose with null goal_handle for %.1fs; auto-recovering",
+            elapsed);
+        current_status_ = is_charging_ ? "charging" : "undock";
+        dock_result_ = "dock_failed";
+      }
+      return;
+    }
+
+    const auto st = goal_handle_->get_status();
+    const bool terminal =
+        (st == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED ||
+         st == action_msgs::msg::GoalStatus::STATUS_CANCELED ||
+         st == action_msgs::msg::GoalStatus::STATUS_ABORTED);
+    if (terminal || elapsed > 270.0) {
+      RCLCPP_WARN(
+          this->get_logger(),
+          "[DockWatchdog] Docking goal %s (status=%d, elapsed=%.1fs); auto-recovering state",
+          terminal ? "already terminal" : "exceeded 270s watchdog",
+          static_cast<int>(st), elapsed);
+      goal_handle_.reset();
+      current_status_ = is_charging_ ? "charging" : "undock";
+      if (!is_charging_ && dock_result_.empty()) {
+        dock_result_ = "dock_failed";
+      }
+    }
+  }
+
   void timer_publish() {
+    evaluateDockWatchdog();
     auto msg = std_msgs::msg::String();
     msg.data = current_status_;
     status_publisher_->publish(msg);
@@ -188,6 +252,108 @@ class DockServiceServer : public rclcpp::Node {
                   dock_result_.c_str());
       if(dock_result_.size() > 0)
         result_publisher_->publish(result_msg);
+    }
+
+    evaluateDockAnchorCalibration();
+  }
+
+  // 第三层：充电桩天然锚点校准 —— 每次稳定入桩充电后检查定位偏差，超阈值自动归零累积漂移
+  void evaluateDockAnchorCalibration() {
+    if (!dock_anchor_enabled_) {
+      return;
+    }
+    const auto now = this->now();
+    if (is_charging_ && current_status_ != "goto_dock_pose") {
+      uncharged_timer_active_ = false;
+      if (!charging_timer_active_) {
+        charging_since_ = now;
+        charging_timer_active_ = true;
+      }
+      if (!dock_anchor_done_this_charge_ &&
+          (now - charging_since_).seconds() >= dock_anchor_stable_sec_) {
+        dock_anchor_done_this_charge_ = true;
+
+        geometry_msgs::msg::PoseStamped dock_pose;
+        if (!getDockPose(dock_pose)) {
+          RCLCPP_WARN(this->get_logger(),
+                      "[DockAnchor] On charger but no saved dock_pose; skipping anchor calibration");
+          return;
+        }
+
+        const double yaw_dock = tf2::getYaw(dock_pose.pose.orientation);
+        double expected_yaw = yaw_dock + M_PI;
+        while (expected_yaw > M_PI) expected_yaw -= 2.0 * M_PI;
+        while (expected_yaw < -M_PI) expected_yaw += 2.0 * M_PI;
+        const double expected_x =
+            dock_pose.pose.position.x + rear_charging_contact_offset_ * std::cos(expected_yaw);
+        const double expected_y =
+            dock_pose.pose.position.y + rear_charging_contact_offset_ * std::sin(expected_yaw);
+
+        bool need_anchor = !localization_trusted_;
+        double dist_err = 0.0;
+        double yaw_err = 0.0;
+        geometry_msgs::msg::PoseStamped cur_pose;
+        if (getRobotPose(cur_pose)) {
+          dist_err = std::hypot(cur_pose.pose.position.x - expected_x,
+                                cur_pose.pose.position.y - expected_y);
+          yaw_err = tf2::getYaw(cur_pose.pose.orientation) - expected_yaw;
+          while (yaw_err > M_PI) yaw_err -= 2.0 * M_PI;
+          while (yaw_err < -M_PI) yaw_err += 2.0 * M_PI;
+          if (dist_err > dock_anchor_dist_threshold_ ||
+              std::abs(yaw_err) > dock_anchor_yaw_threshold_rad_) {
+            need_anchor = true;
+          }
+        } else {
+          need_anchor = true;
+        }
+
+        if (!need_anchor) {
+          RCLCPP_INFO(this->get_logger(),
+                      "[DockAnchor] Localization within tolerance on dock (dist=%.3fm, yaw=%.1fdeg)",
+                      dist_err, yaw_err * 180.0 / M_PI);
+          return;
+        }
+
+        if (!relocalize_client_->service_is_ready()) {
+          RCLCPP_WARN(this->get_logger(),
+                      "[DockAnchor] /relocalize service not ready; cannot calibrate on dock");
+          return;
+        }
+
+        auto req = std::make_shared<aid_robot_msgs::srv::Relocalize::Request>();
+        req->mode = aid_robot_msgs::srv::Relocalize::Request::MODE_DOCK_ANCHOR;
+        req->allow_spin = false;
+        req->blocking = false;
+        RCLCPP_WARN(this->get_logger(),
+                    "[DockAnchor] Drift detected on charger (trusted=%s, dist=%.3fm, yaw=%.1fdeg); "
+                    "triggering /relocalize MODE_DOCK_ANCHOR",
+                    localization_trusted_ ? "true" : "false",
+                    dist_err, yaw_err * 180.0 / M_PI);
+        relocalize_client_->async_send_request(
+            req,
+            [this](rclcpp::Client<aid_robot_msgs::srv::Relocalize>::SharedFuture fut) {
+              try {
+                const auto resp = fut.get();
+                RCLCPP_INFO(this->get_logger(),
+                            "[DockAnchor] /relocalize response: success=%s code=%u msg=%s",
+                            resp->success ? "true" : "false",
+                            resp->result_code, resp->message.c_str());
+              } catch (const std::exception &e) {
+                RCLCPP_WARN(this->get_logger(),
+                            "[DockAnchor] /relocalize call error: %s", e.what());
+              }
+            });
+      }
+    } else if (!is_charging_) {
+      charging_timer_active_ = false;
+      if (!uncharged_timer_active_) {
+        uncharged_since_ = now;
+        uncharged_timer_active_ = true;
+      }
+      if (dock_anchor_done_this_charge_ &&
+          (now - uncharged_since_).seconds() >= 3.0) {
+        dock_anchor_done_this_charge_ = false;
+      }
     }
   }
   bool setRobotAction(const std::string action) {
@@ -328,6 +494,7 @@ class DockServiceServer : public rclcpp::Node {
     goal_msg->use_dock_id = false;
 
     current_status_ = "goto_dock_pose";
+    dock_start_time_ = this->now();
 
     auto send_goal_options = rclcpp_action::Client<Dock>::SendGoalOptions();
     send_goal_options.goal_response_callback =
@@ -346,8 +513,15 @@ class DockServiceServer : public rclcpp::Node {
         [this, allow_charge_recovery_retry](
             const GoalHandleDock::WrappedResult& result) {
           if (!goal_handle_ || goal_handle_->get_goal_id() != result.goal_id) {
-            RCLCPP_WARN(this->get_logger(),
-                        "Ignoring result from a stale docking goal");
+            if (!goal_handle_ && current_status_ == "goto_dock_pose") {
+              RCLCPP_WARN(this->get_logger(),
+                          "Result arrived while goal_handle_ was null; resetting goto_dock_pose");
+              current_status_ = is_charging_ ? "charging" : "undock";
+              dock_result_ = is_charging_ ? "dock_succeeded" : "dock_failed";
+            } else {
+              RCLCPP_WARN(this->get_logger(),
+                          "Ignoring result from a stale docking goal");
+            }
             return;
           }
 
@@ -611,13 +785,28 @@ class DockServiceServer : public rclcpp::Node {
       }
       goal_handle_.reset();
     }
+    // P0-2：脱桩前立即切换并发布 dock_state="undocking"，让重定位状态机感知脱桩互斥
+    const std::string prev_status = current_status_;
+    current_status_ = "undocking";
+    {
+      std_msgs::msg::String state_msg;
+      state_msg.data = current_status_;
+      status_publisher_->publish(state_msg);
+    }
+
     response->success = Undock();
     if (response->success) {
       is_docked_ = false;
       current_status_ = "undock";
       response->message = "Undocked successfully";
     } else {
+      current_status_ = is_charging_ ? "charging" : prev_status;
       response->message = "Undock failed or timed out";
+    }
+    {
+      std_msgs::msg::String state_msg;
+      state_msg.data = current_status_;
+      status_publisher_->publish(state_msg);
     }
 
   }
@@ -625,6 +814,14 @@ class DockServiceServer : public rclcpp::Node {
   void handleCancelDockService(
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
     if (!goal_handle_) {
+      if (current_status_ == "goto_dock_pose") {
+        RCLCPP_WARN(get_logger(), "Clearing stale goto_dock_pose state with null goal_handle");
+        current_status_ = is_charging_ ? "charging" : "undock";
+        dock_result_ = "dock_canceled";
+        response->success = true;
+        response->message = "Cleared stale docking state";
+        return;
+      }
       response->success = false;
       response->message = "No active docking goal";
       return;

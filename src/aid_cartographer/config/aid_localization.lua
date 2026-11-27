@@ -29,46 +29,46 @@ options = {
 }
 
 MAP_BUILDER.use_trajectory_builder_2d = true
-MAP_BUILDER.num_background_threads = 1  -- ARM架构CPU，保持低线程数
+MAP_BUILDER.num_background_threads = 2  -- 停用双深度相机后释放了CPU，提升到2线程加快局部约束纠偏
 
--- 定位模式轨迹构建器配置（优先把CPU压下来，同时保留基本纠偏能力）
+-- 定位模式轨迹构建器配置（强化前端抓墙 + 后台小步高频纠偏）
 TRAJECTORY_BUILDER_2D.submaps.num_range_data = 60  -- 进一步缩短子图，继续降低局部匹配与子图维护开销
 TRAJECTORY_BUILDER_2D.min_range = 0.3
 TRAJECTORY_BUILDER_2D.max_range = 12.0  -- 匹配雷达实际最大距离
 TRAJECTORY_BUILDER_2D.missing_data_ray_length = 3.0  -- 增大以平滑1度抖动
-TRAJECTORY_BUILDER_2D.use_imu_data = false  -- 仍以odom为主，避免引入未校准IMU误差
-TRAJECTORY_BUILDER_2D.use_online_correlative_scan_matching = false  -- 关闭最吃CPU的离散搜索，主要依赖odom+ceres微调
+TRAJECTORY_BUILDER_2D.use_imu_data = false  -- 仍以融合IMU的odom为主，避免引入未校准IMU误差
+TRAJECTORY_BUILDER_2D.use_online_correlative_scan_matching = true  -- 开启小窗口前端激光相关匹配，直接抵消轮速打滑与窄廊偏移
 
--- 实时相关扫描匹配器参数（考虑1度抖动）
-TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.linear_search_window = 0.1  -- 高精度odom，缩小搜索窗口
-TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.angular_search_window = math.rad(3.)  -- 针对1度抖动设置
-TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.translation_delta_cost_weight = 40.0  -- 信任高精度odom
-TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.rotation_delta_cost_weight = 20.0
+-- 实时相关扫描匹配器参数（小窗口高效搜索，防止打滑滚雪球）
+TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.linear_search_window = 0.12
+TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.angular_search_window = math.rad(5.)
+TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.translation_delta_cost_weight = 10.0  -- 不让里程计先验压制激光抓墙
+TRAJECTORY_BUILDER_2D.real_time_correlative_scan_matcher.rotation_delta_cost_weight = 10.0
 
--- Ceres扫描匹配器参数（利用高精度odom/IMU）
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.occupied_space_weight = 3.0  -- 降低权重应对抖动
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.translation_weight = 8.0  -- 不让里程计先验压制地图纠偏
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.rotation_weight = 6.0  -- 保留航向先验，但给激光匹配留出修正空间
-TRAJECTORY_BUILDER_2D.ceres_scan_matcher.ceres_solver_options.max_num_iterations = 8  -- 再降一档每帧优化迭代次数
+-- Ceres扫描匹配器参数（强化激光贴墙权重，抑制位置漂移）
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.occupied_space_weight = 12.0  -- 增强墙面吸附力（原3.0过弱易漂）
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.translation_weight = 6.0  -- 给激光匹配留出充分修正空间
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.rotation_weight = 5.0
+TRAJECTORY_BUILDER_2D.ceres_scan_matcher.ceres_solver_options.max_num_iterations = 16  -- 提高收敛精度
 
--- 运动滤波配置（适当少处理一些激光帧，换CPU余量）
-TRAJECTORY_BUILDER_2D.motion_filter.max_time_seconds = 0.5
-TRAJECTORY_BUILDER_2D.motion_filter.max_distance_meters = 0.18
-TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(1.5)  -- 允许1.5度抖动，减少走廊中连续帧的重复处理
+-- 运动滤波配置（避免静止刷帧，运动期精细插帧）
+TRAJECTORY_BUILDER_2D.motion_filter.max_time_seconds = 2.0
+TRAJECTORY_BUILDER_2D.motion_filter.max_distance_meters = 0.15
+TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(1.5)
 
--- 姿态图优化配置（保留重定位能力，但降低后台约束构建频率）
-POSE_GRAPH.optimization_problem.huber_scale = 5e1  -- 降低以减少异常值影响（抖动）
-POSE_GRAPH.optimize_every_n_nodes = 50  -- 进一步降低姿态图优化频率
-POSE_GRAPH.constraint_builder.min_score = 0.60  -- 适度放宽局部约束门槛，允许误差累计后重新拉回
-POSE_GRAPH.constraint_builder.global_localization_min_score = 0.6  -- 降低全局重定位门槛，提高自动纠偏触发率
-POSE_GRAPH.constraint_builder.sampling_ratio = 0.05  -- 继续降低候选约束采样，减少后台匹配开销
-POSE_GRAPH.constraint_builder.max_constraint_distance = 12.0  -- 匹配雷达范围
-POSE_GRAPH.global_sampling_ratio = 0.01  -- 进一步降低全局约束搜索采样
-POSE_GRAPH.global_constraint_search_after_n_seconds = 30.  -- 再拉长全局搜索周期
+-- 姿态图优化配置（小步高频局部纠偏 + 高门槛全局兜底重定位）
+POSE_GRAPH.optimization_problem.huber_scale = 5e1
+POSE_GRAPH.optimize_every_n_nodes = 16  -- 每走~2.4m纠偏一次（原50节点≈9m过慢）
+POSE_GRAPH.constraint_builder.min_score = 0.65  -- 平衡局部拉回能力与防误匹配
+POSE_GRAPH.constraint_builder.global_localization_min_score = 0.72  -- 拒绝长走廊60%假高分，同时保留真重定位能力
+POSE_GRAPH.constraint_builder.sampling_ratio = 0.25  -- 提高局部约束密度，及时把偏差拉回墙面
+POSE_GRAPH.constraint_builder.max_constraint_distance = 5.0  -- 仅在局部邻域纠偏，防跨走廊误抓
+POSE_GRAPH.global_sampling_ratio = 0.005  -- 保留低频高门槛全局重定位兜底
+POSE_GRAPH.global_constraint_search_after_n_seconds = 15.
 
--- 优化问题参数（保留odom先验，但避免它压制地图约束）
-POSE_GRAPH.optimization_problem.odometry_translation_weight = 2e3
-POSE_GRAPH.optimization_problem.odometry_rotation_weight = 2e3
+-- 优化问题参数（下调odom死拽权重，让真墙面约束能轻松把偏移拉正）
+POSE_GRAPH.optimization_problem.odometry_translation_weight = 5e2
+POSE_GRAPH.optimization_problem.odometry_rotation_weight = 5e2
 POSE_GRAPH.optimization_problem.local_slam_pose_translation_weight = 1e3
 POSE_GRAPH.optimization_problem.local_slam_pose_rotation_weight = 1e3
 
