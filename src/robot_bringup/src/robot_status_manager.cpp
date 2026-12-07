@@ -90,6 +90,7 @@ class StatusManagerNode : public rclcpp::Node {
   std::string map_filename_;
   bool use_sim_time_;
   bool autonomous_mapping_active_ = false;
+  bool active_mapping_launch_running_ = false;
   bool autonomous_mapping_launch_running_ = false;
   bool rrt_running_ = false;
   bool navigation_exploration_profile_ = false;
@@ -752,12 +753,18 @@ class StatusManagerNode : public rclcpp::Node {
   // when the frontend calls add_map.
 
   bool StopActiveMappingLaunch() {
-    if (autonomous_mapping_active_ && !autonomous_mapping_launch_running_) {
+    if (!active_mapping_launch_running_) {
+      if (autonomous_mapping_active_) {
+        autonomous_mapping_launch_running_ = false;
+      }
       return true;
     }
     const bool stopped = StopLaunch(active_mapping_launch_file_);
-    if (stopped && autonomous_mapping_active_) {
-      autonomous_mapping_launch_running_ = false;
+    if (stopped) {
+      active_mapping_launch_running_ = false;
+      if (autonomous_mapping_active_) {
+        autonomous_mapping_launch_running_ = false;
+      }
     }
     return stopped;
   }
@@ -1128,6 +1135,7 @@ class StatusManagerNode : public rclcpp::Node {
 
       rrt_running_ = rrt_started;
       navigation_exploration_profile_ = exploration_navigation_started;
+      active_mapping_launch_running_ = mapping_started;
       autonomous_mapping_launch_running_ = mapping_started;
       autonomous_mapping_active_ =
           rrt_started || exploration_navigation_started || mapping_started;
@@ -1162,6 +1170,7 @@ class StatusManagerNode : public rclcpp::Node {
         const bool navigation_stopped = StopLaunch(navigation_launch_file);
         const bool localization_stopped = StopLaunch(localization_launch_file);
         autonomous_mapping_active_ = false;
+        active_mapping_launch_running_ = false;
         autonomous_mapping_launch_running_ = false;
         navigation_exploration_profile_ = false;
         rrt_running_ = false;
@@ -1176,6 +1185,7 @@ class StatusManagerNode : public rclcpp::Node {
       slam_status_ = "localization";
       control_model_ = previous_control_mode;
       autonomous_mapping_active_ = false;
+      active_mapping_launch_running_ = false;
       autonomous_mapping_launch_running_ = false;
       navigation_exploration_profile_ = false;
       rrt_running_ = false;
@@ -1257,6 +1267,7 @@ class StatusManagerNode : public rclcpp::Node {
     navigation_state_before_autonomous_mapping_valid_ = true;
     navigation_was_active_before_autonomous_mapping_ = navigation_was_active;
     autonomous_mapping_active_ = true;
+    active_mapping_launch_running_ = true;
     autonomous_mapping_launch_running_ = true;
     navigation_exploration_profile_ = true;
     rrt_running_ = true;
@@ -1302,7 +1313,7 @@ class StatusManagerNode : public rclcpp::Node {
           navigation_exploration_profile_ = false;
         }
 
-        if (autonomous_mapping_launch_running_ || !active_mapping_launch_file_.empty()) {
+        if (active_mapping_launch_running_ || autonomous_mapping_launch_running_) {
           if (!StopActiveMappingLaunch()) {
             RCLCPP_ERROR(get_logger(),
                          "Fault recovery rejected: could not confirm mapping launch stopped; retaining fault state");
@@ -1322,6 +1333,7 @@ class StatusManagerNode : public rclcpp::Node {
         // 2. 确认全部进程退出后，重置标志并安全置为中立 idle 态
         // 绝对禁止在未运行实际定位启动链的情况下假定 localization 模式
         autonomous_mapping_active_ = false;
+        active_mapping_launch_running_ = false;
         autonomous_mapping_launch_running_ = false;
         navigation_exploration_profile_ = false;
         rrt_running_ = false;
@@ -1407,7 +1419,7 @@ class StatusManagerNode : public rclcpp::Node {
           return false;
         }
       } else {
-        if (!StopLaunch(active_mapping_launch_file_)) {
+        if (!StopActiveMappingLaunch()) {
           SetFaultState("could not confirm prior mapping launch stopped");
           return false;
         }
@@ -1423,6 +1435,7 @@ class StatusManagerNode : public rclcpp::Node {
       run_status = StartLaunch(maping_launch_file);
       if (run_status == true) {
         active_mapping_launch_file_ = maping_launch_file;
+        active_mapping_launch_running_ = true;
         has_saved_localization_pose_ = false;
         slam_status_ = set_status_;
       } else {
@@ -1460,6 +1473,7 @@ class StatusManagerNode : public rclcpp::Node {
         } else {
           slam_status_ = previous_slam_status;
           active_mapping_launch_file_ = previous_mapping_launch;
+          active_mapping_launch_running_ = (previous_slam_status == "mapping");
           control_model_ = previous_control_mode;
           TimerCallback();
         }
@@ -1504,7 +1518,7 @@ class StatusManagerNode : public rclcpp::Node {
           return false;
         }
       } else if (slam_status_ == "mapping") {
-        if (!StopLaunch(active_mapping_launch_file_)) {
+        if (!StopActiveMappingLaunch()) {
           SetFaultState("could not confirm prior mapping launch stopped");
           return false;
         }
@@ -1525,6 +1539,7 @@ class StatusManagerNode : public rclcpp::Node {
                                "load_state_filename:=" + map_filename_);
       if (run_status == true) {
         active_mapping_launch_file_ = continue_mapping_launch_file;
+        active_mapping_launch_running_ = true;
         has_saved_localization_pose_ = false;
         slam_status_ = "mapping";
         // The launch service confirms process creation, not that Cartographer
@@ -1612,13 +1627,10 @@ class StatusManagerNode : public rclcpp::Node {
 
       const bool was_mapping = (slam_status_ == "mapping");
       if (was_mapping) {
-        if (was_autonomous) {
-          if (!StopActiveMappingLaunch()) {
-            SetFaultState("could not confirm Cartographer mapping launch stopped");
-            return false;
-          }
-        } else if (!StopLaunch(active_mapping_launch_file_)) {
-          SetFaultState("could not confirm mapping launch stopped");
+        if (!StopActiveMappingLaunch()) {
+          SetFaultState(was_autonomous
+                            ? "could not confirm Cartographer mapping launch stopped"
+                            : "could not confirm mapping launch stopped");
           return false;
         }
       } else if (slam_status_ == "localization" && !was_autonomous) {
@@ -1775,7 +1787,7 @@ class StatusManagerNode : public rclcpp::Node {
         SetFaultState("could not pause and confirm Nav2 before idle mode");
         return false;
       }
-      StopLaunch(active_mapping_launch_file_);
+      StopActiveMappingLaunch();
       control_model_ = set_status_;
       run_status = true;
     }
