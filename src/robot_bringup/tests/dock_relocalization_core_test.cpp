@@ -2,13 +2,21 @@
 
 #include "robot_bringup/dock_relocalization_core.hpp"
 
-#include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <vector>
 
 using namespace robot_bringup::dock_reloc;
+
+#define CHECK(cond)                                                          \
+  do {                                                                       \
+    if (!(cond)) {                                                           \
+      std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl;   \
+      std::exit(1);                                                          \
+    }                                                                        \
+  } while (0)
 
 namespace {
 
@@ -114,18 +122,18 @@ void TestModelAInversion() {
   // Forward observation: dock_in_base = inv(true_robot) * db_dock
   const Pose2D dock_in_base = Compose(Invert(true_robot), db_dock);
   const Pose2D est_robot = ComputeRobotPoseFromLidarDock(db_dock, dock_in_base);
-  assert(Near(est_robot.x, true_robot.x));
-  assert(Near(est_robot.y, true_robot.y));
-  assert(Near(est_robot.yaw, true_robot.yaw));
+  CHECK(Near(est_robot.x, true_robot.x));
+  CHECK(Near(est_robot.y, true_robot.y));
+  CHECK(Near(est_robot.yaw, true_robot.yaw));
 
   // Arbitrary rotated dock (-135 deg)
   const Pose2D db_dock2{-1.2, 2.3, -2.35619449};
   const Pose2D true_robot2{-0.5, 2.9, 1.1};
   const Pose2D dock_in_base2 = Compose(Invert(true_robot2), db_dock2);
   const Pose2D est_robot2 = ComputeRobotPoseFromLidarDock(db_dock2, dock_in_base2);
-  assert(Near(est_robot2.x, true_robot2.x));
-  assert(Near(est_robot2.y, true_robot2.y));
-  assert(Near(est_robot2.yaw, true_robot2.yaw));
+  CHECK(Near(est_robot2.x, true_robot2.x));
+  CHECK(Near(est_robot2.y, true_robot2.y));
+  CHECK(Near(est_robot2.yaw, true_robot2.yaw));
 }
 
 void TestModelBChargingContact() {
@@ -133,36 +141,36 @@ void TestModelBChargingContact() {
   // robot docked at (2.8, 0.5, yaw=pi), L_rear=0.20 -> dock at (3.0, 0.5, yaw=0)
   const Pose2D db_dock{3.0, 0.5, 0.0};
   const Pose2D est_robot = ComputeRobotPoseWhenDocked(db_dock, 0.20);
-  assert(Near(est_robot.x, 2.80));
-  assert(Near(est_robot.y, 0.50));
-  assert(Near(std::fabs(est_robot.yaw), M_PI, 1e-4));
+  CHECK(Near(est_robot.x, 2.80));
+  CHECK(Near(est_robot.y, 0.50));
+  CHECK(Near(std::fabs(est_robot.yaw), M_PI, 1e-4));
 
   // Dock rotated +90 deg (wall at +Y, robot faces -Y = -90 deg)
   const Pose2D db_dock_y{1.0, 2.5, M_PI_2};
   const Pose2D est_robot_y = ComputeRobotPoseWhenDocked(db_dock_y, 0.20);
-  assert(Near(est_robot_y.x, 1.0));
-  assert(Near(est_robot_y.y, 2.30));
-  assert(Near(est_robot_y.yaw, -M_PI_2));
+  CHECK(Near(est_robot_y.x, 1.0));
+  CHECK(Near(est_robot_y.y, 2.30));
+  CHECK(Near(est_robot_y.yaw, -M_PI_2));
 }
 
 void TestStationarySampleGate() {
   std::vector<Pose2D> good_samples(6, Pose2D{0.85, 0.02, 0.03});
   auto r1 = EvaluateDockSamples(good_samples, 6, 0.25, 2.00, 40.0);
-  assert(r1.stable);
-  assert(Near(r1.range, std::hypot(0.85, 0.02)));
+  CHECK(r1.stable);
+  CHECK(Near(r1.range, std::hypot(0.85, 0.02)));
 
   // Too far (> 2.0m) -> rejected
   std::vector<Pose2D> far_samples(6, Pose2D{2.30, 0.0, 0.0});
-  assert(!EvaluateDockSamples(far_samples, 6, 0.25, 2.00, 40.0).stable);
+  CHECK(!EvaluateDockSamples(far_samples, 6, 0.25, 2.00, 40.0).stable);
 
   // Too oblique (55 deg) -> rejected
   std::vector<Pose2D> oblique_samples(6, Pose2D{0.80, 0.0, 55.0 * M_PI / 180.0});
-  assert(!EvaluateDockSamples(oblique_samples, 6, 0.25, 2.00, 40.0).stable);
+  CHECK(!EvaluateDockSamples(oblique_samples, 6, 0.25, 2.00, 40.0).stable);
 
   // Jittery batch (>3cm spread) -> rejected
   auto noisy = good_samples;
   noisy[0].x += 0.08;
-  assert(!EvaluateDockSamples(noisy, 6, 0.25, 2.00, 40.0).stable);
+  CHECK(!EvaluateDockSamples(noisy, 6, 0.25, 2.00, 40.0).stable);
 }
 
 void TestDriftConfirmedVsMovedDockVsLost() {
@@ -193,11 +201,11 @@ void TestDriftConfirmedVsMovedDockVsLost() {
     const Pose2D drifted_curr{1.70, 0.12, 0.105};
     const auto dec = DecideRelocalization(
         drifted_curr, true_robot, room.view(), scans3, laser_in_base, db_dock, policy, scfg);
-    assert(dec.should_relocalize);
-    assert(dec.code == RelocDecisionCode::kAcceptDriftConfirmed ||
-           dec.code == RelocDecisionCode::kAcceptLostRecovery);
-    assert(dec.median_cand_score > 0.70);
-    assert(dec.median_gain >= 0.10);
+    CHECK(dec.should_relocalize);
+    CHECK(dec.code == RelocDecisionCode::kAcceptDriftConfirmed ||
+          dec.code == RelocDecisionCode::kAcceptLostRecovery);
+    CHECK(dec.median_cand_score > 0.70);
+    CHECK(dec.median_gain >= 0.08);
   }
 
   // Case B: Robot localization is ACCURATE, but charger was physically moved by 35cm!
@@ -206,10 +214,10 @@ void TestDriftConfirmedVsMovedDockVsLost() {
     const Pose2D false_cand{2.0, -0.35, 0.08};
     const auto dec = DecideRelocalization(
         true_robot, false_cand, room.view(), scans3, laser_in_base, db_dock, policy, scfg);
-    assert(!dec.should_relocalize);
-    assert(dec.code == RelocDecisionCode::kRejectLikelyDockMoved ||
-           dec.code == RelocDecisionCode::kRejectLowCandidateScore);
-    assert(dec.median_gain < -0.10);
+    CHECK(!dec.should_relocalize);
+    CHECK(dec.code == RelocDecisionCode::kRejectLikelyDockMoved ||
+          dec.code == RelocDecisionCode::kRejectLowCandidateScore);
+    CHECK(dec.median_gain < -0.10);
   }
 
   // Case C: Robot completely lost (1.8m / 45 deg wrong) -> lost recovery accepted
@@ -217,10 +225,10 @@ void TestDriftConfirmedVsMovedDockVsLost() {
     const Pose2D lost_curr{0.2, -1.5, 0.8};
     const auto dec = DecideRelocalization(
         lost_curr, true_robot, room.view(), scans3, laser_in_base, db_dock, policy, scfg);
-    assert(dec.should_relocalize);
-    assert(dec.code == RelocDecisionCode::kAcceptLostRecovery);
-    assert(dec.median_curr_score < 0.15);
-    assert(dec.median_cand_score > 0.70);
+    CHECK(dec.should_relocalize);
+    CHECK(dec.code == RelocDecisionCode::kAcceptLostRecovery);
+    CHECK(dec.median_curr_score < 0.15);
+    CHECK(dec.median_cand_score > 0.70);
   }
 
   // Case D: Small error below threshold -> immediate zero-cost exit without evaluating scans
@@ -228,9 +236,9 @@ void TestDriftConfirmedVsMovedDockVsLost() {
     const Pose2D tiny_err{2.03, 0.02, 0.01};
     const auto dec = DecideRelocalization(
         tiny_err, true_robot, room.view(), scans3, laser_in_base, db_dock, policy, scfg);
-    assert(!dec.should_relocalize);
-    assert(dec.code == RelocDecisionCode::kRejectBelowThreshold);
-    assert(dec.valid_frames == 0);
+    CHECK(!dec.should_relocalize);
+    CHECK(dec.code == RelocDecisionCode::kRejectBelowThreshold);
+    CHECK(dec.valid_frames == 0);
   }
 
   // Case E: Multi-frame median resilience (1 of 3 frames heavily occluded by pedestrian)
@@ -241,9 +249,19 @@ void TestDriftConfirmedVsMovedDockVsLost() {
     const Pose2D drifted_curr{1.70, 0.12, 0.105};
     const auto dec = DecideRelocalization(
         drifted_curr, true_robot, room.view(), mixed_scans, laser_in_base, db_dock, policy, scfg);
-    assert(dec.should_relocalize);
-    assert(dec.valid_frames == 3);
-    assert(dec.passed_frames >= 2);
+    CHECK(dec.should_relocalize);
+    CHECK(dec.valid_frames == 3);
+    CHECK(dec.passed_frames >= 2);
+  }
+
+  // Case F: Realistic dock calibration / contact play (+8cm, +3.5deg) while robot is 180deg flipped
+  {
+    const Pose2D flipped_curr{1.0, -0.3, M_PI};
+    const Pose2D noisy_cand{true_robot.x + 0.08, true_robot.y - 0.04, true_robot.yaw + 3.5 * M_PI / 180.0};
+    const auto dec = DecideRelocalization(
+        flipped_curr, noisy_cand, room.view(), scans3, laser_in_base, db_dock, policy, scfg);
+    CHECK(dec.should_relocalize);
+    CHECK(dec.median_cand_score >= 0.25);
   }
 }
 
@@ -272,13 +290,13 @@ void TestConservativeInfiniteWallReject() {
   RelocDecisionPolicy policy;
   policy.verify_with_scan_map = true;
   policy.xy_threshold = 0.10;
-  policy.min_candidate_score = 0.25;
-  policy.min_score_gain = 0.10;
+  policy.min_candidate_score = 0.14;
+  policy.min_score_gain = 0.08;
 
   const auto dec = DecideRelocalization(
       curr, cand, corridor.view(), scans3, laser_in_base, db_dock, policy);
-  assert(!dec.should_relocalize);
-  assert(dec.code == RelocDecisionCode::kRejectInsufficientGain);
+  CHECK(!dec.should_relocalize);
+  CHECK(dec.code == RelocDecisionCode::kRejectInsufficientGain);
 }
 
 }  // namespace

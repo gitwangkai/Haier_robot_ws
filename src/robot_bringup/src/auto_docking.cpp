@@ -49,7 +49,7 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<double>("service_timeout", 5.0);
     this->declare_parameter<double>("action_timeout", 30.0);
     this->declare_parameter<double>("charging_threshold", 0.01);
-    this->declare_parameter<double>("rear_charging_contact_offset", 0.20);
+    this->declare_parameter<double>("rear_charging_contact_offset", 0.235);
     this->declare_parameter<std::string>("detected_dock_pose_topic", "detected_dock_pose");
 
     // Dock-based conservative auto-relocalization parameters (all hot-updatable)
@@ -59,8 +59,8 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<bool>("reloc_enable_after_docked", true);
     this->declare_parameter<bool>("reloc_verify_with_scan_map", true);
     this->declare_parameter<double>("reloc_lost_score_threshold", 0.15);
-    this->declare_parameter<double>("reloc_min_candidate_score", 0.25);
-    this->declare_parameter<double>("reloc_min_score_gain", 0.10);
+    this->declare_parameter<double>("reloc_min_candidate_score", 0.14);
+    this->declare_parameter<double>("reloc_min_score_gain", 0.08);
     this->declare_parameter<double>("reloc_idle_xy_threshold", 0.25);
     this->declare_parameter<double>("reloc_idle_yaw_threshold_deg", 8.0);
     this->declare_parameter<double>("reloc_docking_xy_threshold", 0.08);
@@ -309,7 +309,7 @@ class DockServiceServer : public rclcpp::Node {
   // so undock remains callable while the robot is still on the dock.
   bool is_docked_ = false;
 
-  double rear_charging_contact_offset_ = 0.20;
+  double rear_charging_contact_offset_ = 0.235;
   std::mutex detected_pose_mutex_;
   geometry_msgs::msg::PoseStamped latest_detected_dock_pose_;
   rclcpp::Time last_detected_time_{0, 0, RCL_ROS_TIME};
@@ -326,8 +326,8 @@ class DockServiceServer : public rclcpp::Node {
     bool enable_after_docked{true};
     bool verify_with_scan_map{true};
     double lost_score_threshold{0.15};
-    double min_candidate_score{0.25};
-    double min_score_gain{0.10};
+    double min_candidate_score{0.14};
+    double min_score_gain{0.08};
     double idle_xy_threshold{0.25};
     double idle_yaw_threshold_deg{8.0};
     double docking_xy_threshold{0.08};

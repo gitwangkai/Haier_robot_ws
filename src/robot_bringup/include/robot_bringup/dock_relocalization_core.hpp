@@ -181,7 +181,9 @@ struct ScanEvalConfig {
   double min_range{0.20};
   double max_range{12.0};
   int occupied_threshold{65};
-  double neighbor_weight{0.35};       // 1.0 for exact 1x1 cell hit, 0.35 for 3x3 ring hit
+  double neighbor_weight{0.60};       // 1.0 for exact 1x1 cell hit, 0.60 for 3x3 ring (+-5cm)
+  double outer_neighbor_weight{0.25}; // 0.25 for 5x5 ring (+-10cm, absorbs dock contact/calib play)
+  double cand_micro_yaw_deg{4.0};     // Evaluate cand at {yaw - 4deg, yaw, yaw + 4deg}, keep best
   double dock_exclusion_radius{0.55}; // Ignore points within 0.55m of charger body
   int min_valid_points{25};
 };
@@ -195,8 +197,9 @@ struct SingleScanPairScore {
 };
 
 // Score a single laser scan simultaneously at curr_robot_in_map vs cand_robot_in_map.
-// Uses a sharp 1x1 (1.0) + 3x3 ring (0.35) kernel and masks out points near the charger body
-// so a physically moved charger cannot bias surrounding-wall matching.
+// Uses a smooth 1x1 (1.0) / 3x3 (0.60) / 5x5 (0.25) distance kernel plus a +-4 deg micro-yaw
+// window around cand to absorb normal dock contact/calibration tolerance (+-10cm / +-4deg),
+// while still strictly rejecting 30~40cm moved docks, and masks out points near the charger body.
 inline SingleScanPairScore EvaluateScanPairOnMap(const MapGridView& map,
                                                  const ScanFrameView& scan,
                                                  const Pose2D& laser_in_base,
@@ -210,12 +213,25 @@ inline SingleScanPairScore EvaluateScanPairOnMap(const MapGridView& map,
   }
 
   const Pose2D curr_laser = Compose(curr_robot_in_map, laser_in_base);
-  const Pose2D cand_laser = Compose(cand_robot_in_map, laser_in_base);
-
   const double c_curr = std::cos(curr_laser.yaw);
   const double s_curr = std::sin(curr_laser.yaw);
-  const double c_cand = std::cos(cand_laser.yaw);
-  const double s_cand = std::sin(cand_laser.yaw);
+
+  // Build 3 micro-yaw hypotheses for candidate pose: {0, -dyaw, +dyaw}
+  const double micro_rad = cfg.cand_micro_yaw_deg * M_PI / 180.0;
+  double cand_yaws[3] = {
+      cand_robot_in_map.yaw,
+      NormalizeAngle(cand_robot_in_map.yaw - micro_rad),
+      NormalizeAngle(cand_robot_in_map.yaw + micro_rad)};
+  const int num_cand_hyps = (cfg.cand_micro_yaw_deg > 0.1) ? 3 : 1;
+  Pose2D cand_lasers[3];
+  double c_cand[3], s_cand[3];
+  for (int h = 0; h < num_cand_hyps; ++h) {
+    Pose2D hyp = cand_robot_in_map;
+    hyp.yaw = cand_yaws[h];
+    cand_lasers[h] = Compose(hyp, laser_in_base);
+    c_cand[h] = std::cos(cand_lasers[h].yaw);
+    s_cand[h] = std::sin(cand_lasers[h].yaw);
+  }
 
   const bool has_origin_rot = std::fabs(map.origin_yaw) > 1e-6;
   const double c_orig = has_origin_rot ? std::cos(-map.origin_yaw) : 1.0;
@@ -242,14 +258,23 @@ inline SingleScanPairScore EvaluateScanPairOnMap(const MapGridView& map,
     if (center_val > cfg.occupied_threshold) {
       return 1.0;
     }
-    if (cfg.neighbor_weight <= 0.0) {
-      return 0.0;
+    if (cfg.neighbor_weight > 0.0) {
+      for (int dr = -1; dr <= 1; ++dr) {
+        for (int dc = -1; dc <= 1; ++dc) {
+          if (dr == 0 && dc == 0) continue;
+          if (map.getCell(col + dc, row + dr) > cfg.occupied_threshold) {
+            return cfg.neighbor_weight;
+          }
+        }
+      }
     }
-    for (int dr = -1; dr <= 1; ++dr) {
-      for (int dc = -1; dc <= 1; ++dc) {
-        if (dr == 0 && dc == 0) continue;
-        if (map.getCell(col + dc, row + dr) > cfg.occupied_threshold) {
-          return cfg.neighbor_weight;
+    if (cfg.outer_neighbor_weight > 0.0) {
+      for (int dr = -2; dr <= 2; ++dr) {
+        for (int dc = -2; dc <= 2; ++dc) {
+          if (std::abs(dr) <= 1 && std::abs(dc) <= 1) continue;
+          if (map.getCell(col + dc, row + dr) > cfg.occupied_threshold) {
+            return cfg.outer_neighbor_weight;
+          }
         }
       }
     }
@@ -257,7 +282,7 @@ inline SingleScanPairScore EvaluateScanPairOnMap(const MapGridView& map,
   };
 
   double sum_curr = 0.0;
-  double sum_cand = 0.0;
+  double sum_cand[3] = {0.0, 0.0, 0.0};
   int valid_pts = 0;
 
   for (size_t i = 0; i < scan.count; i += static_cast<size_t>(step)) {
@@ -271,12 +296,12 @@ inline SingleScanPairScore EvaluateScanPairOnMap(const MapGridView& map,
     const double lx = static_cast<double>(r) * std::cos(angle);
     const double ly = static_cast<double>(r) * std::sin(angle);
 
-    // Project beam into map under candidate pose first to check charger exclusion zone.
-    const double cand_mx = c_cand * lx - s_cand * ly + cand_laser.x;
-    const double cand_my = s_cand * lx + c_cand * ly + cand_laser.y;
+    // Project beam into map under nominal candidate pose first to check charger exclusion zone.
+    const double cand0_mx = c_cand[0] * lx - s_cand[0] * ly + cand_lasers[0].x;
+    const double cand0_my = s_cand[0] * lx + c_cand[0] * ly + cand_lasers[0].y;
     if (excl_r2 > 0.0) {
-      const double ddx = cand_mx - db_dock_in_map.x;
-      const double ddy = cand_my - db_dock_in_map.y;
+      const double ddx = cand0_mx - db_dock_in_map.x;
+      const double ddy = cand0_my - db_dock_in_map.y;
       if ((ddx * ddx + ddy * ddy) < excl_r2) {
         continue;
       }
@@ -284,9 +309,14 @@ inline SingleScanPairScore EvaluateScanPairOnMap(const MapGridView& map,
 
     const double curr_mx = c_curr * lx - s_curr * ly + curr_laser.x;
     const double curr_my = s_curr * lx + c_curr * ly + curr_laser.y;
-
     sum_curr += evalPointOnMap(curr_mx, curr_my);
-    sum_cand += evalPointOnMap(cand_mx, cand_my);
+
+    sum_cand[0] += evalPointOnMap(cand0_mx, cand0_my);
+    for (int h = 1; h < num_cand_hyps; ++h) {
+      const double h_mx = c_cand[h] * lx - s_cand[h] * ly + cand_lasers[h].x;
+      const double h_my = s_cand[h] * lx + c_cand[h] * ly + cand_lasers[h].y;
+      sum_cand[h] += evalPointOnMap(h_mx, h_my);
+    }
     valid_pts++;
   }
 
@@ -296,8 +326,15 @@ inline SingleScanPairScore EvaluateScanPairOnMap(const MapGridView& map,
     return out;
   }
 
+  double best_cand_sum = sum_cand[0];
+  for (int h = 1; h < num_cand_hyps; ++h) {
+    if (sum_cand[h] > best_cand_sum) {
+      best_cand_sum = sum_cand[h];
+    }
+  }
+
   out.curr_score = sum_curr / static_cast<double>(valid_pts);
-  out.cand_score = sum_cand / static_cast<double>(valid_pts);
+  out.cand_score = best_cand_sum / static_cast<double>(valid_pts);
   out.gain = out.cand_score - out.curr_score;
   out.valid = true;
   return out;
@@ -343,8 +380,8 @@ struct RelocDecisionPolicy {
   double xy_threshold{0.10};
   double yaw_threshold_deg{3.5};
   double lost_score_threshold{0.15};
-  double min_candidate_score{0.25};
-  double min_score_gain{0.10};
+  double min_candidate_score{0.14};
+  double min_score_gain{0.08};
   int min_required_frames{1};
 };
 

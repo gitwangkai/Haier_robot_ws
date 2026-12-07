@@ -119,7 +119,7 @@ auto_docking_server:
     service_timeout: 5.0
     action_timeout: 30.0
     charging_threshold: 0.01
-    rear_charging_contact_offset: 0.20
+    rear_charging_contact_offset: 0.235     # 实测充电接触时 base_link 距反光条平面的轴向距离 (m)
     detected_dock_pose_topic: "detected_dock_pose"
 
     # --- 基于充电桩数据库的保守自动重定位配置（均支持 ros2 param set 实时热更新） ---
@@ -132,8 +132,8 @@ auto_docking_server:
     # “车漂移 vs 桩被挪”多帧激光-地图双位姿比对保护参数
     reloc_verify_with_scan_map: true        # 开启内存双位姿墙壁比对校验（防桩被搬动时改坏地图定位）
     reloc_lost_score_threshold: 0.15        # 当前位姿判定为“彻底迷失”的精细匹配度上限 (0.0~1.0)
-    reloc_min_candidate_score: 0.25         # 桩反推候选位姿的最低墙壁匹配合格线（建议设为桩前正常精细分的 50%~60%）
-    reloc_min_score_gain: 0.10              # 未迷失时确认“车漂移”所需的最小墙壁匹配度净提升 (+10%，保守防误改)
+    reloc_min_candidate_score: 0.14         # 桩反推候选位姿的最低墙壁匹配合格线（工位杂物场景实测正常分~0.22，取其60%）
+    reloc_min_score_gain: 0.08              # 未迷失时确认“车漂移”所需的最小墙壁匹配度净提升 (+8%，保守防误改)
     reloc_scan_eval_frames: 3               # 参与双位姿墙壁比对的连续激光帧数（取中位数+多数通过，防单帧遮挡误差）
 
     # 各阶段触发重定位的偏差门槛（低于门槛直接早退，零点云计算开销）
