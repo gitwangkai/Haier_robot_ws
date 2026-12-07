@@ -37,6 +37,7 @@
 #include "std_srvs/srv/set_bool.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "std_msgs/msg/int32.hpp"
+#include "std_msgs/msg/string.hpp"
 #include "opennav_docking/motion_safety.hpp"
 #include "opennav_docking/battery_state_policy.hpp"
 #include "action_msgs/msg/goal_status_array.hpp"
@@ -230,6 +231,7 @@ protected:
   void eStopCallback(const std_msgs::msg::Int32::SharedPtr msg);
   void requireMotionAllowed();
   void publishMotionCommand(const geometry_msgs::msg::Twist & command);
+  void publishDockingPhaseEvent(const std::string & event);
   /**
    * @brief Main action callback method to complete docking request
    */
@@ -296,6 +298,8 @@ protected:
   // Pre-dock check threshold parameters (对准前偏差门禁参数: 偏角阈值 10.0°, 横偏阈值 10cm)
   double pre_dock_max_angle_deg_{10.0};
   double pre_dock_max_lateral_offset_{0.10};
+  // Bypass map-based Nav2 staging navigation when live LiDAR reflectors are already within this distance (m)
+  double skip_staging_on_live_detection_dist_{2.40};
 
   // Configurable reverse docking approach speeds
   double dock_reverse_speed_fast_{0.08};
@@ -321,6 +325,7 @@ protected:
   rclcpp::Time action_start_time_;
 
   rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::Twist>::SharedPtr vel_publisher_;
+  rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::String>::SharedPtr docking_phase_pub_;
   std::unique_ptr<nav_2d_utils::OdomSubscriber> odom_sub_;
 
   std::unique_ptr<DockingActionServer> docking_action_server_;

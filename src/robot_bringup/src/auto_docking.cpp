@@ -1,3 +1,4 @@
+#include "robot_bringup/dock_relocalization_core.hpp"
 #include "robot_bringup/map_utils.hpp"
 #include "robot_bringup/undock_result_policy.hpp"
 #include "aid_robot_msgs/msg/localization_confidence.hpp"
@@ -8,14 +9,21 @@
 #include "opennav_docking_msgs/action/undock_robot.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "rcl_interfaces/msg/set_parameters_result.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
+#include "sensor_msgs/msg/laser_scan.hpp"
+#include "nav_msgs/msg/occupancy_grid.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.h"
 
+#include <atomic>
+#include <cstdio>
 #include <deque>
 #include <mutex>
 #include <cmath>
@@ -43,10 +51,41 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<double>("charging_threshold", 0.01);
     this->declare_parameter<double>("rear_charging_contact_offset", 0.20);
     this->declare_parameter<std::string>("detected_dock_pose_topic", "detected_dock_pose");
-    
+
+    // Dock-based conservative auto-relocalization parameters (all hot-updatable)
+    this->declare_parameter<bool>("enable_dock_auto_relocalize", true);
+    this->declare_parameter<bool>("reloc_enable_in_localization", true);
+    this->declare_parameter<bool>("reloc_enable_during_docking", true);
+    this->declare_parameter<bool>("reloc_enable_after_docked", true);
+    this->declare_parameter<bool>("reloc_verify_with_scan_map", true);
+    this->declare_parameter<double>("reloc_lost_score_threshold", 0.15);
+    this->declare_parameter<double>("reloc_min_candidate_score", 0.25);
+    this->declare_parameter<double>("reloc_min_score_gain", 0.10);
+    this->declare_parameter<double>("reloc_idle_xy_threshold", 0.25);
+    this->declare_parameter<double>("reloc_idle_yaw_threshold_deg", 8.0);
+    this->declare_parameter<double>("reloc_docking_xy_threshold", 0.08);
+    this->declare_parameter<double>("reloc_docking_yaw_threshold_deg", 3.5);
+    this->declare_parameter<double>("reloc_docked_xy_threshold", 0.06);
+    this->declare_parameter<double>("reloc_docked_yaw_threshold_deg", 3.0);
+    this->declare_parameter<double>("reloc_valid_dist_min", 0.25);
+    this->declare_parameter<double>("reloc_valid_dist_max", 2.00);
+    this->declare_parameter<double>("reloc_max_view_angle_deg", 40.0);
+    this->declare_parameter<int>("reloc_stationary_frames", 6);
+    this->declare_parameter<int>("reloc_scan_eval_frames", 3);
+    this->declare_parameter<double>("reloc_cooldown_sec", 15.0);
+    this->declare_parameter<std::string>("reloc_scan_topic", "/scan");
+    this->declare_parameter<std::string>("reloc_map_topic", "/map");
+    this->declare_parameter<std::string>("reloc_odom_topic", "/odom");
+    this->declare_parameter<std::string>("reloc_initialpose_topic", "/initialpose");
+
     charging_threshold_ = this->get_parameter("charging_threshold").as_double();
     rear_charging_contact_offset_ = this->get_parameter("rear_charging_contact_offset").as_double();
     std::string detected_dock_pose_topic = this->get_parameter("detected_dock_pose_topic").as_string();
+    loadRelocParams();
+
+    // Register dynamic parameter callback so all relocalization params support ros2 param set
+    dyn_params_cb_handle_ = this->add_on_set_parameters_callback(
+        std::bind(&DockServiceServer::onParametersChanged, this, std::placeholders::_1));
     
     // Create service servers
     dock_service_ = create_service<aid_robot_msgs::srv::SetString>(
@@ -96,7 +135,103 @@ class DockServiceServer : public rclcpp::Node {
             detected_poses_history_.pop_front();
           }
           detected_poses_history_.push_back(*msg);
+
+          if (isChassisStationaryLocked(0.0)) {
+            if (stationary_dock_samples_.size() >= 12) {
+              stationary_dock_samples_.pop_front();
+            }
+            stationary_dock_samples_.push_back(*msg);
+          } else if (!stationary_dock_samples_.empty()) {
+            stationary_dock_samples_.clear();
+          }
         });
+
+    // Zero-copy lightweight listeners for conservative dock-based auto-relocalization
+    const std::string reloc_scan_topic = this->get_parameter("reloc_scan_topic").as_string();
+    const std::string reloc_map_topic = this->get_parameter("reloc_map_topic").as_string();
+    const std::string reloc_odom_topic = this->get_parameter("reloc_odom_topic").as_string();
+    const std::string reloc_initialpose_topic = this->get_parameter("reloc_initialpose_topic").as_string();
+
+    robot_status_sub_ = this->create_subscription<std_msgs::msg::String>(
+        "robot_status", 10,
+        [this](const std_msgs::msg::String::SharedPtr msg) {
+          has_robot_status_.store(true);
+          // Format from robot_status_manager: "<slam_status>+<control_model>"
+          // Strictly allow auto-relocalization ONLY in localization mode (block mapping/fault/idle).
+          const bool is_loc = (msg->data.rfind("localization+", 0) == 0);
+          is_localization_mode_.store(is_loc);
+        });
+
+    docking_phase_sub_ = this->create_subscription<std_msgs::msg::String>(
+        "docking_phase_event", 10,
+        [this](const std_msgs::msg::String::SharedPtr msg) {
+          if (msg->data == "pre_dock_settled" || msg->data == "initial_perception_locked") {
+            pending_docking_phase_reloc_.store(true);
+            RCLCPP_DEBUG(this->get_logger(), "[DockReloc] Received docking phase event: %s",
+                         msg->data.c_str());
+          }
+        });
+
+    odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
+        reloc_odom_topic, rclcpp::SensorDataQoS(),
+        [this](const nav_msgs::msg::Odometry::SharedPtr msg) {
+          const double vx = msg->twist.twist.linear.x;
+          const double vy = msg->twist.twist.linear.y;
+          const double wz = msg->twist.twist.angular.z;
+          const bool still = (std::hypot(vx, vy) < 0.02 && std::fabs(wz) < 0.02);
+          const rclcpp::Time now_t = this->now();
+          std::lock_guard<std::mutex> lock(motion_mutex_);
+          has_odom_ = true;
+          last_odom_time_ = now_t;
+          if (still) {
+            if (!chassis_stationary_) {
+              chassis_stationary_ = true;
+              stationary_since_ = now_t;
+            }
+          } else {
+            chassis_stationary_ = false;
+            stationary_since_ = rclcpp::Time(0, 0, this->get_clock()->get_clock_type());
+          }
+        });
+
+    map_sub_ = this->create_subscription<nav_msgs::msg::OccupancyGrid>(
+        reloc_map_topic, rclcpp::QoS(1).transient_local().reliable(),
+        [this](const nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg) {
+          std::lock_guard<std::mutex> lock(map_mutex_);
+          const bool meta_changed =
+              (!latest_map_ ||
+               latest_map_->info.width != msg->info.width ||
+               latest_map_->info.height != msg->info.height ||
+               std::fabs(latest_map_->info.origin.position.x - msg->info.origin.position.x) > 1e-3 ||
+               std::fabs(latest_map_->info.origin.position.y - msg->info.origin.position.y) > 1e-3);
+          latest_map_ = msg;
+          if (meta_changed) {
+            db_dock_cache_dirty_.store(true);
+          }
+        });
+
+    // Zero-copy shared_ptr ring buffer (~3-5 pointers); zero math in 10Hz callback.
+    scan_sub_ = this->create_subscription<sensor_msgs::msg::LaserScan>(
+        reloc_scan_topic, rclcpp::SensorDataQoS(),
+        [this](const sensor_msgs::msg::LaserScan::ConstSharedPtr msg) {
+          std::lock_guard<std::mutex> lock(scan_mutex_);
+          const size_t cap = static_cast<size_t>(std::max(5, reloc_scan_eval_frames_.load() + 2));
+          while (recent_scans_.size() >= cap) {
+            recent_scans_.pop_front();
+          }
+          recent_scans_.push_back(msg);
+        });
+
+    initialpose_pub_ = this->create_publisher<geometry_msgs::msg::PoseWithCovarianceStamped>(
+        reloc_initialpose_topic, rclcpp::QoS(1).reliable());
+    reloc_status_pub_ = this->create_publisher<std_msgs::msg::String>("dock_reloc_status", 10);
+
+    // Separate callback group for 2Hz relocalization gate so one-time DB lookup never blocks status_timer_.
+    reloc_cb_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+    reloc_timer_ = this->create_wall_timer(
+        std::chrono::milliseconds(500),
+        std::bind(&DockServiceServer::relocTimerCallback, this),
+        reloc_cb_group_);
 
     // Create action and service clients
     dock_action_client_ =
@@ -180,7 +315,506 @@ class DockServiceServer : public rclcpp::Node {
   rclcpp::Time last_detected_time_{0, 0, RCL_ROS_TIME};
   bool has_detected_dock_pose_ = false;
   std::deque<geometry_msgs::msg::PoseStamped> detected_poses_history_;
+  std::deque<geometry_msgs::msg::PoseStamped> stationary_dock_samples_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr detected_dock_pose_sub_;
+
+  // Dock-based auto-relocalization members & hot-updatable config
+  struct RelocConfig {
+    bool enable{true};
+    bool enable_in_localization{true};
+    bool enable_during_docking{true};
+    bool enable_after_docked{true};
+    bool verify_with_scan_map{true};
+    double lost_score_threshold{0.15};
+    double min_candidate_score{0.25};
+    double min_score_gain{0.10};
+    double idle_xy_threshold{0.25};
+    double idle_yaw_threshold_deg{8.0};
+    double docking_xy_threshold{0.08};
+    double docking_yaw_threshold_deg{3.5};
+    double docked_xy_threshold{0.06};
+    double docked_yaw_threshold_deg{3.0};
+    double valid_dist_min{0.25};
+    double valid_dist_max{2.00};
+    double max_view_angle_deg{40.0};
+    int stationary_frames{6};
+    int scan_eval_frames{3};
+    double cooldown_sec{15.0};
+  };
+
+  std::mutex reloc_cfg_mutex_;
+  RelocConfig reloc_cfg_;
+  std::atomic<int> reloc_scan_eval_frames_{3};
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr dyn_params_cb_handle_;
+
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr robot_status_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr docking_phase_sub_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_sub_;
+  rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr initialpose_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr reloc_status_pub_;
+  rclcpp::CallbackGroup::SharedPtr reloc_cb_group_;
+  rclcpp::TimerBase::SharedPtr reloc_timer_;
+
+  std::atomic<bool> has_robot_status_{false};
+  std::atomic<bool> is_localization_mode_{false};
+  std::atomic<bool> is_setting_dock_pose_{false};
+  std::atomic<bool> pending_docking_phase_reloc_{false};
+  std::atomic<bool> pending_post_dock_reloc_{false};
+  std::atomic<bool> db_dock_cache_dirty_{true};
+  std::atomic<bool> relocalized_this_dock_session_{false};
+
+  std::mutex motion_mutex_;
+  bool has_odom_{false};
+  bool chassis_stationary_{false};
+  rclcpp::Time last_odom_time_{0, 0, RCL_ROS_TIME};
+  rclcpp::Time stationary_since_{0, 0, RCL_ROS_TIME};
+
+  std::mutex map_mutex_;
+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr latest_map_;
+
+  std::mutex scan_mutex_;
+  std::deque<sensor_msgs::msg::LaserScan::ConstSharedPtr> recent_scans_;
+
+  std::mutex db_cache_mutex_;
+  bool cached_db_dock_valid_{false};
+  dock_reloc::Pose2D cached_db_dock_pose_;
+  rclcpp::Time last_db_query_attempt_{0, 0, RCL_ROS_TIME};
+
+  rclcpp::Time last_reloc_time_{0, 0, RCL_ROS_TIME};
+  rclcpp::Time dock_succeeded_time_{0, 0, RCL_ROS_TIME};
+  bool boot_on_dock_checked_{false};
+
+  void loadRelocParams() {
+    std::lock_guard<std::mutex> lock(reloc_cfg_mutex_);
+    reloc_cfg_.enable = this->get_parameter("enable_dock_auto_relocalize").as_bool();
+    reloc_cfg_.enable_in_localization = this->get_parameter("reloc_enable_in_localization").as_bool();
+    reloc_cfg_.enable_during_docking = this->get_parameter("reloc_enable_during_docking").as_bool();
+    reloc_cfg_.enable_after_docked = this->get_parameter("reloc_enable_after_docked").as_bool();
+    reloc_cfg_.verify_with_scan_map = this->get_parameter("reloc_verify_with_scan_map").as_bool();
+    reloc_cfg_.lost_score_threshold = this->get_parameter("reloc_lost_score_threshold").as_double();
+    reloc_cfg_.min_candidate_score = this->get_parameter("reloc_min_candidate_score").as_double();
+    reloc_cfg_.min_score_gain = this->get_parameter("reloc_min_score_gain").as_double();
+    reloc_cfg_.idle_xy_threshold = this->get_parameter("reloc_idle_xy_threshold").as_double();
+    reloc_cfg_.idle_yaw_threshold_deg = this->get_parameter("reloc_idle_yaw_threshold_deg").as_double();
+    reloc_cfg_.docking_xy_threshold = this->get_parameter("reloc_docking_xy_threshold").as_double();
+    reloc_cfg_.docking_yaw_threshold_deg = this->get_parameter("reloc_docking_yaw_threshold_deg").as_double();
+    reloc_cfg_.docked_xy_threshold = this->get_parameter("reloc_docked_xy_threshold").as_double();
+    reloc_cfg_.docked_yaw_threshold_deg = this->get_parameter("reloc_docked_yaw_threshold_deg").as_double();
+    reloc_cfg_.valid_dist_min = this->get_parameter("reloc_valid_dist_min").as_double();
+    reloc_cfg_.valid_dist_max = this->get_parameter("reloc_valid_dist_max").as_double();
+    reloc_cfg_.max_view_angle_deg = this->get_parameter("reloc_max_view_angle_deg").as_double();
+    reloc_cfg_.stationary_frames = std::max(1, static_cast<int>(this->get_parameter("reloc_stationary_frames").as_int()));
+    reloc_cfg_.scan_eval_frames = std::clamp(static_cast<int>(this->get_parameter("reloc_scan_eval_frames").as_int()), 1, 9);
+    reloc_cfg_.cooldown_sec = std::max(1.0, this->get_parameter("reloc_cooldown_sec").as_double());
+    reloc_scan_eval_frames_.store(reloc_cfg_.scan_eval_frames);
+  }
+
+  rcl_interfaces::msg::SetParametersResult onParametersChanged(
+      const std::vector<rclcpp::Parameter>& params) {
+    rcl_interfaces::msg::SetParametersResult res;
+    res.successful = true;
+    std::lock_guard<std::mutex> lock(reloc_cfg_mutex_);
+    for (const auto& p : params) {
+      const auto& name = p.get_name();
+      if (p.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE && !std::isfinite(p.as_double())) {
+        res.successful = false;
+        res.reason = "Non-finite parameter value for " + name;
+        return res;
+      }
+      if (name == "enable_dock_auto_relocalize") reloc_cfg_.enable = p.as_bool();
+      else if (name == "reloc_enable_in_localization") reloc_cfg_.enable_in_localization = p.as_bool();
+      else if (name == "reloc_enable_during_docking") reloc_cfg_.enable_during_docking = p.as_bool();
+      else if (name == "reloc_enable_after_docked") reloc_cfg_.enable_after_docked = p.as_bool();
+      else if (name == "reloc_verify_with_scan_map") reloc_cfg_.verify_with_scan_map = p.as_bool();
+      else if (name == "reloc_lost_score_threshold") reloc_cfg_.lost_score_threshold = std::clamp(p.as_double(), 0.0, 1.0);
+      else if (name == "reloc_min_candidate_score") reloc_cfg_.min_candidate_score = std::clamp(p.as_double(), 0.0, 1.0);
+      else if (name == "reloc_min_score_gain") reloc_cfg_.min_score_gain = std::clamp(p.as_double(), 0.0, 1.0);
+      else if (name == "reloc_idle_xy_threshold") reloc_cfg_.idle_xy_threshold = std::max(0.01, p.as_double());
+      else if (name == "reloc_idle_yaw_threshold_deg") reloc_cfg_.idle_yaw_threshold_deg = std::max(0.5, p.as_double());
+      else if (name == "reloc_docking_xy_threshold") reloc_cfg_.docking_xy_threshold = std::max(0.01, p.as_double());
+      else if (name == "reloc_docking_yaw_threshold_deg") reloc_cfg_.docking_yaw_threshold_deg = std::max(0.5, p.as_double());
+      else if (name == "reloc_docked_xy_threshold") reloc_cfg_.docked_xy_threshold = std::max(0.01, p.as_double());
+      else if (name == "reloc_docked_yaw_threshold_deg") reloc_cfg_.docked_yaw_threshold_deg = std::max(0.5, p.as_double());
+      else if (name == "reloc_valid_dist_min") reloc_cfg_.valid_dist_min = std::max(0.10, p.as_double());
+      else if (name == "reloc_valid_dist_max") reloc_cfg_.valid_dist_max = std::max(0.50, p.as_double());
+      else if (name == "reloc_max_view_angle_deg") reloc_cfg_.max_view_angle_deg = std::clamp(p.as_double(), 5.0, 80.0);
+      else if (name == "reloc_stationary_frames") reloc_cfg_.stationary_frames = std::max(1, static_cast<int>(p.as_int()));
+      else if (name == "reloc_scan_eval_frames") {
+        reloc_cfg_.scan_eval_frames = std::clamp(static_cast<int>(p.as_int()), 1, 9);
+        reloc_scan_eval_frames_.store(reloc_cfg_.scan_eval_frames);
+      }
+      else if (name == "reloc_cooldown_sec") reloc_cfg_.cooldown_sec = std::max(1.0, p.as_double());
+      else if (name == "rear_charging_contact_offset") rear_charging_contact_offset_ = p.as_double();
+    }
+    return res;
+  }
+
+  bool isChassisStationaryLocked(double min_duration_sec) {
+    std::lock_guard<std::mutex> lock(motion_mutex_);
+    if (!has_odom_ || !chassis_stationary_) {
+      return false;
+    }
+    const rclcpp::Time now_t = this->now();
+    if ((now_t - last_odom_time_).seconds() > 1.0) {
+      return false;
+    }
+    if (min_duration_sec <= 0.0) {
+      return true;
+    }
+    return stationary_since_.nanoseconds() > 0 &&
+           (now_t - stationary_since_).seconds() >= min_duration_sec;
+  }
+
+  void updateDbDockCache(const geometry_msgs::msg::Pose& pose) {
+    std::lock_guard<std::mutex> lock(db_cache_mutex_);
+    cached_db_dock_pose_.x = pose.position.x;
+    cached_db_dock_pose_.y = pose.position.y;
+    cached_db_dock_pose_.yaw = tf2::getYaw(pose.orientation);
+    cached_db_dock_valid_ = true;
+    db_dock_cache_dirty_.store(false);
+  }
+
+  bool ensureDbDockPoseCached(dock_reloc::Pose2D& out_dock) {
+    {
+      std::lock_guard<std::mutex> lock(db_cache_mutex_);
+      if (cached_db_dock_valid_ && !db_dock_cache_dirty_.load()) {
+        out_dock = cached_db_dock_pose_;
+        return true;
+      }
+      const rclcpp::Time now_t = this->now();
+      if (last_db_query_attempt_.nanoseconds() > 0 &&
+          (now_t - last_db_query_attempt_).seconds() < 10.0) {
+        if (cached_db_dock_valid_) {
+          out_dock = cached_db_dock_pose_;
+          return true;
+        }
+        return false;
+      }
+      last_db_query_attempt_ = now_t;
+    }
+
+    geometry_msgs::msg::PoseStamped db_pose;
+    if (!getDockPose(db_pose)) {
+      std::lock_guard<std::mutex> lock(db_cache_mutex_);
+      if (cached_db_dock_valid_) {
+        out_dock = cached_db_dock_pose_;
+        return true;
+      }
+      return false;
+    }
+    updateDbDockCache(db_pose.pose);
+    out_dock = {db_pose.pose.position.x, db_pose.pose.position.y,
+                tf2::getYaw(db_pose.pose.orientation)};
+    return true;
+  }
+
+  bool computeStableLidarDockInBase(const RelocConfig& cfg,
+                                    dock_reloc::StabilityResult& stability_out) {
+    std::vector<geometry_msgs::msg::PoseStamped> raw_samples;
+    {
+      std::lock_guard<std::mutex> lock(detected_pose_mutex_);
+      if (static_cast<int>(stationary_dock_samples_.size()) < cfg.stationary_frames) {
+        return false;
+      }
+      const rclcpp::Time now_t = this->now();
+      for (const auto& s : stationary_dock_samples_) {
+        if ((now_t - rclcpp::Time(s.header.stamp, now_t.get_clock_type())).seconds() <= 1.5) {
+          raw_samples.push_back(s);
+        }
+      }
+    }
+    if (static_cast<int>(raw_samples.size()) < cfg.stationary_frames) {
+      return false;
+    }
+
+    geometry_msgs::msg::TransformStamped tf_base_sensor;
+    try {
+      tf_base_sensor = tf_buffer_->lookupTransform(
+          "base_link", raw_samples.back().header.frame_id, rclcpp::Time(0),
+          rclcpp::Duration::from_seconds(0.1));
+    } catch (const tf2::TransformException&) {
+      return false;
+    }
+
+    std::vector<dock_reloc::Pose2D> base_samples;
+    base_samples.reserve(raw_samples.size());
+    for (const auto& s : raw_samples) {
+      geometry_msgs::msg::PoseStamped p_base;
+      tf2::doTransform(s, p_base, tf_base_sensor);
+      base_samples.push_back({p_base.pose.position.x, p_base.pose.position.y,
+                              tf2::getYaw(p_base.pose.orientation)});
+    }
+
+    stability_out = dock_reloc::EvaluateDockSamples(
+        base_samples, cfg.stationary_frames,
+        cfg.valid_dist_min, cfg.valid_dist_max, cfg.max_view_angle_deg);
+    return stability_out.stable;
+  }
+
+  void publishRelocInitialPose(const dock_reloc::Pose2D& pose_map,
+                               const std::string& stage_label,
+                               const dock_reloc::RelocDecisionResult& dec) {
+    geometry_msgs::msg::PoseWithCovarianceStamped init_msg;
+    init_msg.header.stamp = this->now();
+    init_msg.header.frame_id = "map";
+    init_msg.pose.pose.position.x = pose_map.x;
+    init_msg.pose.pose.position.y = pose_map.y;
+    init_msg.pose.pose.position.z = 0.0;
+    init_msg.pose.pose.orientation.x = 0.0;
+    init_msg.pose.pose.orientation.y = 0.0;
+    init_msg.pose.pose.orientation.z = std::sin(pose_map.yaw * 0.5);
+    init_msg.pose.pose.orientation.w = std::cos(pose_map.yaw * 0.5);
+    init_msg.pose.covariance[0] = 0.25;
+    init_msg.pose.covariance[7] = 0.25;
+    init_msg.pose.covariance[35] = 0.06853891909124548;
+
+    initialpose_pub_->publish(init_msg);
+    last_reloc_time_ = this->now();
+    {
+      std::lock_guard<std::mutex> lock(detected_pose_mutex_);
+      stationary_dock_samples_.clear();
+    }
+
+    char buf[320];
+    std::snprintf(
+        buf, sizeof(buf),
+        "[%s] PUBLISHED /initialpose=(%.3f, %.3f, %.1fdeg) reason=%s "
+        "dxy=%.3fm dyaw=%.1fdeg S_curr=%.3f S_cand=%.3f gain=%+.3f (%d/%d frames)",
+        stage_label.c_str(), pose_map.x, pose_map.y, pose_map.yaw * 180.0 / M_PI,
+        dock_reloc::DecisionCodeToString(dec.code),
+        dec.delta_xy, dec.delta_yaw_deg,
+        dec.median_curr_score, dec.median_cand_score, dec.median_gain,
+        dec.passed_frames, dec.valid_frames);
+    RCLCPP_WARN(this->get_logger(), "[DockReloc] %s", buf);
+
+    std_msgs::msg::String st_msg;
+    st_msg.data = buf;
+    reloc_status_pub_->publish(st_msg);
+  }
+
+  void evaluateAndMaybeRelocalize(const std::string& stage_label,
+                                  const dock_reloc::Pose2D& cand_robot_map,
+                                  const dock_reloc::Pose2D& db_dock_map,
+                                  double xy_threshold,
+                                  double yaw_threshold_deg,
+                                  const RelocConfig& cfg) {
+    // 1. Lookup current robot pose in map (microsecond-level TF read)
+    geometry_msgs::msg::PoseStamped curr_pose_msg;
+    if (!getRobotPose(curr_pose_msg)) {
+      return;
+    }
+    const dock_reloc::Pose2D curr_robot_map{
+        curr_pose_msg.pose.position.x,
+        curr_pose_msg.pose.position.y,
+        tf2::getYaw(curr_pose_msg.pose.orientation)};
+
+    // 2. Zero-cost geometric gate BEFORE touching /map or /scan
+    const auto delta = dock_reloc::ComputePoseDelta(curr_robot_map, cand_robot_map);
+    if (delta.xy < xy_threshold && delta.yaw_deg < yaw_threshold_deg) {
+      return;
+    }
+
+    // 3. Lazy snapshot of /map pointer and last K fresh /scan pointers (zero copy)
+    nav_msgs::msg::OccupancyGrid::ConstSharedPtr map_snap;
+    {
+      std::lock_guard<std::mutex> lock(map_mutex_);
+      map_snap = latest_map_;
+    }
+
+    std::vector<sensor_msgs::msg::LaserScan::ConstSharedPtr> scan_snaps;
+    const rclcpp::Time now_t = this->now();
+    {
+      std::lock_guard<std::mutex> lock(scan_mutex_);
+      const int want = std::max(1, cfg.scan_eval_frames);
+      for (auto it = recent_scans_.rbegin();
+           it != recent_scans_.rend() && static_cast<int>(scan_snaps.size()) < want; ++it) {
+        if ((now_t - rclcpp::Time((*it)->header.stamp, now_t.get_clock_type())).seconds() <= 1.2) {
+          scan_snaps.push_back(*it);
+        }
+      }
+    }
+
+    dock_reloc::MapGridView map_view;
+    if (map_snap && !map_snap->data.empty()) {
+      map_view.width = map_snap->info.width;
+      map_view.height = map_snap->info.height;
+      map_view.resolution = map_snap->info.resolution;
+      map_view.origin_x = map_snap->info.origin.position.x;
+      map_view.origin_y = map_snap->info.origin.position.y;
+      map_view.origin_yaw = tf2::getYaw(map_snap->info.origin.orientation);
+      map_view.data = map_snap->data.data();
+    }
+
+    dock_reloc::Pose2D laser_in_base{0.0, 0.0, 0.0};
+    std::vector<dock_reloc::ScanFrameView> scan_views;
+    if (!scan_snaps.empty()) {
+      try {
+        auto tf_bl = tf_buffer_->lookupTransform(
+            "base_link", scan_snaps.front()->header.frame_id, rclcpp::Time(0),
+            rclcpp::Duration::from_seconds(0.1));
+        laser_in_base.x = tf_bl.transform.translation.x;
+        laser_in_base.y = tf_bl.transform.translation.y;
+        laser_in_base.yaw = tf2::getYaw(tf_bl.transform.rotation);
+      } catch (const tf2::TransformException&) {
+        scan_snaps.clear();
+      }
+      scan_views.reserve(scan_snaps.size());
+      for (const auto& s : scan_snaps) {
+        dock_reloc::ScanFrameView v;
+        v.angle_min = s->angle_min;
+        v.angle_increment = s->angle_increment;
+        v.ranges = s->ranges.data();
+        v.count = s->ranges.size();
+        scan_views.push_back(v);
+      }
+    }
+
+    dock_reloc::RelocDecisionPolicy policy;
+    policy.verify_with_scan_map = cfg.verify_with_scan_map;
+    policy.xy_threshold = xy_threshold;
+    policy.yaw_threshold_deg = yaw_threshold_deg;
+    policy.lost_score_threshold = cfg.lost_score_threshold;
+    policy.min_candidate_score = cfg.min_candidate_score;
+    policy.min_score_gain = cfg.min_score_gain;
+    policy.min_required_frames = std::min(std::max(1, cfg.scan_eval_frames), 2);
+
+    const auto decision = dock_reloc::DecideRelocalization(
+        curr_robot_map, cand_robot_map, map_view, scan_views,
+        laser_in_base, db_dock_map, policy);
+
+    if (decision.should_relocalize) {
+      publishRelocInitialPose(cand_robot_map, stage_label, decision);
+      if (stage_label == "Stage2-Docking") {
+        relocalized_this_dock_session_.store(true);
+      }
+    } else if (decision.code != dock_reloc::RelocDecisionCode::kRejectBelowThreshold) {
+      RCLCPP_INFO_THROTTLE(
+          this->get_logger(), *this->get_clock(), 5000,
+          "[DockReloc][%s] SKIP (%s): dxy=%.3fm dyaw=%.1fdeg | "
+          "S_curr=%.3f S_cand=%.3f gain=%+.3f (%d frames)",
+          stage_label.c_str(), dock_reloc::DecisionCodeToString(decision.code),
+          decision.delta_xy, decision.delta_yaw_deg,
+          decision.median_curr_score, decision.median_cand_score, decision.median_gain,
+          decision.valid_frames);
+    }
+  }
+
+  void relocTimerCallback() {
+    RelocConfig cfg;
+    {
+      std::lock_guard<std::mutex> lock(reloc_cfg_mutex_);
+      cfg = reloc_cfg_;
+    }
+    if (!cfg.enable || is_setting_dock_pose_.load()) {
+      return;
+    }
+    // Strictly disable during mapping / continue_mapping / fault / idle
+    if (has_robot_status_.load() && !is_localization_mode_.load()) {
+      return;
+    }
+    if (initialpose_pub_->get_subscription_count() == 0) {
+      return;
+    }
+    if (!isChassisStationaryLocked(0.4)) {
+      return;
+    }
+
+    const rclcpp::Time now_t = this->now();
+    const bool cooldown_ok =
+        (last_reloc_time_.nanoseconds() == 0) ||
+        ((now_t - last_reloc_time_).seconds() >= cfg.cooldown_sec);
+
+    // Stage 3: Post-dock charging terminal calibration (one-shot after contacts & holding settle)
+    if (cfg.enable_after_docked && pending_post_dock_reloc_.load()) {
+      if (current_status_ != "charging" && !is_charging_) {
+        pending_post_dock_reloc_.store(false);
+        return;
+      }
+      if (is_charging_ &&
+          dock_succeeded_time_.nanoseconds() > 0 &&
+          (now_t - dock_succeeded_time_).seconds() >= 1.8 &&
+          isChassisStationaryLocked(0.6)) {
+        pending_post_dock_reloc_.store(false);
+        dock_reloc::Pose2D db_dock;
+        if (ensureDbDockPoseCached(db_dock)) {
+          const auto cand = dock_reloc::ComputeRobotPoseWhenDocked(
+              db_dock, rear_charging_contact_offset_);
+          evaluateAndMaybeRelocalize(
+              "Stage3-Docked", cand, db_dock,
+              cfg.docked_xy_threshold, cfg.docked_yaw_threshold_deg, cfg);
+        }
+      }
+      return;
+    }
+
+    // Stage 2: During docking at stationary LiDAR-lock window (Pre-Dock / Initial Perception)
+    if (current_status_ == "goto_dock_pose") {
+      if (!cfg.enable_during_docking || !cooldown_ok) {
+        return;
+      }
+      const bool phase_triggered = pending_docking_phase_reloc_.exchange(false);
+      if (!phase_triggered && relocalized_this_dock_session_.load()) {
+        return;
+      }
+      dock_reloc::StabilityResult stab;
+      if (!computeStableLidarDockInBase(cfg, stab)) {
+        return;
+      }
+      dock_reloc::Pose2D db_dock;
+      if (!ensureDbDockPoseCached(db_dock)) {
+        return;
+      }
+      const auto cand = dock_reloc::ComputeRobotPoseFromLidarDock(db_dock, stab.mean_pose);
+      evaluateAndMaybeRelocalize(
+          "Stage2-Docking", cand, db_dock,
+          cfg.docking_xy_threshold, cfg.docking_yaw_threshold_deg, cfg);
+      return;
+    }
+
+    // Stage 1: Routine localization / boot-on-dock / idle reflector landmark correction
+    if (!cfg.enable_in_localization || !cooldown_ok) {
+      return;
+    }
+
+    if (is_charging_) {
+      // Stage 1A: Boot-on-dock or map-switch while parked on charger
+      if (!isChassisStationaryLocked(1.5)) {
+        return;
+      }
+      dock_reloc::Pose2D db_dock;
+      if (!ensureDbDockPoseCached(db_dock)) {
+        return;
+      }
+      const auto cand = dock_reloc::ComputeRobotPoseWhenDocked(
+          db_dock, rear_charging_contact_offset_);
+      const bool use_boot_tight_thresh = (!boot_on_dock_checked_ || !localization_trusted_);
+      boot_on_dock_checked_ = true;
+      const double xy_th = use_boot_tight_thresh
+          ? std::min(cfg.idle_xy_threshold, 0.08)
+          : cfg.idle_xy_threshold;
+      const double yaw_th = use_boot_tight_thresh
+          ? std::min(cfg.idle_yaw_threshold_deg, 3.5)
+          : cfg.idle_yaw_threshold_deg;
+      evaluateAndMaybeRelocalize("Stage1A-OnDock", cand, db_dock, xy_th, yaw_th, cfg);
+      return;
+    }
+
+    // Stage 1B: Idle / patrol stationary in front of dock reflectors
+    dock_reloc::StabilityResult stab;
+    if (!computeStableLidarDockInBase(cfg, stab)) {
+      return;
+    }
+    dock_reloc::Pose2D db_dock;
+    if (!ensureDbDockPoseCached(db_dock)) {
+      return;
+    }
+    const auto cand = dock_reloc::ComputeRobotPoseFromLidarDock(db_dock, stab.mean_pose);
+    evaluateAndMaybeRelocalize(
+        "Stage1B-IdleLidar", cand, db_dock,
+        cfg.idle_xy_threshold, cfg.idle_yaw_threshold_deg, cfg);
+  }
   
   void evaluateDockWatchdog() {
     if (current_status_ != "goto_dock_pose") {
@@ -394,6 +1028,7 @@ class DockServiceServer : public rclcpp::Node {
                 "Successfully saved dock pose for map %d to database: (x=%.4f, y=%.4f, yaw=%.4f rad)",
                 map_id, pose.pose.position.x, pose.pose.position.y,
                 tf2::getYaw(pose.pose.orientation));
+    updateDbDockCache(pose.pose);
 
     return true;
   }
@@ -404,6 +1039,10 @@ class DockServiceServer : public rclcpp::Node {
       RCLCPP_ERROR(this->get_logger(), "Failed to get dock pose");
       return false;
     }
+    updateDbDockCache(goal_msg->dock_pose.pose);
+    pending_docking_phase_reloc_.store(false);
+    pending_post_dock_reloc_.store(false);
+    relocalized_this_dock_session_.store(false);
 
     goal_msg->navigate_to_staging_pose = true;
     goal_msg->use_dock_id = false;
@@ -491,6 +1130,8 @@ class DockServiceServer : public rclcpp::Node {
           this->dock_result_ = "dock_succeeded";
           this->current_status_ = "charging";
           this->is_docked_ = true;
+          this->dock_succeeded_time_ = this->now();
+          this->pending_post_dock_reloc_.store(true);
           goal_handle_.reset();
         };
 
@@ -501,6 +1142,12 @@ class DockServiceServer : public rclcpp::Node {
   void handleSetDockPoseService(
       const std::shared_ptr<aid_robot_msgs::srv::SetString::Request> request,
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    struct ScopeReset {
+      std::atomic<bool>& flag;
+      explicit ScopeReset(std::atomic<bool>& f) : flag(f) { flag.store(true); }
+      ~ScopeReset() { flag.store(false); }
+    } setting_guard(is_setting_dock_pose_);
+
     if (goal_handle_ || current_status_ == "goto_dock_pose") {
       response->success = false;
       response->message = "Another docking request is already active";

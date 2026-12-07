@@ -20,6 +20,7 @@ find_package(yaml-cpp REQUIRED)
 find_package(nlohmann_json REQUIRED)
 find_package(aid_robot_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(cartographer_ros_msgs REQUIRED)
@@ -47,6 +48,7 @@ include_directories(
 set(DEPENDENCIES
   "rclcpp"
   "geometry_msgs"
+  "nav_msgs"
   "nav2_msgs"
   "aid_robot_msgs"
   "cartographer_ros_msgs"
@@ -103,6 +105,7 @@ ament_target_dependencies(editor_map_node ${DEPENDENCIES})
 target_link_libraries(editor_map_node robot_bringup_lib)
 
 add_executable(auto_docking src/auto_docking.cpp)
+target_compile_features(auto_docking PRIVATE cxx_std_17)
 ament_target_dependencies(
   auto_docking
   ${DEPENDENCIES}
@@ -155,6 +158,11 @@ if(BUILD_TESTING)
   add_executable(estop_state_test tests/estop_state_test.cpp)
   target_compile_features(estop_state_test PRIVATE cxx_std_17)
   add_test(NAME estop_state_test COMMAND estop_state_test)
+
+  # Dock-based conservative auto-relocalization core unit tests (pure C++17, no ROS runtime).
+  add_executable(dock_relocalization_core_test tests/dock_relocalization_core_test.cpp)
+  target_compile_features(dock_relocalization_core_test PRIVATE cxx_std_17)
+  add_test(NAME dock_relocalization_core_test COMMAND dock_relocalization_core_test)
 endif()
 
 ament_package()

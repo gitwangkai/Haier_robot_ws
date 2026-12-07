@@ -69,6 +69,7 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("dock_charging_holding_timeout", 180.0);
   declare_parameter("pre_dock_max_angle_deg", 10.0);
   declare_parameter("pre_dock_max_lateral_offset", 0.10);
+  declare_parameter("skip_staging_on_live_detection_dist", 2.40);
 }
 
 nav2_util::CallbackReturn
@@ -182,6 +183,7 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   }
   get_parameter("pre_dock_max_angle_deg", pre_dock_max_angle_deg_);
   get_parameter("pre_dock_max_lateral_offset", pre_dock_max_lateral_offset_);
+  get_parameter("skip_staging_on_live_detection_dist", skip_staging_on_live_detection_dist_);
 
   RCLCPP_INFO(
     get_logger(),
@@ -198,6 +200,7 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   RCLCPP_INFO(get_logger(), "Controller frequency set to %.4fHz", controller_frequency_);
 
   vel_publisher_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 1);
+  docking_phase_pub_ = create_publisher<std_msgs::msg::String>("docking_phase_event", 10);
   tf2_buffer_ = std::make_shared<tf2_ros::Buffer>(node->get_clock());
 
   // Create odom subscriber for backward blind docking
@@ -270,6 +273,7 @@ DockingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   dock_db_->activate();
   navigator_->activate();
   vel_publisher_->on_activate();
+  docking_phase_pub_->on_activate();
   docking_action_server_->activate();
   undocking_action_server_->activate();
   curr_dock_type_.clear();
@@ -304,6 +308,7 @@ DockingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   dock_db_->deactivate();
   navigator_->deactivate();
   vel_publisher_->on_deactivate();
+  docking_phase_pub_->on_deactivate();
 
   dyn_params_handler_.reset();
   tf2_listener_.reset();
@@ -331,6 +336,7 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   curr_dock_type_.clear();
   controller_.reset();
   vel_publisher_.reset();
+  docking_phase_pub_.reset();
   odom_sub_.reset();
   open_pile_client_.reset();
   close_pile_client_.reset();
@@ -476,8 +482,9 @@ void DockingServer::dockRobot()
 
     bool has_navigated_to_staging = false;
 
-    // 1. 先按地图/数据库桩位计算粗距离：
-    //    - 若机器人离桩较远 (>1.35m，例如在大厅远端)，先直接用 Nav2 全局导航开到桩前 0.85m 预备点，绝不在原地干等 30s 激光！
+    // 1. 先检查激光是否已在近场直接锁住双反光条，再按地图/数据库桩位计算粗距离：
+    //    - 若实时激光已直接锁住近场反光条 (<= skip_staging_on_live_detection_dist_)，即使全局 map 定位偏差很大也不走 Nav2 预备点，直接进入本地 odom 激光闭环对桩！
+    //    - 否则若机器人离桩较远 (>1.35m，例如在大厅远端)，先直接用 Nav2 全局导航开到桩前 0.85m 预备点，绝不在原地干等 30s 激光！
     //    - 若机器人已在桩前 (<=1.35m，例如情况 1 脱桩即充)，原地转向面桩并做短超时 (2.0s) 快速激光锁定。
     const auto initial_staging_pose = dock->getStagingPose();
     {
@@ -486,7 +493,32 @@ void DockingServer::dockRobot()
         init_robot_pose.pose.position.x - dock_pose.pose.position.x,
         init_robot_pose.pose.position.y - dock_pose.pose.position.y);
 
-      if (coarse_dist > 1.35 && goal->navigate_to_staging_pose) {
+      bool live_dock_visible = false;
+      if (skip_staging_on_live_detection_dist_ > 0.0) {
+        geometry_msgs::msg::PoseStamped live_probe = dock_pose;
+        if (dock->plugin->getRefinedPose(live_probe)) {
+          geometry_msgs::msg::PoseStamped live_in_base = live_probe;
+          live_in_base.header.stamp = rclcpp::Time(0);
+          try {
+            tf2_buffer_->transform(live_in_base, live_in_base, base_frame_);
+            const double live_dist = std::hypot(
+              live_in_base.pose.position.x, live_in_base.pose.position.y);
+            if (live_dist <= skip_staging_on_live_detection_dist_) {
+              live_dock_visible = true;
+              dock_pose = live_probe;
+              RCLCPP_INFO(
+                get_logger(),
+                "[Pre-Dock] 激光已直接锁住近场反光条 (live_dist=%.2fm <= %.2fm, map_coarse=%.2fm)，"
+                "跳过依赖 map 的 Nav2 预备点导航，直接进入本地激光闭环对桩！",
+                live_dist, skip_staging_on_live_detection_dist_, coarse_dist);
+            }
+          } catch (const tf2::TransformException & ex) {
+            RCLCPP_WARN(get_logger(), "[Pre-Dock] Live dock TF inspect failed: %s", ex.what());
+          }
+        }
+      }
+
+      if (!live_dock_visible && coarse_dist > 1.35 && goal->navigate_to_staging_pose) {
         RCLCPP_INFO(
           get_logger(),
           "[Pre-Dock] 当前距桩较远 (coarse_dist=%.2fm > 1.35m)，优先启动 Nav2 全局导航前往桩前预备点 (~0.85m)...",
@@ -546,6 +578,7 @@ void DockingServer::dockRobot()
         RCLCPP_WARN(get_logger(), "[Pre-Dock Check] 原地 2.5s 内未扫到双反光板（可能处于侧盲区或距离过远），转入位置调整/全局导航至正前方预备点...");
       } else {
         RCLCPP_INFO(get_logger(), "[Pre-Dock Check] 静止激光稳定采样完成 (%d 帧)，获取纯净充电桩位姿", settled_frames);
+        publishDockingPhaseEvent("pre_dock_settled");
       }
     }
 
@@ -1041,6 +1074,7 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
     // Check if dock is already detected by LiDAR
     if (dock->plugin->getRefinedPose(dock_pose)) {
       publishZeroVelocity();
+      publishDockingPhaseEvent("initial_perception_locked");
       // Inspect measured dock pose in base_link frame
       geometry_msgs::msg::PoseStamped dock_in_base = dock_pose;
       dock_in_base.header.stamp = rclcpp::Time(0);
@@ -2399,6 +2433,15 @@ void DockingServer::publishDockingFeedback(uint16_t state)
   docking_action_server_->publish_feedback(feedback);
 }
 
+void DockingServer::publishDockingPhaseEvent(const std::string & event)
+{
+  if (docking_phase_pub_ && docking_phase_pub_->is_activated()) {
+    std_msgs::msg::String msg;
+    msg.data = event;
+    docking_phase_pub_->publish(msg);
+  }
+}
+
 rcl_interfaces::msg::SetParametersResult
 DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> parameters)
 {
@@ -2474,6 +2517,8 @@ DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramete
       } else if (name == "dock_charging_holding_timeout") {
         std::lock_guard<std::mutex> h_lock(holding_mutex_);
         dock_charging_holding_timeout_ = parameter.as_double();
+      } else if (name == "skip_staging_on_live_detection_dist") {
+        skip_staging_on_live_detection_dist_ = std::max(0.0, parameter.as_double());
       }
     } else if (type == ParameterType::PARAMETER_BOOL) {
       if (name == "dock_charging_holding_enable") {

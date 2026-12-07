@@ -28,6 +28,7 @@ docking_server:
     undock_speed: 0.10                  # 脱桩直线前进速度 (m/s，支持实时热更新)
     pre_dock_max_angle_deg: 10.0        # Pre-dock 检查最大允许偏角 (度，默认 10.0 度，超标启动全局重规划)
     pre_dock_max_lateral_offset: 0.10   # Pre-dock 检查最大允许横向偏差 (米，默认 0.10m / 10cm，超标启动全局重规划)
+    skip_staging_on_live_detection_dist: 2.40  # 激光已在此距离(m)内锁住双反光条时跳过依赖 map 的 Nav2 预备点导航，直接本地激光回充 (支持热更新)
     total_docking_timeout: 360.0
 
     # Backward docking approach velocity settings (可配置倒车对桩速度，均支持实时热更新)
@@ -120,3 +121,36 @@ auto_docking_server:
     charging_threshold: 0.01
     rear_charging_contact_offset: 0.20
     detected_dock_pose_topic: "detected_dock_pose"
+
+    # --- 基于充电桩数据库的保守自动重定位配置（均支持 ros2 param set 实时热更新） ---
+    # 原则：宁可漏修、绝不改错；仅在静止 + 确认机器人定位漂移（非充电桩被挪动）时触发 /initialpose
+    enable_dock_auto_relocalize: true       # 自动重定位总开关 (false 一键关闭)
+    reloc_enable_in_localization: true      # 阶段一：日常定位态（桩上开机 / 待机停稳扫到反光条）开关
+    reloc_enable_during_docking: true       # 阶段二：对桩过程中（面桩停稳采样黄金窗口）开关
+    reloc_enable_after_docked: true         # 阶段三：对桩成功上桩充电停稳后终态校准开关
+
+    # “车漂移 vs 桩被挪”多帧激光-地图双位姿比对保护参数
+    reloc_verify_with_scan_map: true        # 开启内存双位姿墙壁比对校验（防桩被搬动时改坏地图定位）
+    reloc_lost_score_threshold: 0.15        # 当前位姿判定为“彻底迷失”的精细匹配度上限 (0.0~1.0)
+    reloc_min_candidate_score: 0.25         # 桩反推候选位姿的最低墙壁匹配合格线（建议设为桩前正常精细分的 50%~60%）
+    reloc_min_score_gain: 0.10              # 未迷失时确认“车漂移”所需的最小墙壁匹配度净提升 (+10%，保守防误改)
+    reloc_scan_eval_frames: 3               # 参与双位姿墙壁比对的连续激光帧数（取中位数+多数通过，防单帧遮挡误差）
+
+    # 各阶段触发重定位的偏差门槛（低于门槛直接早退，零点云计算开销）
+    reloc_idle_xy_threshold: 0.25           # 阶段一（平时非回充态）触发纠偏最小位置偏差 (m，保守只救大漂移)
+    reloc_idle_yaw_threshold_deg: 8.0       # 阶段一（平时非回充态）触发纠偏最小角度偏差 (度)
+    reloc_docking_xy_threshold: 0.08        # 阶段二（对桩停稳窗口）触发纠偏最小位置偏差 (m)
+    reloc_docking_yaw_threshold_deg: 3.5    # 阶段二（对桩停稳窗口）触发纠偏最小角度偏差 (度)
+    reloc_docked_xy_threshold: 0.06         # 阶段三（上桩充电终态）触发校准最小位置偏差 (m)
+    reloc_docked_yaw_threshold_deg: 3.0     # 阶段三（上桩充电终态）触发校准最小角度偏差 (度)
+
+    # 激光反光条观测质量门控与冷却锁
+    reloc_valid_dist_min: 0.25              # 允许用于反推定位的最小反光条距离 (m)
+    reloc_valid_dist_max: 2.00              # 允许用于反推定位的最大反光条距离 (m)
+    reloc_max_view_angle_deg: 40.0          # 允许用于反推定位的最大斜视角 (度)
+    reloc_stationary_frames: 6              # 底盘静止且连续锁定反光条的帧数 (6帧≈0.6s，消除旋转滞后)
+    reloc_cooldown_sec: 15.0                # 两次自动重定位之间的最小冷却时间 (秒)
+    reloc_scan_topic: "/scan"
+    reloc_map_topic: "/map"
+    reloc_odom_topic: "/odom"
+    reloc_initialpose_topic: "/initialpose"
