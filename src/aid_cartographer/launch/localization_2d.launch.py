@@ -3,6 +3,7 @@ from ament_index_python.packages import get_package_prefix, get_package_share_di
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, SetEnvironmentVariable
 from launch_ros.actions import Node
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -35,7 +36,13 @@ def generate_launch_description():
                                    'rviz', 'aid_cartographer.rviz')
     resolution = LaunchConfiguration('resolution', default='0.05')
     publish_period_sec = LaunchConfiguration('publish_period_sec', default='5.0')
+    global_recovery = LaunchConfiguration('enable_global_recovery')
+    global_recovery_map_topic = LaunchConfiguration('global_recovery_map_topic')
     return LaunchDescription([
+        DeclareLaunchArgument('enable_global_recovery', default_value='true'),
+        DeclareLaunchArgument('global_recovery_map_topic',
+                              default_value='/global_relocalization_map',
+                              description='OccupancyGrid used by global relocalization'),
         SetEnvironmentVariable(
             'CARTOGRAPHER_CONFIGURATION_FILES_DIRECTORY',
             cartographer_configuration_dir),
@@ -93,6 +100,25 @@ def generate_launch_description():
                 'configuration_basename': configuration_basename,
                 'initialpose_topic': '/initialpose',
             }],
+        ),
+        Node(
+            package='cartographer_ros',
+            executable='cartographer_pbstream_map_publisher',
+            name='global_relocalization_map_publisher',
+            condition=IfCondition(global_recovery),
+            arguments=['-pbstream_filename', [load_state_filename, '.pbstream'],
+                       '-map_topic', '/global_relocalization_map',
+                       '-resolution', resolution],
+            output='screen',
+        ),
+        Node(
+            package='aid_cartographer',
+            executable='global_relocalization.py',
+            condition=IfCondition(global_recovery),
+            parameters=[{'use_sim_time': use_sim_time,
+                         'map_topic': global_recovery_map_topic,
+                         'map_settle_messages': 1}],
+            output='screen',
         ),
         
 

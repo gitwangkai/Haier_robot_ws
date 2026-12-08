@@ -20,8 +20,10 @@ install(
 # Install Python scripts
 install(PROGRAMS
   scripts/map_to_cartomap_publisher.py
+  scripts/global_relocalization.py
   DESTINATION lib/${PROJECT_NAME}
 )
+install(FILES scripts/global_scan_matcher.py DESTINATION lib/${PROJECT_NAME})
 
 ################################################################################
 # Macro for ament package
