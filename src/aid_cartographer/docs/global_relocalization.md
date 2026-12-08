@@ -16,8 +16,8 @@ GitHub 选型的结论是：没有比“新增一个位姿源 + 复用现有 bri
 ## 运行链路
 
 ```text
-/global_costmap/localization_map ─┐
-  (Cartographer live grid)        │
+/global_relocalization_map ───────┐
+  (.pbstream static grid)         │
 /scan (sensor data) ──────────────┼─> GridMatcher 全图搜索
 TF: map->odom->base ──────────────┘        │
                                  ├─ 连续 3 帧确认
@@ -94,8 +94,8 @@ bridge 已经把“重启轨迹”封装好，复用它明显更小。
 |---|---:|---|
 | `base_frame` | `base_footprint` | 机器人基座 |
 | `odom_frame` | `odom` | 里程计帧 |
-| `map_topic` | `/map` | 节点自身默认；launch 用 `global_recovery_map_topic` 覆盖为 `/global_costmap/localization_map` |
-| `map_settle_messages` | `4` | 启动后接收多少帧实时栅格后锁定并退订；默认约 15 s |
+| `map_topic` | `/map` | 节点自身默认；launch 用 `global_recovery_map_topic` 覆盖为 `/global_relocalization_map` |
+| `map_settle_messages` | `1`（launch 覆盖，节点默认 `4`） | 静态底图收到 1 帧后即锁定并退订，避免周期开销与滑动子图污染 |
 | `scan_topic` | `/scan` | 激光话题 |
 | `initialpose_topic` | `/initialpose` | 输出/监听同一话题 |
 | `lost_score` | `0.32` | 低于此分数视为当前位姿失配 |
@@ -107,7 +107,7 @@ bridge 已经把“重启轨迹”封装好，复用它明显更小。
 | 参数 | 默认值 | 说明 |
 |---|---:|---|
 | `enable_global_recovery` | `true` | 是否启动全局重定位节点 |
-| `global_recovery_map_topic` | `/global_costmap/localization_map` | 传给节点的 `map_topic`；可改为 `/global_relocalization_map` 使用 `.pbstream` 兜底，或 `/map` 使用编辑后的地图 |
+| `global_recovery_map_topic` | `/global_relocalization_map` | 传给节点的 `map_topic`（默认纯静态 `.pbstream` 导出图）；必要时可覆盖为 `/global_costmap/localization_map` 或 `/map` |
 
 ## 触发与确认状态机
 
@@ -413,3 +413,37 @@ RViz 界面截图已保存为 `artifacts/sim_home6/haier_urdf_rviz.png`。
 `386efbfc35f22efc701f1f0509b397f7c5bc5778aa0bc00065a0957a01339747`，
 `ros_launch.service` active，`map_topic=/global_costmap/localization_map`，
 `map_settle_messages=4`，未受仿真临时参数影响。
+
+
+---
+
+## 2026-12-08 变更与项目速览（纯静态底图切换、核心功能与实际影响）
+
+### 1. 本次底图切换改动（`localization_2d.launch.py`）
+* `global_recovery_map_topic` 默认值已从 `/global_costmap/localization_map` 改为纯静态的 **`/global_relocalization_map`**（由 `cartographer_pbstream_map_publisher` 直接从 `.pbstream` 导出）；
+* 给 `global_relocalization.py` 传入 **`map_settle_messages: 1`**，收到 `.pbstream` 导出的那 1 帧静图后立刻锁定并退订；
+* **修改原因**：避免开机/重启定位前 20 秒若机器人本身已偏位，错位激光生成的滑动子图被混入 `/global_costmap/localization_map` 并永久锁死成“假底图”，导致原地激光与假墙自洽而无法触发全图搜索（如个别场景需切回实时栅格，仍可通过 `global_recovery_map_topic:=/global_costmap/localization_map` 显式覆盖）。
+* 生效方式：修改并增量编译 `aid_cartographer` 后，重启 `ros_launch.service`（或重新切换一次定位地图）即可生效。
+
+### 2. 这套新增部分最主要实现的功能
+核心为**“无充电桩依赖的全图纯激光重定位自恢复”**——解决机器人在地图**任意位置**丢定位（如断电搬动、打滑跑偏、人工点错初值）且 Cartographer 自身拉不回来时的自动找回：
+
+1. **持续监控失配（5Hz）**：用当前 `/scan` 和静态底图的高斯距离似然场算匹配分 `quality`。如果连续 **`2.0s`** 低于 **`0.32`**（`lost_score`），判定为定位失配。
+2. **后台全图 SE(2) 搜索**：在后台线程里遍历整张地图的自由空间，按每 `6°` 一档扫满 `360°` 做粗匹配，取前 24 个候选区再做 `±5° / 5cm` 精匹配。
+3. **防对称走廊误判（唯一性门槛）**：不仅要求全图最高分 **`>= 0.60`**，还要求**第一名必须领先其他不同位置（`>0.45m` 或 `>12°`）至少 `0.08`**；如果在长直走廊里出现多个相似高分，直接放弃不乱猜。
+4. **多帧里程计跟踪确认 + 发布后闭环复核**：
+   * 搜出候选解后，利用 `/odom` 连续追踪 **`3 帧`**，要求每一帧激光在预测位姿上都达到 **`>= 0.55`**（`confirm_score`），才往 `/initialpose` 发位姿让 Cartographer 重建轨迹；
+   * 发完后进入 `verifying` 状态，继续盯 3 帧确认新 TF 真的收敛到了预测位姿（误差 `<0.35m / 10°` 且分 `>=0.55`），之后冷静 `20s`。
+
+### 3. 除了底图问题，这套新增模块还有哪些实际影响
+1. **CPU 与内存开销（实机 `146` 实测值）**：
+   * **常驻内存约 `+205 MB`**：`global_relocalization_map_publisher` 占 `~91.6 MB`（`0.2% CPU`），`global_relocalization.py` 占 `~113 MB`。
+   * **常驻 CPU 约 `+9.6%`（单核）**：主要是 Python 节点以 5Hz 订阅 `/scan` + `tf2` + 计算匹配分（约占 8 核总算力的 `1.2%`）；一旦触发全图搜索，后台 NumPy 矩阵计算会在 1 个核上短时拉满 `0.5~2s`。
+2. **支持运动中重定位，但会引起导航瞬间跳变**：
+   * 代码没有要求机器人必须静止才发 `/initialpose`（靠 `odom` 补偿移动量）。好处是边跑边丢定位也能找回；副作用是如果正在执行 Nav2 导航时突然发 `/initialpose`，Cartographer 会重启轨迹导致 `map->odom` 瞬跳（约 `0.2s`），Nav2 会瞬间重新规划一次路径。
+3. **在杂物多的办公区/对称走廊偏保守（宁可漏搜、不乱跳）**：
+   * 因为要求全图最高分 `>= 0.60` 且唯一性差值 `>= 0.08`，如果机器人在堆满变动桌椅的工位区或完全对称的长走廊里丢定位，可能会搜不出唯一解（返回 `None`，10 秒后重试），通常需要稍微移动几米看到墙角/丁字路口等明显特征才会一击命中。
+4. **与充电桩自动重定位（`auto_docking_server`）的交互**：
+   * **回充中（`goto_dock_pose`）和在桩充电（`charging`）**：`global_relocalization.py` 会自动暂停，**完全不打架**。
+   * **脱桩静止在桩前（`undock`）**：两套都在运行，谁先收敛发了 `/initialpose`，另一套会自动让步（`global_relocalization.py` 收到外部 `/initialpose` 会重置并冷静 `10s`，`auto_docking_server` 看到位姿已经对齐会直接跳过），不会来回拉扯。
+   * **总开关**：如果某次测试想单独测充电桩重定位，只需启动定位时传 `enable_global_recovery:=false` 就能把这两个新增节点彻底关掉。
