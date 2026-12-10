@@ -1,8 +1,8 @@
 
 <!--
-  This Behavior Tree replans the global path only if the path becomes invalid and it also has
-  recovery actions specific to planning / control as well as general system issues.
-  This will be continuous if a kinematically valid planner is selected.
+  Replans when goal updates, current path becomes invalid, OR robot travels 1.5 m
+  (keeps cruising path centered around obstacles while completely freezing replans
+  when slowing down / aligning near the goal).
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
@@ -16,6 +16,9 @@
                   <GlobalUpdatedGoal/>
                 </Inverter>
                 <IsPathValid path="{path}"/>
+                <Inverter>
+                  <DistanceTraveled distance="1.5" global_frame="map" robot_base_frame="base_footprint"/>
+                </Inverter>
               </ReactiveSequence>
               <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
             </Fallback>
@@ -32,8 +35,8 @@
             <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
             <ComputePathToPose name="ReplanAfterClearing" goal="{goal}" path="{path}" planner_id="GridBased"/>
           </Sequence>
-          <BackUp name="BackUpRecovery" backup_dist="0.18" backup_speed="0.08"/>
           <Wait name="WaitRecovery" wait_duration="1"/>
+          <BackUp name="BackUpRecovery" backup_dist="0.18" backup_speed="0.08"/>
         </RoundRobin>
       </ReactiveFallback>
     </RecoveryNode>

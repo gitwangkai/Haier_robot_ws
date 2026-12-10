@@ -294,6 +294,9 @@ void PurePursuitShimController::setPlan(const nav_msgs::msg::Path & path)
   if (!same_goal) {
     policy_.reset();
     in_escape_ = false;
+    in_pursuit_ = false;
+    in_final_rotation_ = false;
+    aligning_to_target_ = false;
   }
   current_path_ = path;
   for (auto & pt : current_path_.poses) {
@@ -304,9 +307,6 @@ void PurePursuitShimController::setPlan(const nav_msgs::msg::Path & path)
   if (primary_controller_) {
     primary_controller_->setPlan(current_path_);
   }
-  in_pursuit_ = false;
-  in_final_rotation_ = false;
-  aligning_to_target_ = false;
 }
 
 geometry_msgs::msg::PoseStamped PurePursuitShimController::transformToFrame(
@@ -508,6 +508,31 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computePurePursuitCo
   double target_y = target_in_base.pose.position.y;
   double bearing = std::atan2(target_y, target_x);
 
+  // Close-range overshoot smooth settle: when within 0.28m of the goal and target slipped
+  // behind the robot (|bearing| > 95 deg), gently back into the goal circle (-0.06 m/s)
+  // instead of executing a full 180-deg forward spin + 180-deg return spin.
+  if (dist_to_goal <= 0.28 && std::abs(bearing) > 1.658) {
+    aligning_to_target_ = false;
+    const double L_back = std::max(std::hypot(target_x, target_y), 0.05);
+    const double curv_back = 2.0 * target_y / (L_back * L_back);
+    const double v_back = -std::min(0.06, reverse_limit_);
+    if (v_back < -1e-3) {
+      geometry_msgs::msg::TwistStamped back_cmd;
+      back_cmd.header.stamp = clock_->now();
+      back_cmd.header.frame_id = costmap_ros_->getBaseFrameID();
+      back_cmd.twist.linear.x = v_back;
+      back_cmd.twist.angular.z = std::clamp(v_back * curv_back, -0.45, 0.45);
+      if (isCollisionFree(back_cmd, pose)) {
+        last_linear_vel_ = back_cmd.twist.linear.x;
+        last_angular_vel_ = back_cmd.twist.angular.z;
+        return back_cmd;
+      }
+    }
+    if (dist_to_goal <= 0.22) {
+      return computeRotateToGoalHeadingCommand(pose, velocity);
+    }
+  }
+
   // In-place alignment with hysteresis: enter if > align_angle_threshold_ (e.g. 90 deg),
   // exit only when bearing < align_angle_exit_threshold_ (e.g. 45 deg) to prevent chatter
   if (aligning_to_target_) {
@@ -544,6 +569,11 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computePurePursuitCo
     std::max(dist_to_goal - xy_tolerance_, 0.0));
   target_linear_vel = std::min({std::max(target_linear_vel, min_approach_linear_vel_),
     desired_linear_vel_, braking_cap});
+
+  const double abs_curv = std::abs(curvature);
+  if (abs_curv > 1e-6 && target_linear_vel * abs_curv > max_angular_vel_) {
+    target_linear_vel = std::max(min_approach_linear_vel_, max_angular_vel_ / abs_curv);
+  }
 
   // Linear acceleration limiting
   double max_v_step = max_linear_accel_ * control_duration_;
