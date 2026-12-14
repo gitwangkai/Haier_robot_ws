@@ -95,7 +95,7 @@
     name="scan_joint"
     type="fixed">
     <origin
-      xyz="0.14251211583005 2.61673535013104E-05 0.0842000000000003"
+      xyz="0.11349 0 0.085"
       rpy="0 0 0" />
     <parent
       link="base_link" />
@@ -104,167 +104,9 @@
     <axis
       xyz="0 0 0" />
   </joint>
+
   <link
-    name="chaosheng_Link">
-    <inertial>
-      <origin
-        xyz="-0.00226802250578484 -0.00426256471167246 0.000235078288909951"
-        rpy="0 0 0" />
-      <mass
-        value="0.00786446036665478" />
-      <inertia
-        ixx="1.29033045048724E-06"
-        ixy="4.42179616882177E-11"
-        ixz="1.03567551616833E-08"
-        iyy="4.2214918112427E-07"
-        iyz="-5.63456776984241E-12"
-        izz="1.11889882850964E-06" />
-    </inertial>
-    <visual>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://haier_robot_urdf/meshes/chaosheng_Link.stl" />
-      </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.525490196078431 0.525490196078431 0.525490196078431 1" />
-      </material>
-    </visual>
-    <collision>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://haier_robot_urdf/meshes/chaosheng_Link.stl" />
-      </geometry>
-    </collision>
-  </link>
-  <joint
-    name="chaosheng_joint"
-    type="fixed">
-    <origin
-      xyz="0.215552094862894 0.00425863006253085 0.0216519554827311"
-      rpy="0 0 0" />
-    <parent
-      link="base_link" />
-    <child
-      link="chaosheng_Link" />
-    <axis
-      xyz="0 0 0" />
-  </joint>
-  <link
-    name="hongwai_Link">
-    <inertial>
-      <origin
-        xyz="-0.00481046368300522 0.00165537511120321 -0.000737015241161446"
-        rpy="0 0 0" />
-      <mass
-        value="0.000695942716833824" />
-      <inertia
-        ixx="3.0900359999785E-08"
-        ixy="-4.43781297751022E-11"
-        ixz="-9.92677302567819E-10"
-        iyy="8.24874116951866E-09"
-        iyz="-2.44087316570949E-09"
-        izz="2.65967572474598E-08" />
-    </inertial>
-    <visual>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://haier_robot_urdf/meshes/hongwai_Link.stl" />
-      </geometry>
-      <material
-        name="">
-        <color
-          rgba="1 1 1 1" />
-      </material>
-    </visual>
-    <collision>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://haier_robot_urdf/meshes/hongwai_Link.stl" />
-      </geometry>
-    </collision>
-  </link>
-  <joint
-    name="hongwai_joint"
-    type="fixed">
-    <origin
-      xyz="-0.219175432321533 0 0.0324882403988932"
-      rpy="0 0 3.14159265358979" />
-    <parent
-      link="base_link" />
-    <child
-      link="hongwai_Link" />
-    <axis
-      xyz="0 0 0" />
-  </joint>
-  <link
-    name="camer2_Link">
-    <inertial>
-      <origin
-        xyz="0 0 2.77555756156289E-17"
-        rpy="0 0 0" />
-      <mass
-        value="1.55894492212264E-05" />
-      <inertia
-        ixx="5.79263037831127E-11"
-        ixy="2.6409469822564E-27"
-        ixz="1.67528426153068E-12"
-        iyy="3.42188267839182E-11"
-        iyz="9.77072235926344E-28"
-        izz="3.43372104211575E-11" />
-    </inertial>
-    <visual>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://haier_robot_urdf/meshes/camer2_Link.stl" />
-      </geometry>
-      <material
-        name="">
-        <color
-          rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
-      </material>
-    </visual>
-    <collision>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://haier_robot_urdf/meshes/camer2_Link.stl" />
-      </geometry>
-    </collision>
-  </link>
-  <joint
-    name="camer2_joint"
-    type="fixed">
-    <origin
-      xyz="0.199080366026141 0 0.054044237204051"
-      rpy="0 -1.0471975511966 0" />
-    <parent
-      link="base_link" />
-    <child
-      link="camer2_Link" />
-    <axis
-      xyz="0 0 0" />
-  </joint>
-  <link
-    name="imu_link">
+    name="imu_body_link">
     <inertial>
       <origin
         xyz="-0.00220715593655552 -6.0926839904038E-05 -0.00114611745125015"
@@ -304,19 +146,106 @@
     </collision>
   </link>
   <joint
-    name="IMU_joint"
+    name="imu_body_joint"
     type="fixed">
     <origin
-      xyz="0.0186828557713353 0.0174497800285629 0.854134315022162"
+      xyz="0.0015 0.002 0.91556"
       rpy="0 0 0" />
     <parent
       link="base_link" />
     <child
-      link="imu_link" />
+      link="imu_body_link" />
     <axis
       xyz="0 0 0" />
   </joint>
-  <!-- <link
+  <link
+    name="imu_head_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="1e-9" ixy="0" ixz="0" iyy="1e-9" iyz="0" izz="1e-9" />
+    </inertial>
+  </link>
+  <joint
+    name="imu_head_joint"
+    type="fixed">
+    <origin
+      xyz="0.02758 0.08837 1.221"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="imu_head_link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <!-- 下相机：命名/结构对齐 robot.urdf（base_footprint -> rgbd_camera_link -> depth_camera_link） -->
+  <link
+    name="rgbd_camera_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="1e-9" ixy="0" ixz="0" iyy="1e-9" iyz="0" izz="1e-9" />
+    </inertial>
+  </link>
+  <joint
+    name="depth_down_camera_chassis_joint"
+    type="fixed">
+    <origin
+      xyz="0.201131 0.0281072 0.103748"
+      rpy="0.0189924 -0.931384 0.0331741" />
+    <parent
+      link="base_footprint" />
+    <child
+      link="rgbd_camera_link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
+    name="depth_camera_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="1e-9" ixy="0" ixz="0" iyy="1e-9" iyz="0" izz="1e-9" />
+    </inertial>
+  </link>
+  <joint
+    name="depth_down_camera_calib_joint"
+    type="fixed">
+    <origin
+      xyz="0 0 0"
+      rpy="-1.570 0 -1.570" />
+    <parent
+      link="rgbd_camera_link" />
+    <child
+      link="depth_camera_link" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <!-- 上相机：命名/结构对齐 robot.urdf（base_footprint -> rgbd_camera_link_2 -> depth_camera_link_2） -->
+  <link
+    name="rgbd_camera_link_2">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.001" />
+      <inertia ixx="1e-9" ixy="0" ixz="0" iyy="1e-9" iyz="0" izz="1e-9" />
+    </inertial>
+  </link>
+  <joint
+    name="depth_up_camera_body_calib_joint"
+    type="fixed">
+
+    <origin
+      xyz="0.0558804581366916 0 0.991387853558385"
+      rpy="-0.0717892672 0.896280051 -0.034525018" />
+    <parent
+      link="base_footprint" />
+    <child
+      link="rgbd_camera_link_2" />
+    <axis
+      xyz="0 0 0" />
+  </joint>
+  <link
     name="depth_camera_link_2">
     <inertial>
       <origin
@@ -346,29 +275,21 @@
           rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
       </material>
     </visual>
-    <collision>
-      <origin
-        xyz="0 0 0"
-        rpy="0 0 0" />
-      <geometry>
-        <mesh
-          filename="package://haier_robot_urdf/meshes/camer1_Link.stl" />
-      </geometry>
-    </collision>
   </link>
   <joint
-    name="depth_up_camera_joint"
+    name="depth_up_camera_body_joint"
     type="fixed">
+
     <origin
-      xyz="0.057 0.046 0.927"
-      rpy="0.037 0.920 -0.018" />
+      xyz="0 0 0"
+      rpy="-1.570 0 -1.570" />
     <parent
-      link="base_link" />
+      link="rgbd_camera_link_2" />
     <child
       link="depth_camera_link_2" />
     <axis
       xyz="0 0 0" />
-  </joint> -->
+  </joint>
   <link
     name="left_wheel_Link">
     <inertial>
@@ -801,7 +722,7 @@
       xyz="0 0 0" />
   </joint>
   <link
-    name="head_camer_Link">
+    name="head_camera_link">
     <inertial>
       <origin
         xyz="-0.0046086 0.0042884 0.00045656"
@@ -849,7 +770,7 @@
     <parent
       link="pingmu_Link" />
     <child
-      link="head_camer_Link" />
+      link="head_camera_link" />
     <axis
       xyz="0 0 0" />
   </joint>
