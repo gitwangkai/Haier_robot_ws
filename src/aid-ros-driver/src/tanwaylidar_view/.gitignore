@@ -1,0 +1,13 @@
+# OS generated files #  
+.DS_Store  
+.DS_Store?  
+._*  
+# pyc files #
+*.pyc
+*.rviz
+.vscode
+LICENSE
+.gitmodules
+build/
+install/
+log/

@@ -1,0 +1,21 @@
+/**:
+  ros__parameters:
+    # 串口配置
+    serial_port: "/dev/ttyUSB0"
+    baud_rate: 9600  # DYP-ME007YS-TX使用9600波特率
+    flow_control: "none"
+    parity: "none"
+    stop_bits: "1"
+    
+    # 传感器型号
+    sensor_model: "dyp_me007ys_tx"
+    
+    # 发布配置
+    publish_rate: 10.0  # 响应时间100-300ms，约10Hz采样率
+    frame_id: "ultrasonic_link"
+    range_topic: "ultrasonic/range"
+    
+    # 传感器测量范围
+    min_range: 0.02   # 最小量程 2cm
+    max_range: 5.0    # 最大量程 5m（保守估计）
+    field_of_view: 0.26  # 视场角约15度（0.26弧度，超声波传感器典型值）

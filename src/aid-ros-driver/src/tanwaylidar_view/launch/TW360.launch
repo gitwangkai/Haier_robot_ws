@@ -1,0 +1,72 @@
+<launch>
+	<node pkg="tanwaylidar_view" name="TanwayLidar_MainNode" type="TanwayLidar_MainNode" output = "screen">
+		<param name="frame_id" type="string" value="TanwayTP" />
+		<param name="topic" type="string" value="/tanwaylidar_pointcloud" />
+		<param name="imu_topic" type="string" value="/tanwaylidar_imu" />
+		<param name="udp_topic" type="string" value="/tanwaylidar_udp" />
+		<param name="LidarType" type="int" value="21"/> 
+
+		<!--连接模式:仅支持"on-line"、"off-line"两种模式配置-->
+		<param name="ConnectType" type="string" value="on-line" />
+
+		<!--实时模式下配置-->
+		<!--本机IP地址-->
+		<param name="LocalHost" type="string" value="192.168.1.2" />
+
+		<!--回放模式下配置-->
+		<!--PCAP文件绝对路径-->
+		<param name="PcapFilePath" type="string" value="/home/tanway/lidar_data/TW360.pcap" />
+		<param name="AlgoTablePath" type="string" value="$(find tanwaylidar_view)/sdk/config/algo_table.json" />
+		
+		<!--雷达设备的IP地址-->
+		<param name="LidarHost" type="string" value="192.168.1.204" />
+		<!--雷达发送点云数据的目的端口（即设备接收点云数据的端口）-->
+		<param name="LocalPointloudPort" type="int" value="5600" />
+		<!--雷达发送DIF数据的目的端口（即设备接收DIF数据的端口）-->	
+		<param name="LocalDIFPort" type="int" value="5700" />
+		<!--雷达发送IMU数据的目的端口（即设备接收IMU数据的端口）-->
+		<param name="LocalIMUPort" type="int" value="5900" />
+
+
+		<!--帧时间戳以第一个点云first_point、最后一个点云last_point-->
+		<param name="FrameTimeStampType" type = "string" value = "first_point"/>
+		<!--点云时间戳以雷达时间true、系统时间false-->
+		<param name="UseLidarClock" type = "bool" value = "true"/>
+
+		<!--有效点云距离-->
+		<param name="DistanceMin" type = "double" value = "0.1"/>
+		<param name="DistanceMax" type = "double" value = "200.0"/>
+
+		<!--udp数据通过ROSmsg发出-->
+		<param name="UseUdpROSmsg" type = "bool" value = "false"/>
+		
+		<!--发布点云时间戳 以秒为单位true 以微秒为单位false，仅当以XYZIRT类型发布点云时生效-->
+		<param name="UsePointTimeSec" type = "bool" value = "true"/>
+
+		<!--点云下采样 跨通道采样倍数设置-->
+		<param name="VerticalSampleInterval" type = "int" value = "1"/>
+
+		<!--imu线性加速度的输出单位，true = m/s²，false = g-->
+		<param name="ImuAccelToMs2" type = "bool" value = "false"/>
+
+		<!--日志系统，记录SDK运行过程中产生的状态码。依次配置日志名称、等级（仅支持INFO\WARNING\ERROR）、单个log文件大小、log生成数量、是否开启日志-->
+		<param name="LogFileName" type = "string" value = "$(find tanwaylidar_view)/log/tw_log.log"/>
+		<param name="LogLevel" type = "string" value = "DEBUG"/>
+		<param name="LogSize" type = "int" value = "10485760"/>
+		<param name="LogNumber" type = "int" value = "5"/>
+		<param name="StartLog" type = "bool" value = "true"/>
+
+	</node>
+	<node pkg="tanwaylidar_view" name="TanwayLidar_DiagStateNode" type="TanwayLidar_DiagStateNode" output = "screen">
+		<param name="topic_diag" type="string" value="/tanwaylidar_diagstate" />
+		<param name="topic_dif" type="string" value="/tanwaylidar_dif" />
+		<!--日志系统，记录雷达运行过程中的错误码。依次配置日志名称、等级（仅支持INFO）、单个log文件大小、log生成数量、是否开启日志-->
+		<param name="LogFileName" type = "string" value = "$(find tanwaylidar_view)/log/diagstate.log"/>
+		<param name="LogLevel" type = "string" value = "INFO"/>
+		<param name="LogSize" type = "int" value = "10485760"/>
+		<param name="LogNumber" type = "int" value = "5"/>
+		<param name="StartLog" type = "bool" value = "false"/>
+	</node>
+	
+	<node name="rviz" pkg="rviz" type="rviz" args="-d $(find tanwaylidar_view)/rviz/tanwayrun.rviz" />
+</launch>

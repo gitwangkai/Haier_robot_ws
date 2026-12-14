@@ -1,0 +1,24 @@
+/diff_drive_controller:                       # node name
+  ros__parameters:                            # define ros2 parameters
+    left_node_id: 1                           # A 轴 (左轮) CANopen 节点 ID, 默认 1
+    right_node_id: 2                          # B 轴 (右轮) CANopen 节点 ID, 默认 2
+    gear_ratio: 1.0                           # 减速比 (电机轴->轮子轴)
+    wheelbase: 0.36                           # 轮距 (m)
+    wheel_radius: 0.065                       # 轮半径 (m)
+    calibration_file: ""                      # 空: 自动加载 <workspace>/config/odom_laser_calibration.yaml
+    max_rpm: 300.0                            # 最大转速 (rpm)
+    max_acceleration_time: 1000               # 加减速时间 (ms, 0->3000rpm)
+    driver_offline_protection_time: 1.0       # 断线保护时间 (s, 0 禁用)
+    driver_rated_current: 5.0                 # 电机额定电流 (A, 写入 6075h)
+    driver_max_current: 16.0                  # 电机最大电流 (A, 按额定电流比例写入 6073h)
+    imu_topic: "/imu/data"
+    max_accel_lin: 0.5                        # 线加速度限制 (m/s^2)
+    max_accel_ang: 1.0                        # 角加速度限制 (rad/s^2)
+    remote_cmd_timeout: 2.0                   # 遥控指令超时 (s)
+    control_period: 0.05                      # 控制周期 (s)
+    remote_linear_x_limit: 0.3                # 遥控线速度限速 (m/s)
+    remote_angular_z_limit: 0.5               # 遥控角速度限速 (rad/s)
+    min_executable_linear_x: 0.01             # 最小可执行线速度 (m/s)
+    min_executable_angular_z: 0.05            # 最小可执行角速度 (rad/s)
+    estop_brake_duration: 1.0                 # 急停刹车时长 (s)
+    velocity_feedback_period_ms: 50           # TPDO 速度反馈周期 (ms)

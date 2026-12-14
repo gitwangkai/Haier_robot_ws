@@ -1,0 +1,29 @@
+
+can2_bridge_node:
+  ros__parameters:
+    can_socket_interface: "can2"
+    can_bitrate: 1000000
+    init_can: false
+
+dm_motor_node:
+  ros__parameters:
+    can_bus_name: "can2"
+    can_id: 0x03
+    master_id: 0x11
+    # 需与 URDF(haier_robot_urdf_moveit.urdf) 中头部关节名一致
+    joint_name: "bozi_joint"
+    # 关节角映射：行程中点作为 URDF 0 位；URDF(axis 0 -1 0) 抬头为正，电机低头为正
+    joint_zero_from_mid: true
+    joint_direction: -1.0
+    run_force: 1000
+    run_velocity: 20
+    homing_force: 1600
+    homing_velocity: 20
+    homing_timeout: 30.0
+    odom_topic: "/odom"
+    linear_motion_threshold: 0.02
+    angular_motion_threshold: 0.05
+    position_tolerance: 0.01
+    settle_velocity_threshold: 0.05
+    command_refresh_interval: 0.1
+

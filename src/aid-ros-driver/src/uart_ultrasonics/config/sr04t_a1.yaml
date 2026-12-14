@@ -1,0 +1,24 @@
+/**:
+  ros__parameters:
+    # UART配置
+    serial_port: "/dev/ttyUSB0"
+    baud_rate: 9600
+    flow_control: "none"
+    parity: "none"
+    stop_bits: "1"
+    
+    # 传感器型号配置
+    sensor_model: "sr04t_a1"
+    
+    # 发布频率(Hz) - SR04T-A1每100ms测量一次，即10Hz
+    publish_rate: 10.0
+    
+    # ROS话题配置
+    frame_id: "ultrasonic_link"
+    range_topic: "ultrasonic/range"
+    
+    # Range传感器参数
+    # SR04T-A1典型测距范围：0.02-4.5m
+    min_range: 0.02   # 最小测距范围(米)
+    max_range: 4.5    # 最大测距范围(米)
+    field_of_view: 0.26  # 视场角(弧度) - 约15度
