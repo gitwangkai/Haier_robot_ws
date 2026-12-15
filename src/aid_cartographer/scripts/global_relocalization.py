@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from math import atan2, cos, hypot, sin
+from math import atan2, cos, degrees, hypot, pi, remainder, sin
 
 import numpy as np
 import rclpy
@@ -177,7 +177,7 @@ class GlobalRelocalization(Node):
         for scan in reversed(self.scans):
             stamp = Time.from_msg(scan.header.stamp)
             if self.last_stamp is not None and stamp.nanoseconds <= self.last_stamp:
-                break
+                continue
             if not 0 <= now - stamp.nanoseconds <= 750_000_000 or stamp.nanoseconds == 0:
                 continue
             try:
@@ -286,7 +286,10 @@ class GlobalRelocalization(Node):
         message.pose.pose.orientation.w = cos(yaw / 2)
         self.published_stamp = (message.header.stamp.sec, message.header.stamp.nanosec)
         self.publisher.publish(message)
-        self.get_logger().info('Submitted laser-verified global pose to Cartographer')
+        yaw_norm = remainder(pose[2], 2 * pi)
+        self.get_logger().info(
+            f'Submitted laser-verified global pose to Cartographer: '
+            f'x={pose[0]:.3f}, y={pose[1]:.3f}, yaw={yaw_norm:.3f} rad ({degrees(yaw_norm):.1f} deg)')
 
 
 def main():

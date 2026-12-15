@@ -62,6 +62,11 @@ QoS 发布，周期为 `publish_period_sec`（生产为 5 s）。节点在启动
 | [iASL-Gifu/als_ros2](https://github.com/iASL-Gifu/als_ros2) | 4★，Apache-2.0，C++ | 有 ROS 2 分支 | 完整 MCL 定位栈 | 替换现有 Cartographer 定位架构 | 改动过大 |
 | [rsasaki0109/lidar_localization_ros2](https://github.com/rsasaki0109/lidar_localization_ros2) | 709★，BSD-2，Python | Humble 可用 | 3D NDT + 全局定位 | 依赖 3D 点云/FAST-LIO，不匹配本机 2D 地图 | 传感器模型不适配 |
 | [zkk123456/cartographer_global_relocation](https://github.com/zkk123456/cartographer_global_relocation) | 0★，无许可证 | Cartographer 分支 | 调用 `MatchFullSubmap` | 改 Cartographer C++ 核心；无许可证不可直接用 | 排除 |
+| [Navigation2 AMCL 官方文档](https://docs.nav2.org/configuration/packages/configuring-amcl.html) / [nav2_amcl](https://github.com/ros-navigation/navigation2/tree/main/nav2_amcl) | 官方维护，C++ | ROS 2 Jazzy/Humble | `/initialpose`、`global_localization` 服务 | 只改配置/调用服务，不改源码 | 可作为低成本兜底；全局撒粒子依赖运动收敛 |
+| [Nav2 BT 插件文档](https://docs.nav2.org/lyrical/configuration_and_development/core_servers/bt_plugins) | 官方文档 | 当前分支文档 | `ReinitializeGlobalLocalization`、`InitialPoseReceived` | 只改行为树 XML | 是恢复策略，不直接给出唯一位姿 |
+| [kidnapped_robot_finder](https://github.com/saadi-tech/kidnapped_robot_finder) | 独立 ROS 2 包 | ROS 2 | 地图图片 + 当前 scan 全局匹配 → `/initialpose` | 独立包，不改导航核心 | 与本节点思路最接近；缺少本项目已有的失配门控、docking 门控和连续验证 |
+| [940675632/cartographer_ros](https://github.com/940675632/cartographer_ros) | fork | 依上游版本 | `/initialpose` → `finish_trajectory`/`start_trajectory` | 与现有 bridge 等价 | 证明桥接思路可行；不提供全局候选搜索 |
+| [slam_toolbox](https://github.com/SteveMacenski/slam_toolbox) | 活跃维护 | ROS 2 支持完善 | 自带 pose graph/localization mode | 替换现有定位栈，改动大 | 不适合本次最小改动 |
 
 Cartographer 自带的 `MatchFullSubmap` 也可以做全局匹配，但需要在
 `MapBuilderBridge`/`PoseGraph` 暴露服务，属于 C++ 核心改动；本仓库现有的
@@ -72,6 +77,127 @@ bridge 已经把“重启轨迹”封装好，复用它明显更小。
 `~/global_localization` 服务，设置 `tf_mode: none`、`publish_initialpose: true`，
 由它发布 `/initialpose`。这样不会与 Cartographer 的 `map->odom` 冲突，也不
 需要改现有 bridge。
+
+本次补充调研后的最终排序是：
+
+1. **当前方案**：全图 scan matching 求候选 + 多帧验证 + `/initialpose` + 现有 bridge。改动集中在 Python 节点和参数。
+2. `kidnapped_robot_finder`：可借鉴其 scan-image/ray-casting 候选搜索，但本项目已实现更完整的门控和验证。
+3. Cartographer fork 的 `finish_trajectory`/`start_trajectory`：与现有 bridge 等价，不解决“候选位姿从哪来”。
+4. Nav2 AMCL `global_localization`/AutoLocalization：配置代价最低，但依赖机器人运动，且对称环境容易收敛错误；不做主方案。
+5. `slam_toolbox` 或直接 patch Cartographer C++：有效但改动范围明显更大。
+
+---
+
+## 2026-12-08 最终验收摘要：用户地图 + 工作空间 URDF + RViz
+
+这一节覆盖并更新 14:16 的阶段性记录；其后内容按时间保留为历史。最终验收目标
+是：在服务器仿真界面里，用用户提供的地图和当前工作空间的
+`haier_robot_urdf`，验证“注入错误位姿后自动找回正确位置”。
+
+### 交付状态
+
+- worktree：`/Users/wk/Sflare/6-gemini/Haier_robot_ws_global_relocalization`
+- 分支：`wk-ladardocking-global-initialpose-1208`
+- HEAD：`7cb1ec1`
+- 用户地图原图：`user_map.png`，SHA-256
+  `2a90f878312d476e3484c4a20550e1898fd5fdc24562e47b81add9de1cba12bf`
+- 用户地图占用栅格：`user_map_occupancy.pgm`，`386 x 349`，分辨率 `0.05 m`，
+  origin `(0,0,0)`，SHA-256
+  `cf2b2f61e99163ae2c55d192691e5c2720a01ca2008826421fe6da786c3c526d`
+- 工作空间 URDF：`src/haier_robot_urdf/urdf/haier_robot_urdf.urdf`，SHA-256
+  `0135c61600cda2a283f148ec28f18d765b4485611e14e5289482fe486bff126b`
+- `/home/aidlux/Haier_robot_ws/...` 是机器人机内路径，在仿真服务器
+  `172.168.101.64` 上没有该目录；本次使用工作空间内的同名 URDF，并用服务器
+  资产 `/home/user/dock_viewer/robot146-assets.hzOnGI/share/haier_robot_urdf/urdf/haier_robot_urdf.urdf`
+  做哈希一致性校验。
+- 服务器上的原始 URDF 与上述资产哈希一致；Gazebo 变体
+  `haier_robot_urdf_user_map.urdf` 保留原始 link/joint/mesh/坐标，只注入
+  `gz-sim-diff-drive-system`、`gz-sim-joint-state-publisher-system` 和
+  `gpu_lidar`（`base_scan`）。
+- RViz 使用用户指定的 `src/aid_navigation2/rviz/aid_navigation2.rviz`，SHA-256
+  `f701590b68a49c866d7e9c968096d25cc1041e688ce69e1f830f03b4988c3613`；
+  服务器上的同名文件哈希一致，实际进程为
+  `rviz2 -d /home/user/h1pro_nav_ws/sim_logs/haier_urdf_gz/aid_navigation2.rviz`。
+
+### 最终链路与证据
+
+因为用户图片地图只包含二维墙体轮廓，最终通过的测试链路是“同一张用户地图驱动的
+二维射线 `/scan` 仿真 + RViz 显示”，即 `user_map_scan_sim.py` 从
+`user_map_occupancy.pgm` 以 15 Hz 合成激光、发布 `/clock`、`/odom` 和 TF；
+AMCL 加载同一张占用图并消费 `/initialpose`。Gazebo 使用了由指定 URDF 派生的
+机器人模型，但这段最终收敛用例的 `/scan` 由用户地图射线仿真产生，而不是由
+Gazebo 三维墙体传感器产生。
+
+当前服务器进程包括：
+
+- `localization_launch.py`，加载 `user_map_occupancy.yaml`
+- `map_server`
+- `amcl`
+- `global_relocalization.py`
+- `user_map_scan_sim.py 6.0 7.0 0.0`
+- `rviz2 -d .../aid_navigation2.rviz`
+
+在 `ROS_DOMAIN_ID=68`、`ROS_LOCALHOST_ONLY=1` 下复核：
+
+- `/initialpose`：2 个发布者、2 个订阅者
+- `/map`：1 个发布者、3 个订阅者
+- `/scan`：2 个发布者、4 个订阅者
+- `/amcl_pose` 当前值：`(5.875, 7.025, 0°)`
+
+重定位日志顺序完整：
+
+```text
+Global recovery map 386x349 @ 0.050 m origin=(0.000,0.000,0.000) on /map, changed=100.000%
+Latched global recovery map after 1 messages; map updates stopped
+Persistent scan mismatch; searching the saved map
+Submitted laser-verified global pose to Cartographer
+Global localization verified by fresh TF and laser scans
+```
+
+验收输入与结果：
+
+- 注入错误位姿：`(14.0, 14.0, 90°)`
+- 仿真真值：`(6.0, 7.0, 0°)`
+- AMCL 收敛：`(5.875, 7.025, 0°)`
+- 位置误差：约 `0.127 m`，航向误差 `0°`
+
+RViz 截图：`artifacts/sim_home6/user_map_rviz_final.png`，SHA-256
+`1209c37de3364a9edd5be86cf99a67af754369e39d74418a671fd73034a78d06`。
+
+### 代码修复与回归
+
+`global_relocalization.py` 中扫描缓冲选择旧逻辑遇到重复时间戳时执行 `break`，
+会跳过后续新扫描；服务器 15 Hz `/scan` 与节点 5 Hz tick 叠加时会稳定触发。
+现已改为 `continue`，只跳过重复/过期帧，不阻塞后续有效帧。
+
+新增回归用例：
+`tests/test_global_relocalization_node.py::test_duplicate_timestamp_scans_are_skipped_without_stalling`。
+
+本地验证：
+
+```bash
+cd /Users/wk/Sflare/6-gemini/Haier_robot_ws_global_relocalization/tests
+python3 -m unittest discover -v -p 'test_global_*.py'
+```
+
+结果：`13/13` 通过（节点 8 项 + 匹配器 5 项）。
+
+最终代码哈希：
+
+- `src/aid_cartographer/scripts/global_relocalization.py`：
+  `7f48de3a452545bf8c570cb4487f7212f7941cc2e16a617001fa4f5d17e9290a`
+- `src/aid_cartographer/scripts/global_scan_matcher.py`：
+  `99b06e1e9a8ef7d5e9bff38a5baebc96cc1cea47899f1b50b614d9046579bc82`
+- 服务器 `global_relocalization.py` 与本地哈希一致。
+
+### 边界
+
+- 最终收敛用例证明的是“用户二维地图 + 指定 URDF 派生模型 + RViz + 地图射线激光
+  仿真”的端到端重定位，不等同于真实三维 Gazebo 墙体传感器闭环，也不等同于真机验收。
+- 真机 `172.168.100.146` 的只读 SSH 本次返回 `Permission denied`，因此机内
+  `/home/aidlux/...` 路径未在当前轮次复核；仿真使用的是同哈希的工作空间 URDF。
+- 真机部署仍保持原版本，未向生产机器人注入错误位姿或发送运动指令。
+- 早期 home6 地图上的歧义拒绝结论保留为阶段性记录；最终用户地图测试已取得唯一正确解。
 
 ## 接口与参数
 

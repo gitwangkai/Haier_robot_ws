@@ -89,7 +89,7 @@ class GridMatcher:
         for degrees in range(-180, 180, 6):
             yaw = math.radians(degrees)
             scores = self._scores(self.coarse_field, self.centers, self._offsets(coarse_points, yaw))
-            for _ in range(4):
+            for _ in range(8):
                 best = int(np.argmax(scores))
                 col, row = self.centers[best]
                 seeds.append((int(col), int(row), yaw, float(scores[best])))
@@ -99,7 +99,7 @@ class GridMatcher:
         for seed in sorted(seeds, key=lambda item: -item[3]):
             if all(self._distinct(seed, other, 0.35, math.radians(5)) for other in selected):
                 selected.append(seed)
-                if len(selected) == 24:
+                if len(selected) == 40:
                     break
         refined = []
         for col, row, yaw, _ in selected:
@@ -119,7 +119,7 @@ class GridMatcher:
         if not refined:
             return None
         best = max(refined, key=lambda item: item[3])
-        if best[3] < 0.60 or any(
+        if best[3] < 0.62 or any(
                 self._distinct(best, other, 0.45, math.radians(12)) and other[3] > best[3] - 0.08
                 for other in refined):
             return None

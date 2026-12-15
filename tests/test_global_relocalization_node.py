@@ -424,6 +424,19 @@ class TestGlobalRelocalizationNode(unittest.TestCase):
         self.assertFalse(node.publisher.messages)
         self.assertIsNotNone(node.low_since)
 
+    def test_duplicate_timestamp_scans_are_skipped_without_stalling(self):
+        node = make_node()
+        for step in range(15):
+            seconds = 1.0
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.tf.map = Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+        published, verified = run(node, 400, start_step=15)
+        node.worker.shutdown()
+        self.assertTrue(published)
+        self.assertTrue(verified)
+
     def test_clock_rollback_clears_candidate(self):
         node = make_node()
         for step in range(15):

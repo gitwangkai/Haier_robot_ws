@@ -52,7 +52,7 @@ TRAJECTORY_BUILDER_2D.ceres_scan_matcher.rotation_weight = 5.0
 TRAJECTORY_BUILDER_2D.ceres_scan_matcher.ceres_solver_options.max_num_iterations = 16  -- 提高收敛精度
 
 -- 运动滤波配置（避免静止刷帧，运动期精细插帧）
-TRAJECTORY_BUILDER_2D.motion_filter.max_time_seconds = 2.0
+TRAJECTORY_BUILDER_2D.motion_filter.max_time_seconds = 3600.0
 TRAJECTORY_BUILDER_2D.motion_filter.max_distance_meters = 0.15
 TRAJECTORY_BUILDER_2D.motion_filter.max_angle_radians = math.rad(1.5)
 
@@ -63,7 +63,7 @@ POSE_GRAPH.constraint_builder.min_score = 0.65  -- 平衡局部拉回能力与�
 POSE_GRAPH.constraint_builder.global_localization_min_score = 0.72  -- 拒绝长走廊60%假高分，同时保留真重定位能力
 POSE_GRAPH.constraint_builder.sampling_ratio = 0.25  -- 提高局部约束密度，及时把偏差拉回墙面
 POSE_GRAPH.constraint_builder.max_constraint_distance = 5.0  -- 仅在局部邻域纠偏，防跨走廊误抓
-POSE_GRAPH.global_sampling_ratio = 0.005  -- 保留低频高门槛全局重定位兜底
+POSE_GRAPH.global_sampling_ratio = 0.0  -- 关闭自带全局随机采样，由 global_relocalization 统一接管
 POSE_GRAPH.global_constraint_search_after_n_seconds = 15.
 
 -- 优化问题参数（下调odom死拽权重，让真墙面约束能轻松把偏移拉正）
