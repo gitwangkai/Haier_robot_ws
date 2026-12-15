@@ -59,7 +59,11 @@ struct DetectedDockPose {
   double inner_gap{0.0};       // Net inner clearance between clusters (m)
   double range{0.0};           // Distance from robot sensor to dock center (m)
   double angle{0.0};           // Azimuth angle to dock center (radians)
-  double score{0.0};           // Distance error |center_distance - target_distance| (m)
+  double score{0.0};           // Combined matching error (lower is better)
+  bool v_groove_valid{false};  // Whether V-groove geometry was verified on this frame
+  double v_groove_depth{0.0};  // Measured V-groove recess depth behind stripe baseline (m)
+  double v_groove_apex_s{0.0}; // Apex lateral offset along stripe baseline (m)
+  int v_groove_points{0};      // Number of valid interior points used for V-groove check
   
   ReflectorCluster cluster_left;
   ReflectorCluster cluster_right;
@@ -78,6 +82,16 @@ struct DetectorConfig {
   double pair_distance_tolerance{0.025};// Tolerance on centroid distance (±2.5cm)
   bool check_valley{true};             // Verify low intensity between two stripes
   double valley_max_intensity{140.0};  // Intensity threshold for inter-stripe valley check
+  // V-groove concave geometry verification & yaw fusion (all tunable via YAML)
+  bool enable_v_groove_check{false};          // Enable V-groove concave geometry verification
+  double v_groove_strict_max_range{1.80};     // Range (m) within which V-groove check is mandatory
+  int v_groove_min_points{6};                 // Minimum interior beams required to evaluate V-groove
+  int v_groove_edge_margin_beams{2};          // Beams trimmed inside each stripe edge (anti-blooming)
+  double v_groove_min_depth{0.030};           // Minimum concave recess depth (m)
+  double v_groove_max_depth{0.075};           // Maximum concave recess depth (m)
+  double v_groove_apex_max_offset_ratio{0.35};// Max |apex_s| / (L/2) symmetry ratio
+  double v_groove_min_wing_drop{0.012};       // Min (apex_depth - wing_mean_depth) to confirm V shape (m)
+  double v_groove_yaw_fusion_weight{0.40};    // Blend weight [0..1] for V-groove symmetry yaw vs stripe baseline
   double ema_alpha{0.35};              // Exponential Moving Average filter smoothing factor (0.0~1.0)
   int max_lost_frames{5};              // Maximum missed frames before resetting temporal filter
   bool enable_single_fallback{false};  // Whether to fallback to single-cluster detection (disabled by default for dual-reflector dock)
@@ -268,11 +282,153 @@ class LidarDockDetectorCore {
     return true;
   }
 
+  struct VGrooveResult {
+    bool evaluated{false};
+    bool valid{false};
+    double depth{0.0};
+    double apex_s{0.0};
+    int point_count{0};
+    bool has_yaw{false};
+    double fused_yaw{0.0};
+  };
+
+  VGrooveResult EvaluateVGroove(const LaserScanInput &scan,
+                                const ReflectorCluster &c1,
+                                const ReflectorCluster &c2,
+                                double center_dist) const {
+    VGrooveResult res;
+    if (center_dist < 1e-4) {
+      return res;
+    }
+
+    const int margin = std::max(0, config_.v_groove_edge_margin_beams);
+    const int start_idx = std::min(c1.max_index, c2.max_index) + 1 + margin;
+    const int end_idx = std::max(c1.min_index, c2.min_index) - 1 - margin;
+    if (start_idx > end_idx) {
+      return res;
+    }
+
+    const bool c1_is_left = (c1.center_y >= c2.center_y);
+    const auto &cl = c1_is_left ? c1 : c2;
+    const auto &cr = c1_is_left ? c2 : c1;
+
+    const double mx = 0.5 * (cl.center_x + cr.center_x);
+    const double my = 0.5 * (cl.center_y + cr.center_y);
+    const double vx = cl.center_x - cr.center_x;
+    const double vy = cl.center_y - cr.center_y;
+    const double tx = vx / center_dist;
+    const double ty = vy / center_dist;
+
+    double nx = -ty;
+    double ny = tx;
+    if ((nx * (-mx) + ny * (-my)) > 0.0) {
+      nx = -nx;
+      ny = -ny;
+    }
+
+    struct VPt { double s; double d; double x; double y; };
+    std::vector<VPt> pts;
+    pts.reserve(static_cast<size_t>(end_idx - start_idx + 1));
+
+    const size_t n = scan.ranges.size();
+    for (int idx = start_idx; idx <= end_idx; ++idx) {
+      if (idx < 0 || static_cast<size_t>(idx) >= n) continue;
+      const float r = scan.ranges[idx];
+      if (!std::isfinite(r) || r < config_.min_range || r > config_.max_range) continue;
+      const double ang = scan.angle_min + static_cast<double>(idx) * scan.angle_increment;
+      const double px = r * std::cos(ang);
+      const double py = r * std::sin(ang);
+      const double dx = px - mx;
+      const double dy = py - my;
+      const double s = dx * tx + dy * ty;
+      const double d = dx * nx + dy * ny;
+      pts.push_back({s, d, px, py});
+    }
+
+    res.point_count = static_cast<int>(pts.size());
+    if (res.point_count < config_.v_groove_min_points) {
+      return res;
+    }
+    res.evaluated = true;
+
+    // Top-3 deepest points average for noise-robust apex depth & lateral position
+    std::vector<VPt> sorted_pts = pts;
+    std::sort(sorted_pts.begin(), sorted_pts.end(),
+              [](const VPt &a, const VPt &b) { return a.d > b.d; });
+    const size_t k_top = std::min<size_t>(3, sorted_pts.size());
+    double sum_d = 0.0, sum_s = 0.0;
+    for (size_t k = 0; k < k_top; ++k) {
+      sum_d += sorted_pts[k].d;
+      sum_s += sorted_pts[k].s;
+    }
+    res.depth = sum_d / static_cast<double>(k_top);
+    res.apex_s = sum_s / static_cast<double>(k_top);
+
+    const bool depth_ok = (res.depth >= config_.v_groove_min_depth &&
+                           res.depth <= config_.v_groove_max_depth);
+    const double max_s = 0.5 * center_dist * config_.v_groove_apex_max_offset_ratio;
+    const bool apex_ok = (std::abs(res.apex_s) <= max_s);
+
+    // Confirm both left and right wings are shallower than the apex (rejects flat/tilted walls)
+    double left_sum = 0.0, right_sum = 0.0;
+    int left_cnt = 0, right_cnt = 0;
+    const double wing_thresh = 0.22 * center_dist;
+    for (const auto &p : pts) {
+      if (p.s >= wing_thresh) { left_sum += p.d; left_cnt++; }
+      else if (p.s <= -wing_thresh) { right_sum += p.d; right_cnt++; }
+    }
+    bool wings_ok = false;
+    if (left_cnt >= 2 && right_cnt >= 2) {
+      const double left_mean = left_sum / left_cnt;
+      const double right_mean = right_sum / right_cnt;
+      wings_ok = ((res.depth - left_mean) >= config_.v_groove_min_wing_drop &&
+                  (res.depth - right_mean) >= config_.v_groove_min_wing_drop);
+    }
+
+    res.valid = depth_ok && apex_ok && wings_ok;
+
+    // Fit left & right V-groove slopes in (s, d) to estimate V-symmetry normal correction
+    if (res.valid) {
+      auto fit_slope = [](const std::vector<VPt> &side, double &slope_out) -> bool {
+        if (side.size() < 3) return false;
+        double ms = 0.0, md = 0.0;
+        for (const auto &p : side) { ms += p.s; md += p.d; }
+        ms /= side.size(); md /= side.size();
+        double num = 0.0, den = 0.0;
+        for (const auto &p : side) {
+          num += (p.s - ms) * (p.d - md);
+          den += (p.s - ms) * (p.s - ms);
+        }
+        if (den < 1e-7) return false;
+        slope_out = num / den;
+        return true;
+      };
+
+      std::vector<VPt> left_side, right_side;
+      for (const auto &p : pts) {
+        if (p.s > res.apex_s + 0.006) left_side.push_back(p);
+        else if (p.s < res.apex_s - 0.006) right_side.push_back(p);
+      }
+      double slope_l = 0.0, slope_r = 0.0;
+      if (fit_slope(left_side, slope_l) && fit_slope(right_side, slope_r)) {
+        // Symmetric V has slope_l < 0 and slope_r > 0; average slope measures residual tilt
+        const double mean_slope = 0.5 * (slope_l + slope_r);
+        const double delta_yaw = std::clamp(std::atan(mean_slope), -0.25, 0.25);
+        const double base_yaw = std::atan2(ny, nx);
+        const double w = std::clamp(config_.v_groove_yaw_fusion_weight, 0.0, 1.0);
+        res.fused_yaw = std::atan2(std::sin(base_yaw + w * delta_yaw),
+                                   std::cos(base_yaw + w * delta_yaw));
+        res.has_yaw = true;
+      }
+    }
+    return res;
+  }
+
   bool FindBestPair(const LaserScanInput &scan,
                     const std::vector<ReflectorCluster> &clusters,
                     DetectedDockPose &best_match) {
     bool found = false;
-    double min_error = std::numeric_limits<double>::max();
+    double min_score = std::numeric_limits<double>::max();
 
     const size_t m = clusters.size();
     for (size_t i = 0; i < m; ++i) {
@@ -293,9 +449,26 @@ class LidarDockDetectorCore {
           continue;
         }
 
-        if (error < min_error) {
-          min_error = error;
-          best_match = ComputePoseFromPair(c1, c2, dist, error);
+        const double mid_range = std::hypot(0.5 * (c1.center_x + c2.center_x),
+                                            0.5 * (c1.center_y + c2.center_y));
+        VGrooveResult vres;
+        double candidate_score = error;
+
+        if (config_.enable_v_groove_check) {
+          vres = EvaluateVGroove(scan, c1, c2, dist);
+          if (mid_range <= config_.v_groove_strict_max_range && vres.evaluated) {
+            if (!vres.valid) {
+              continue;  // Reject false pairs lacking concave V-groove at close/mid range
+            }
+            candidate_score *= 0.7;  // Prefer V-groove verified pair
+          } else if (vres.valid) {
+            candidate_score *= 0.8;  // Far-range bonus when V-groove is also visible
+          }
+        }
+
+        if (candidate_score < min_score) {
+          min_score = candidate_score;
+          best_match = ComputePoseFromPair(c1, c2, dist, candidate_score, vres);
           found = true;
         }
       }
@@ -335,7 +508,8 @@ class LidarDockDetectorCore {
   DetectedDockPose ComputePoseFromPair(const ReflectorCluster &c1,
                                       const ReflectorCluster &c2,
                                       double center_dist,
-                                      double error) const {
+                                      double error,
+                                      const VGrooveResult &vres) const {
     DetectedDockPose pose;
     // Identify left (+Y) and right (-Y) stripes
     const bool c1_is_left = (c1.center_y >= c2.center_y);
@@ -350,6 +524,10 @@ class LidarDockDetectorCore {
     pose.angle = std::atan2(pose.y, pose.x);
     pose.center_distance = center_dist;
     pose.score = error;
+    pose.v_groove_valid = vres.valid;
+    pose.v_groove_depth = vres.depth;
+    pose.v_groove_apex_s = vres.apex_s;
+    pose.v_groove_points = vres.point_count;
 
     // Estimate inner gap
     const double dx_inner = pose.cluster_left.points.front().x - pose.cluster_right.points.back().x;
@@ -373,7 +551,7 @@ class LidarDockDetectorCore {
       ny = -ny;
     }
 
-    pose.yaw = std::atan2(ny, nx);
+    pose.yaw = (vres.valid && vres.has_yaw) ? vres.fused_yaw : std::atan2(ny, nx);
     pose.qz = std::sin(pose.yaw * 0.5);
     pose.qw = std::cos(pose.yaw * 0.5);
     pose.valid = true;
@@ -448,6 +626,10 @@ class LidarDockDetectorCore {
     filtered_pose_.center_distance = raw.center_distance;
     filtered_pose_.inner_gap = raw.inner_gap;
     filtered_pose_.score = raw.score;
+    filtered_pose_.v_groove_valid = raw.v_groove_valid;
+    filtered_pose_.v_groove_depth = raw.v_groove_depth;
+    filtered_pose_.v_groove_apex_s = raw.v_groove_apex_s;
+    filtered_pose_.v_groove_points = raw.v_groove_points;
     filtered_pose_.cluster_left = raw.cluster_left;
     filtered_pose_.cluster_right = raw.cluster_right;
 

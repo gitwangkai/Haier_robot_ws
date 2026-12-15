@@ -93,18 +93,35 @@ dock_pose_detector:
     pose_topic: "detected_dock_pose"
     marker_topic: "dock_detector_markers"
     cloud_topic: "dock_reflector_cloud"
+
+    # --- 1. 反光条强度与聚簇参数（换高反光膜或调整贴条宽度时直接改此处，支持 ros2 param set 热更新） ---
     min_range: 0.15
     max_range: 2.80
-    min_intensity_nominal: 200.0
-    min_intensity_oblique: 160.0
-    cluster_max_index_diff: 2
-    cluster_min_points: 1
-    cluster_max_points: 15
-    cluster_max_width: 0.09
-    pair_target_distance: 0.154
-    pair_distance_tolerance: 0.025
-    check_valley: true
-    valley_max_intensity: 140.0
+    min_intensity_nominal: 115.0         # 标称高反光强度下限（当前新膜实测 128~151，背景<=90；换更高反光膜可调高至 160~200）
+    min_intensity_oblique: 100.0         # 大斜角/远距自适应回退强度下限（由 V 槽几何校验兜底防误检）
+    cluster_max_index_diff: 2            # 同一反光条内允许的最大光束索引间隔
+    cluster_min_points: 1                # 单反光条最少命中点数
+    cluster_max_points: 15               # 单反光条最大命中点数（过滤大面积反光墙面）
+    cluster_max_width: 0.09              # 单反光条最大物理宽度 (m)
+
+    # --- 2. 双反光条粘贴位置参数（若反光条贴得更宽/更窄，只需修改 pair_target_distance 与 tolerance） ---
+    pair_target_distance: 0.158          # 左右反光条质心间距 (m，当前 30 帧实测 0.1578m)
+    pair_distance_tolerance: 0.025       # 质心间距容差 (±m)
+    check_valley: true                   # 是否校验两反光条之间为低强度谷值
+    valley_max_intensity: 95.0           # 两反光条之间的允许最高强度（当前 V 槽实测 <=84；换高反光膜可保持或略调高）
+
+    # --- 3. V 形凹槽几何联合匹配与定姿融合参数（桩体凹槽形状固定，可按需微调或关闭） ---
+    enable_v_groove_check: true          # 开启双反光条 + V 槽双模态联合校验 (false 退回纯双反光条模式)
+    v_groove_strict_max_range: 1.80      # 在此距离(m)内强制校验 V 槽几何，超过此距离仅作加分项防远距漏检
+    v_groove_min_points: 6               # 触发 V 槽几何校验所需的最少中间激光点数
+    v_groove_edge_margin_beams: 2        # 从反光条内缘向内缩进的光束数（避开高反光边缘 blooming 测距拉扯）
+    v_groove_min_depth: 0.030            # V 槽相对双反光条连线的最小内凹深度 (m，当前实测 0.0513m)
+    v_groove_max_depth: 0.075            # V 槽相对双反光条连线的最大内凹深度 (m)
+    v_groove_apex_max_offset_ratio: 0.35 # V 槽最深点相对中线的最大偏移比例 (|s| <= 0.5*L*ratio)
+    v_groove_min_wing_drop: 0.012        # V 槽中心相对左右翼平均深度的最小落差 (m，区分 V 槽与平墙/斜墙)
+    v_groove_yaw_fusion_weight: 0.40     # V 槽对称法向与双反光条基线法向的融合权重 (0.0=纯基线, 0.4=推荐)
+
+    # --- 4. 时序平滑与调试输出 ---
     ema_alpha: 0.25
     max_lost_frames: 5
     enable_single_fallback: false

@@ -5,6 +5,7 @@
 #include "robot_bringup/lidar_dock_detector_core.hpp"
 
 #include <geometry_msgs/msg/pose_stamped.hpp>
+#include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -40,6 +41,15 @@ class DockPoseDetectorNode : public rclcpp::Node {
     declare_parameter<double>("pair_distance_tolerance", 0.025);
     declare_parameter<bool>("check_valley", true);
     declare_parameter<double>("valley_max_intensity", 140.0);
+    declare_parameter<bool>("enable_v_groove_check", false);
+    declare_parameter<double>("v_groove_strict_max_range", 1.80);
+    declare_parameter<int>("v_groove_min_points", 6);
+    declare_parameter<int>("v_groove_edge_margin_beams", 2);
+    declare_parameter<double>("v_groove_min_depth", 0.030);
+    declare_parameter<double>("v_groove_max_depth", 0.075);
+    declare_parameter<double>("v_groove_apex_max_offset_ratio", 0.35);
+    declare_parameter<double>("v_groove_min_wing_drop", 0.012);
+    declare_parameter<double>("v_groove_yaw_fusion_weight", 0.40);
     declare_parameter<double>("ema_alpha", 0.35);
     declare_parameter<int>("max_lost_frames", 5);
     declare_parameter<bool>("publish_markers", true);
@@ -50,6 +60,9 @@ class DockPoseDetectorNode : public rclcpp::Node {
     LoadConfig();
 
     detector_core_ = std::make_unique<LidarDockDetectorCore>(config_);
+
+    param_cb_handle_ = add_on_set_parameters_callback(
+        std::bind(&DockPoseDetectorNode::OnSetParameters, this, std::placeholders::_1));
 
     // Subscriptions & Publishers
     const std::string scan_topic = get_parameter("scan_topic").as_string();
@@ -84,6 +97,15 @@ class DockPoseDetectorNode : public rclcpp::Node {
     config_.pair_distance_tolerance = get_parameter("pair_distance_tolerance").as_double();
     config_.check_valley = get_parameter("check_valley").as_bool();
     config_.valley_max_intensity = get_parameter("valley_max_intensity").as_double();
+    config_.enable_v_groove_check = get_parameter("enable_v_groove_check").as_bool();
+    config_.v_groove_strict_max_range = get_parameter("v_groove_strict_max_range").as_double();
+    config_.v_groove_min_points = get_parameter("v_groove_min_points").as_int();
+    config_.v_groove_edge_margin_beams = get_parameter("v_groove_edge_margin_beams").as_int();
+    config_.v_groove_min_depth = get_parameter("v_groove_min_depth").as_double();
+    config_.v_groove_max_depth = get_parameter("v_groove_max_depth").as_double();
+    config_.v_groove_apex_max_offset_ratio = get_parameter("v_groove_apex_max_offset_ratio").as_double();
+    config_.v_groove_min_wing_drop = get_parameter("v_groove_min_wing_drop").as_double();
+    config_.v_groove_yaw_fusion_weight = get_parameter("v_groove_yaw_fusion_weight").as_double();
     config_.ema_alpha = get_parameter("ema_alpha").as_double();
     config_.max_lost_frames = get_parameter("max_lost_frames").as_int();
     config_.enable_single_fallback = get_parameter("enable_single_fallback").as_bool();
@@ -91,6 +113,52 @@ class DockPoseDetectorNode : public rclcpp::Node {
 
     publish_markers_ = get_parameter("publish_markers").as_bool();
     publish_cloud_ = get_parameter("publish_cloud").as_bool();
+  }
+
+  rcl_interfaces::msg::SetParametersResult OnSetParameters(
+      const std::vector<rclcpp::Parameter> &params) {
+    DetectorConfig next = config_;
+    bool next_markers = publish_markers_;
+    bool next_cloud = publish_cloud_;
+    for (const auto &p : params) {
+      const auto &n = p.get_name();
+      if (n == "min_range") next.min_range = p.as_double();
+      else if (n == "max_range") next.max_range = p.as_double();
+      else if (n == "min_intensity_nominal") next.min_intensity_nominal = p.as_double();
+      else if (n == "min_intensity_oblique") next.min_intensity_oblique = p.as_double();
+      else if (n == "cluster_max_index_diff") next.cluster_max_index_diff = p.as_int();
+      else if (n == "cluster_min_points") next.cluster_min_points = static_cast<size_t>(p.as_int());
+      else if (n == "cluster_max_points") next.cluster_max_points = static_cast<size_t>(p.as_int());
+      else if (n == "cluster_max_width") next.cluster_max_width = p.as_double();
+      else if (n == "pair_target_distance") next.pair_target_distance = p.as_double();
+      else if (n == "pair_distance_tolerance") next.pair_distance_tolerance = p.as_double();
+      else if (n == "check_valley") next.check_valley = p.as_bool();
+      else if (n == "valley_max_intensity") next.valley_max_intensity = p.as_double();
+      else if (n == "enable_v_groove_check") next.enable_v_groove_check = p.as_bool();
+      else if (n == "v_groove_strict_max_range") next.v_groove_strict_max_range = p.as_double();
+      else if (n == "v_groove_min_points") next.v_groove_min_points = p.as_int();
+      else if (n == "v_groove_edge_margin_beams") next.v_groove_edge_margin_beams = p.as_int();
+      else if (n == "v_groove_min_depth") next.v_groove_min_depth = p.as_double();
+      else if (n == "v_groove_max_depth") next.v_groove_max_depth = p.as_double();
+      else if (n == "v_groove_apex_max_offset_ratio") next.v_groove_apex_max_offset_ratio = p.as_double();
+      else if (n == "v_groove_min_wing_drop") next.v_groove_min_wing_drop = p.as_double();
+      else if (n == "v_groove_yaw_fusion_weight") next.v_groove_yaw_fusion_weight = p.as_double();
+      else if (n == "ema_alpha") next.ema_alpha = p.as_double();
+      else if (n == "max_lost_frames") next.max_lost_frames = p.as_int();
+      else if (n == "enable_single_fallback") next.enable_single_fallback = p.as_bool();
+      else if (n == "single_cluster_min_points") next.single_cluster_min_points = static_cast<size_t>(p.as_int());
+      else if (n == "publish_markers") next_markers = p.as_bool();
+      else if (n == "publish_cloud") next_cloud = p.as_bool();
+    }
+    config_ = next;
+    publish_markers_ = next_markers;
+    publish_cloud_ = next_cloud;
+    if (detector_core_) {
+      detector_core_->SetConfig(config_);
+    }
+    rcl_interfaces::msg::SetParametersResult res;
+    res.successful = true;
+    return res;
   }
 
   void ScanCallback(const sensor_msgs::msg::LaserScan::SharedPtr scan_msg) {
@@ -202,9 +270,10 @@ class DockPoseDetectorNode : public rclcpp::Node {
     text_marker.color.b = 1.0f;
     text_marker.color.a = 1.0f;
 
-    char buf[128];
-    snprintf(buf, sizeof(buf), "Dock: R=%.2fm, Yaw=%.1f deg, D=%.1fcm",
-             dock.range, dock.yaw * 180.0 / M_PI, dock.center_distance * 100.0);
+    char buf[160];
+    snprintf(buf, sizeof(buf), "Dock: R=%.2fm, Yaw=%.1f deg, D=%.1fcm%s",
+             dock.range, dock.yaw * 180.0 / M_PI, dock.center_distance * 100.0,
+             dock.v_groove_valid ? " [V-OK]" : "");
     text_marker.text = buf;
     array.markers.push_back(text_marker);
 
@@ -267,6 +336,7 @@ class DockPoseDetectorNode : public rclcpp::Node {
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr pose_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_pub_;
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
 };
 
 } // namespace robot_bringup
