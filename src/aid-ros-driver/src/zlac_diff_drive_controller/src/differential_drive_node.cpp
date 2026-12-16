@@ -66,6 +66,9 @@ class DiffDriveController : public rclcpp::Node {
     this->declare_parameter("min_executable_linear_x", 0.01); // m/s
     this->declare_parameter("min_executable_angular_z", 0.05); // rad/s
     this->declare_parameter("estop_brake_duration", 1.0); // s
+    this->declare_parameter("park_hold_kp", 60.0);        // RPM/rad
+    this->declare_parameter("park_hold_deadband_rad", 0.015); // rad (~1.5mm at 0.1m wheel radius)
+    this->declare_parameter("park_hold_max_rpm", 8.0);    // RPM safety cap
 
     std::string can_interface =
         this->get_parameter("can_interface").as_string();
@@ -93,6 +96,9 @@ class DiffDriveController : public rclcpp::Node {
     min_executable_linear_x_ = this->get_parameter("min_executable_linear_x").as_double();
     min_executable_angular_z_ = this->get_parameter("min_executable_angular_z").as_double();
     estop_brake_duration_ = this->get_parameter("estop_brake_duration").as_double();
+    park_hold_kp_ = this->get_parameter("park_hold_kp").as_double();
+    park_hold_deadband_rad_ = this->get_parameter("park_hold_deadband_rad").as_double();
+    park_hold_max_rpm_ = this->get_parameter("park_hold_max_rpm").as_double();
 
     // 初始化IMU数据标志
     imu_data_received_ = false;
@@ -315,6 +321,20 @@ class DiffDriveController : public rclcpp::Node {
     current_vx_ = 0.0f;
     current_vy_ = 0.0f;
     current_omega_ = 0.0f;
+    park_hold_active_ = false;
+  }
+
+  int16_t computeParkHoldRpm(double err_rad) const {
+    if (std::abs(err_rad) <= park_hold_deadband_rad_) {
+      return 0;
+    }
+    double rpm = park_hold_kp_ * err_rad;
+    rpm = std::clamp(rpm, -park_hold_max_rpm_, park_hold_max_rpm_);
+    int16_t cmd = static_cast<int16_t>(std::lround(rpm));
+    if (cmd == 0) {
+      cmd = (err_rad > 0.0) ? 1 : -1;
+    }
+    return cmd;
   }
 
   void eStopCallback(const std_msgs::msg::Int32::SharedPtr msg) {
@@ -466,6 +486,17 @@ class DiffDriveController : public rclcpp::Node {
     double linear = msg->linear.x;
     double angular = msg->angular.z;
 
+    if (park_hold_active_) {
+      if (std::abs(linear) > 1e-4 || std::abs(angular) > 1e-4) {
+        park_hold_active_ = false;
+        RCLCPP_INFO(this->get_logger(),
+                    "Park hold released by non-zero cmd_vel (linear=%.3f, angular=%.3f)",
+                    linear, angular);
+      } else {
+        return;
+      }
+    }
+
     if ((this->get_clock()->now() - last_remote_control_time_).seconds() >
     remote_cmd_timeout_) {
       setSpeed(linear, angular);
@@ -516,6 +547,21 @@ class DiffDriveController : public rclcpp::Node {
     }
 
     if (current_motor_mode_ != ZLAC_MODE_VELOCITY) {
+      return;
+    }
+
+    if (park_hold_active_) {
+      double left_pos = 0.0, right_pos = 0.0;
+      double left_vel = 0.0, right_vel = 0.0;
+      double left_torque = 0.0, right_torque = 0.0;
+      rclcpp::Time last_feedback_time;
+      motor_controller_->get_wheel_info(left_pos, right_pos, left_vel,
+                                        right_vel, left_torque, right_torque,
+                                        last_feedback_time);
+      const int16_t left_rpm = computeParkHoldRpm(lock_left_pos_ - left_pos);
+      const int16_t right_rpm = computeParkHoldRpm(lock_right_pos_ - right_pos);
+      motor_controller_->set_velocity(left_rpm, right_rpm);
+      last_set_speed_time_ = now.seconds();
       return;
     }
 
@@ -582,6 +628,12 @@ class DiffDriveController : public rclcpp::Node {
     limited_msg.angular.y = 0.0;
     limited_msg.angular.z = angular_z;
     target_cmd_ = limited_msg;
+    if (park_hold_active_ &&
+        (std::abs(linear_x) > 1e-4 || std::abs(angular_z) > 1e-4)) {
+      park_hold_active_ = false;
+      RCLCPP_INFO(this->get_logger(),
+                  "Park hold released by non-zero remote_cmd_vel");
+    }
     last_remote_control_time_ = this->get_clock()->now();
   }
 
@@ -599,8 +651,17 @@ class DiffDriveController : public rclcpp::Node {
     }
 
     if (request->data == "velocity") {
-      // 切换到速度模式
-      if (setMotorMode(ZLAC_MODE_VELOCITY)) {
+      // 切换到速度模式（若已在速度模式且仅解除 park_hold，避免不必要地掉使能）
+      if (park_hold_active_ && current_motor_mode_ == ZLAC_MODE_VELOCITY &&
+          gate_->motion_allowed()) {
+        park_hold_active_ = false;
+        motor_controller_->set_velocity(0, 0);
+        last_set_speed_time_ = this->now().seconds();
+        response->success = true;
+        response->message = "Park hold released; motor remains in velocity mode";
+        RCLCPP_INFO(this->get_logger(), "Park hold released; motor remains in velocity mode");
+      } else if (setMotorMode(ZLAC_MODE_VELOCITY)) {
+        park_hold_active_ = false;
         response->success = true;
         response->message = "Motor mode set to velocity";
         RCLCPP_INFO(this->get_logger(), "Motor mode set to velocity");
@@ -609,7 +670,32 @@ class DiffDriveController : public rclcpp::Node {
         response->message = "Failed to set motor mode to velocity";
         RCLCPP_ERROR(this->get_logger(), "Failed to set motor mode to velocity");
       }
+    } else if (request->data == "park_hold") {
+      // 软件驻车位置锁：保持速度环使能不掉力，锁存当前轮角并在 controlLoop 闭环抗推
+      if (current_motor_mode_ != ZLAC_MODE_VELOCITY || !gate_->motion_allowed()) {
+        if (!setMotorMode(ZLAC_MODE_VELOCITY)) {
+          response->success = false;
+          response->message = "Failed to enter velocity mode for park_hold";
+          RCLCPP_ERROR(this->get_logger(), "Failed to enter velocity mode for park_hold");
+          return;
+        }
+      }
+      resetCommandState();
+      double left_vel = 0.0, right_vel = 0.0, left_torque = 0.0, right_torque = 0.0;
+      rclcpp::Time last_feedback_time;
+      motor_controller_->get_wheel_info(lock_left_pos_, lock_right_pos_, left_vel,
+                                        right_vel, left_torque, right_torque,
+                                        last_feedback_time);
+      park_hold_active_ = true;
+      motor_controller_->set_velocity(0, 0);
+      last_set_speed_time_ = this->now().seconds();
+      response->success = true;
+      response->message = "Park hold enabled (software wheel position lock)";
+      RCLCPP_INFO(this->get_logger(),
+                  "Park hold enabled at wheel pos (L=%.4f rad, R=%.4f rad, deadband=%.4f rad, kp=%.1f, max_rpm=%.1f)",
+                  lock_left_pos_, lock_right_pos_, park_hold_deadband_rad_, park_hold_kp_, park_hold_max_rpm_);
     } else if (request->data == "torque") {
+      park_hold_active_ = false;
       if (setMotorMode(ZLAC_MODE_TORQUE)) {
         RCLCPP_INFO(this->get_logger(), "Motor mode set to torque mode");
       } else {
@@ -623,6 +709,7 @@ class DiffDriveController : public rclcpp::Node {
       RCLCPP_INFO(this->get_logger(), "Motor mode set to torque successfully");
     } else if (request->data == "release") {
       // 释放模式：仅 disable 电机，轴可自由转动（便于推车），不切换驱动器模式
+      park_hold_active_ = false;
       if (!motor_controller_->disable()) {
         response->success = false;
         response->message = "Failed to release motor (disable failed)";
@@ -637,7 +724,7 @@ class DiffDriveController : public rclcpp::Node {
       RCLCPP_INFO(this->get_logger(), "Motor released (disabled, shaft free)");
     } else {
       response->success = false;
-      response->message = "Invalid mode: " + request->data + ". Valid modes are 'velocity', 'torque' or 'release'";
+      response->message = "Invalid mode: " + request->data + ". Valid modes are 'velocity', 'park_hold', 'torque' or 'release'";
       RCLCPP_ERROR(this->get_logger(), "Invalid motor mode requested: %s", request->data.c_str());
     }
   }
@@ -826,6 +913,12 @@ class DiffDriveController : public rclcpp::Node {
   double min_executable_linear_x_;
   double min_executable_angular_z_;
   double estop_brake_duration_;
+  double park_hold_kp_{60.0};
+  double park_hold_deadband_rad_{0.015};
+  double park_hold_max_rpm_{8.0};
+  bool park_hold_active_{false};
+  double lock_left_pos_{0.0};
+  double lock_right_pos_{0.0};
 
   geometry_msgs::msg::Twist target_cmd_;
   float current_vx_ = 0.0f;

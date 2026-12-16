@@ -35,6 +35,7 @@
 #include "tf2_ros/transform_listener.h"
 #include "std_srvs/srv/trigger.hpp"
 #include "std_srvs/srv/set_bool.hpp"
+#include "aid_robot_msgs/srv/set_string.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "std_msgs/msg/int32.hpp"
 #include "std_msgs/msg/string.hpp"
@@ -228,6 +229,7 @@ protected:
   void stopChargingHolding();
   void yieldChargingHolding();
   void chargingHoldingLoop();
+  void requestParkHold();
   void eStopCallback(const std_msgs::msg::Int32::SharedPtr msg);
   void requireMotionAllowed();
   void publishMotionCommand(const geometry_msgs::msg::Twist & command);
@@ -309,7 +311,9 @@ protected:
   // Charging station contact holding settings (回充成功后充电桩保压顶紧)
   bool dock_charging_holding_enable_{true};
   double dock_charging_holding_velocity_{-0.015};
-  double dock_charging_holding_timeout_{180.0};
+  double dock_charging_holding_timeout_{30.0};
+  bool dock_park_hold_enable_{true};
+  std::string motor_mode_service_{"set_motor_mode"};
   bool charging_holding_active_{false};
   std::chrono::steady_clock::time_point charging_holding_start_time_;
   rclcpp::TimerBase::SharedPtr charging_holding_timer_;
@@ -344,6 +348,7 @@ protected:
 
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr open_pile_client_;
   rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr close_pile_client_;
+  rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedPtr motor_mode_client_;
 
   // Safety limits and battery monitoring
   rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr battery_sub_;

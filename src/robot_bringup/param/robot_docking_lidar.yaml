@@ -39,7 +39,9 @@ docking_server:
     # Charging station contact holding settings (回充成功后充电桩保压顶紧参数，防止驱动轮掉使能导致前移脱落)
     dock_charging_holding_enable: true        # 是否开启在桩保压顶紧 (true/false)
     dock_charging_holding_velocity: -0.015    # 顶紧微速/力大小 (m/s，负数表示向桩倒车顶紧，可根据弹簧硬度调节，如 -0.01 ~ -0.03)
-    dock_charging_holding_timeout: 180.0      # 顶紧持续时间 (秒，保压 180 秒建立稳定物理接触并刷新看门狗，避免无限期抢占 cmd_vel)
+    dock_charging_holding_timeout: 30.0       # 短时压实保压时间 (秒，压实触片弹簧后交棒给底盘 park_hold 软件位置锁)
+    dock_park_hold_enable: true               # 保压结束后自动请求底盘进入软件轮角驻车位置锁 (park_hold)
+    motor_mode_service: "set_motor_mode"      # 底盘电机模式控制服务名
 
     # Types of docks
     dock_plugins: ['robot_dock']

@@ -66,7 +66,9 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("dock_reverse_slowdown_dist", 0.20);
   declare_parameter("dock_charging_holding_enable", true);
   declare_parameter("dock_charging_holding_velocity", -0.015);
-  declare_parameter("dock_charging_holding_timeout", 180.0);
+  declare_parameter("dock_charging_holding_timeout", 30.0);
+  declare_parameter("dock_park_hold_enable", true);
+  declare_parameter("motor_mode_service", std::string("set_motor_mode"));
   declare_parameter("pre_dock_max_angle_deg", 10.0);
   declare_parameter("pre_dock_max_lateral_offset", 0.10);
   declare_parameter("skip_staging_on_live_detection_dist", 2.40);
@@ -175,6 +177,8 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("dock_charging_holding_enable", dock_charging_holding_enable_);
   get_parameter("dock_charging_holding_velocity", dock_charging_holding_velocity_);
   get_parameter("dock_charging_holding_timeout", dock_charging_holding_timeout_);
+  get_parameter("dock_park_hold_enable", dock_park_hold_enable_);
+  get_parameter("motor_mode_service", motor_mode_service_);
   if (!std::isfinite(dock_charging_holding_velocity_) ||
     !std::isfinite(dock_charging_holding_timeout_) || dock_charging_holding_timeout_ <= 0.0)
   {
@@ -192,9 +196,11 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
   RCLCPP_INFO(
     get_logger(),
-    "Charging holding settings: enable=%s, velocity=%.3f m/s, timeout=%.1fs",
+    "Charging holding settings: enable=%s, velocity=%.3f m/s, timeout=%.1fs, park_hold=%s (service=%s)",
     dock_charging_holding_enable_ ? "true" : "false",
-    dock_charging_holding_velocity_, dock_charging_holding_timeout_);
+    dock_charging_holding_velocity_, dock_charging_holding_timeout_,
+    dock_park_hold_enable_ ? "true" : "false",
+    motor_mode_service_.c_str());
 
   RCLCPP_INFO(get_logger(), "Camera detector enabled: %s", use_camera_detector_ ? "true" : "false");
   RCLCPP_INFO(get_logger(), "Controller frequency set to %.4fHz", controller_frequency_);
@@ -223,6 +229,9 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
       "close_pile",
       rmw_qos_profile_services_default,
       callback_group_);
+
+  motor_mode_client_ = this->create_client<aid_robot_msgs::srv::SetString>(
+      motor_mode_service_);
 
   get_parameter("rotate_to_dock", rotate_to_dock_);
   if (rotate_to_dock_ && !dock_backwards_) {
@@ -340,6 +349,7 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   odom_sub_.reset();
   open_pile_client_.reset();
   close_pile_client_.reset();
+  motor_mode_client_.reset();
   callback_group_executor_.reset();
   battery_sub_.reset();
   goal_sub_.reset();
@@ -2409,6 +2419,9 @@ void DockingServer::chargingHoldingLoop()
         motion_safety_.revoke();
         charging_holding_active_ = false;
         publishZeroVelocity();
+        if (dock_park_hold_enable_) {
+          requestParkHold();
+        }
       }
       return;
     }
@@ -2422,6 +2435,42 @@ void DockingServer::chargingHoldingLoop()
       vel_publisher_->publish(cmd);
     }
   }
+}
+
+void DockingServer::requestParkHold()
+{
+  if (!motor_mode_client_) {
+    return;
+  }
+  if (!motor_mode_client_->service_is_ready()) {
+    RCLCPP_WARN(
+      get_logger(),
+      "Park hold service '%s' not ready; skipping software wheel position lock",
+      motor_mode_service_.c_str());
+    return;
+  }
+  auto req = std::make_shared<aid_robot_msgs::srv::SetString::Request>();
+  req->data = "park_hold";
+  RCLCPP_INFO(
+    get_logger(),
+    "Requesting software wheel park_hold via '%s'",
+    motor_mode_service_.c_str());
+  motor_mode_client_->async_send_request(
+    req,
+    [this](rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedFuture future) {
+      try {
+        const auto resp = future.get();
+        if (resp && resp->success) {
+          RCLCPP_INFO(get_logger(), "Park hold engaged: %s", resp->message.c_str());
+        } else {
+          RCLCPP_WARN(
+            get_logger(), "Park hold request rejected: %s",
+            resp ? resp->message.c_str() : "null response");
+        }
+      } catch (const std::exception & e) {
+        RCLCPP_WARN(get_logger(), "Park hold service call failed: %s", e.what());
+      }
+    });
 }
 
 void DockingServer::publishDockingFeedback(uint16_t state)

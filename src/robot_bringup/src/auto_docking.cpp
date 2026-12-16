@@ -49,6 +49,8 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<double>("service_timeout", 5.0);
     this->declare_parameter<double>("action_timeout", 30.0);
     this->declare_parameter<double>("charging_threshold", 0.01);
+    this->declare_parameter<double>("charging_undock_debounce_sec", 10.0);
+    this->declare_parameter<int>("charging_undock_confirm_count", 10);
     this->declare_parameter<double>("rear_charging_contact_offset", 0.235);
     this->declare_parameter<std::string>("detected_dock_pose_topic", "detected_dock_pose");
 
@@ -79,6 +81,10 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<std::string>("reloc_initialpose_topic", "/initialpose");
 
     charging_threshold_ = this->get_parameter("charging_threshold").as_double();
+    charging_undock_debounce_sec_ = std::max(
+        0.0, this->get_parameter("charging_undock_debounce_sec").as_double());
+    charging_undock_confirm_count_ = std::max(
+        1, static_cast<int>(this->get_parameter("charging_undock_confirm_count").as_int()));
     rear_charging_contact_offset_ = this->get_parameter("rear_charging_contact_offset").as_double();
     std::string detected_dock_pose_topic = this->get_parameter("detected_dock_pose_topic").as_string();
     loadRelocParams();
@@ -106,6 +112,11 @@ class DockServiceServer : public rclcpp::Node {
           is_docked_ = true;
           if_first_battery_state = false;
         }
+        const rclcpp::Time now_t = this->now();
+        if (is_charging_) {
+          non_charging_streak_ = 0;
+          has_non_charging_since_ = false;
+        }
         // Update current_status_ based on battery state
         if (is_charging_ && current_status_ != "goto_dock_pose") {
           // If charging detected and not actively docking, update status to charging
@@ -113,8 +124,30 @@ class DockServiceServer : public rclcpp::Node {
             current_status_ = "charging";
           }
         } else if (!is_charging_ && current_status_ == "charging") {
-          // If not charging but status is charging, update to undock
-          current_status_ = "undock";
+          // Debounce charging -> undock to avoid transient BMS float/contact flicker
+          if (!has_non_charging_since_) {
+            non_charging_since_ = now_t;
+            has_non_charging_since_ = true;
+            non_charging_streak_ = 1;
+          } else {
+            ++non_charging_streak_;
+          }
+          const double non_charging_elapsed = (now_t - non_charging_since_).seconds();
+          if (non_charging_elapsed >= charging_undock_debounce_sec_ &&
+              non_charging_streak_ >= charging_undock_confirm_count_) {
+            RCLCPP_INFO(
+                this->get_logger(),
+                "Battery non-charging persisted for %.1fs (%d frames, charge=%.3f <= %.3f); "
+                "switching dock status charging -> undock",
+                non_charging_elapsed, non_charging_streak_,
+                state->charge, charging_threshold_);
+            current_status_ = "undock";
+            non_charging_streak_ = 0;
+            has_non_charging_since_ = false;
+          }
+        } else if (!is_charging_) {
+          non_charging_streak_ = 0;
+          has_non_charging_since_ = false;
         }
       });  
     set_dock_pose_service_ = create_service<aid_robot_msgs::srv::SetString>(
@@ -302,6 +335,11 @@ class DockServiceServer : public rclcpp::Node {
   uint8_t last_sub_status_cnt_ = 0;
   bool is_charging_ = false;
   double charging_threshold_ = 0.01;
+  double charging_undock_debounce_sec_ = 10.0;
+  int charging_undock_confirm_count_ = 10;
+  int non_charging_streak_ = 0;
+  bool has_non_charging_since_ = false;
+  rclcpp::Time non_charging_since_{0, 0, RCL_ROS_TIME};
   bool localization_trusted_ = false;
   // Tracks whether the robot is physically on the dock since the last
   // successful dock. Set true on dock success, cleared only when an undock
@@ -446,6 +484,8 @@ class DockServiceServer : public rclcpp::Node {
         reloc_scan_eval_frames_.store(reloc_cfg_.scan_eval_frames);
       }
       else if (name == "reloc_cooldown_sec") reloc_cfg_.cooldown_sec = std::max(1.0, p.as_double());
+      else if (name == "charging_undock_debounce_sec") charging_undock_debounce_sec_ = std::max(0.0, p.as_double());
+      else if (name == "charging_undock_confirm_count") charging_undock_confirm_count_ = std::max(1, static_cast<int>(p.as_int()));
       else if (name == "rear_charging_contact_offset") rear_charging_contact_offset_ = p.as_double();
     }
     return res;
