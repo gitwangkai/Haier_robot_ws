@@ -22,7 +22,13 @@
 #include <utility>
 
 #include "angles/angles.h"
+#if __has_include("nav2_core/controller_exceptions.hpp")
+#include "nav2_core/controller_exceptions.hpp"
+using ShimControllerException = nav2_core::ControllerException;
+#else
 #include "nav2_core/exceptions.hpp"
+using ShimControllerException = nav2_core::PlannerException;
+#endif
 #include "nav2_util/node_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -59,7 +65,7 @@ void PurePursuitShimController::configure(
 
   auto node = parent.lock();
   if (!node) {
-    throw nav2_core::PlannerException("Failed to lock node in PurePursuitShimController");
+    throw ShimControllerException("Failed to lock node in PurePursuitShimController");
   }
 
   logger_ = node->get_logger();
@@ -99,6 +105,18 @@ void PurePursuitShimController::configure(
     node, plugin_name_ + ".pp_rotate_to_goal_angular_vel",
     rclcpp::ParameterValue(1.0));
   nav2_util::declare_parameter_if_not_declared(
+    node, plugin_name_ + ".pp_xy_stop_margin",
+    rclcpp::ParameterValue(0.03));
+  nav2_util::declare_parameter_if_not_declared(
+    node, plugin_name_ + ".pp_xy_rotate_exit_margin",
+    rclcpp::ParameterValue(0.02));
+  nav2_util::declare_parameter_if_not_declared(
+    node, plugin_name_ + ".pp_angular_deceleration",
+    rclcpp::ParameterValue(0.6));
+  nav2_util::declare_parameter_if_not_declared(
+    node, plugin_name_ + ".pp_min_rotate_angular_vel",
+    rclcpp::ParameterValue(0.05));
+  nav2_util::declare_parameter_if_not_declared(
     node, plugin_name_ + ".pp_simulate_ahead_time",
     rclcpp::ParameterValue(1.0));
   nav2_util::declare_parameter_if_not_declared(
@@ -135,6 +153,10 @@ void PurePursuitShimController::configure(
   node->get_parameter(plugin_name_ + ".pp_max_angular_accel", max_angular_accel_);
   node->get_parameter(plugin_name_ + ".pp_deceleration", deceleration_);
   node->get_parameter(plugin_name_ + ".pp_rotate_to_goal_angular_vel", rotate_to_goal_angular_vel_);
+  node->get_parameter(plugin_name_ + ".pp_xy_stop_margin", xy_stop_margin_);
+  node->get_parameter(plugin_name_ + ".pp_xy_rotate_exit_margin", xy_rotate_exit_margin_);
+  node->get_parameter(plugin_name_ + ".pp_angular_deceleration", angular_deceleration_);
+  node->get_parameter(plugin_name_ + ".pp_min_rotate_angular_vel", min_rotate_angular_vel_);
   node->get_parameter(plugin_name_ + ".pp_simulate_ahead_time", simulate_ahead_time_);
   node->get_parameter(plugin_name_ + ".pp_max_cost_threshold", max_cost_threshold_);
   node->get_parameter(plugin_name_ + ".pp_collision_margin", collision_margin_);
@@ -167,17 +189,19 @@ void PurePursuitShimController::configure(
   reverse_limit_ = -vx_min;
   const double positives[] = {desired_linear_vel_, min_lookahead_dist_, max_angular_vel_,
     max_linear_accel_, max_angular_accel_, deceleration_, simulate_ahead_time_,
-    controller_frequency_, goal_distance_threshold_, rotate_to_goal_angular_vel_};
+    controller_frequency_, goal_distance_threshold_, rotate_to_goal_angular_vel_,
+    angular_deceleration_};
   for (double value : positives) {
     if (!std::isfinite(value) || value <= 0) {
-      throw nav2_core::PlannerException("shim positive parameter invalid");
+      throw ShimControllerException("shim positive parameter invalid");
     }
   }
   const double nonnegatives[] = {hysteresis_, forward_limit_, reverse_limit_, collision_margin_,
-    min_approach_linear_vel_, lookahead_gain_, obstacle_stop_distance_};
+    min_approach_linear_vel_, lookahead_gain_, obstacle_stop_distance_,
+    xy_stop_margin_, xy_rotate_exit_margin_, min_rotate_angular_vel_};
   for (double value : nonnegatives) {
     if (!std::isfinite(value) || value < 0) {
-      throw nav2_core::PlannerException("shim nonnegative parameter invalid");
+      throw ShimControllerException("shim nonnegative parameter invalid");
     }
   }
   if (!std::isfinite(max_cost_threshold_) || max_cost_threshold_ <= 0 || max_cost_threshold_ > 254 ||
@@ -185,7 +209,7 @@ void PurePursuitShimController::configure(
     !std::isfinite(align_angle_exit_threshold_) || align_angle_exit_threshold_ <= 0 ||
     align_angle_exit_threshold_ >= align_angle_threshold_ ||
     !std::isfinite(obstacle_slowdown_distance_) || obstacle_slowdown_distance_ <= obstacle_stop_distance_) {
-    throw nav2_core::PlannerException("shim collision/slowdown parameter invalid");
+    throw ShimControllerException("shim collision/slowdown parameter invalid");
   }
   policy_.forget();
   observed_estop_epoch_ = estop_epoch_.load();
@@ -208,7 +232,7 @@ void PurePursuitShimController::configure(
     costmap_ros_->getCostmap());
 
   if (primary_controller_type_ == "aid_pure_pursuit_shim_controller::PurePursuitShimController") {
-    throw nav2_core::PlannerException("primary controller must not load this shim recursively");
+    throw ShimControllerException("primary controller must not load this shim recursively");
   }
   try {
     primary_controller_ = lp_loader_.createUniqueInstance(primary_controller_type_);
@@ -223,8 +247,11 @@ void PurePursuitShimController::configure(
 
   RCLCPP_INFO(
     logger_,
-    "Configured PurePursuitShimController '%s': takeover within %.2f m of goal, primary controller '%s', obstacle slowdown %s (%.2f -> %.2f m)",
+    "Configured PurePursuitShimController '%s': takeover within %.2f m of goal, primary controller '%s', "
+    "arrival stop_margin=%.3f m (exit_hyst=%.3f m), ang_decel=%.2f rad/s^2, min_rot_w=%.3f rad/s, "
+    "obstacle slowdown %s (%.2f -> %.2f m)",
     plugin_name_.c_str(), goal_distance_threshold_, primary_controller_type_.c_str(),
+    xy_stop_margin_, xy_rotate_exit_margin_, angular_deceleration_, min_rotate_angular_vel_,
     obstacle_slowdown_enabled_ ? "enabled" : "disabled",
     obstacle_slowdown_distance_, obstacle_stop_distance_);
 }
@@ -263,6 +290,9 @@ void PurePursuitShimController::deactivate()
 {
   std::lock_guard<std::recursive_mutex> lock(mutex_);
   policy_.reset();
+  in_pursuit_ = false;
+  in_final_rotation_ = false;
+  aligning_to_target_ = false;
   in_escape_ = false;
   consecutive_collision_blocks_ = 0;
   if (primary_controller_) {
@@ -274,17 +304,17 @@ void PurePursuitShimController::setPlan(const nav_msgs::msg::Path & path)
 {
   std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (path.poses.empty() || path.header.frame_id.empty()) {
-    throw nav2_core::PlannerException("empty path or path frame");
+    throw ShimControllerException("empty path or path frame");
   }
   for (const auto & pt : path.poses) {
     const auto & pos = pt.pose.position;
     const auto & q = pt.pose.orientation;
     const double values[] = {pos.x, pos.y, pos.z, q.x, q.y, q.z, q.w};
     for (double value : values) {
-      if (!std::isfinite(value)) {throw nav2_core::PlannerException("nonfinite path pose");}
+      if (!std::isfinite(value)) {throw ShimControllerException("nonfinite path pose");}
     }
     if (q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w < 1e-12) {
-      throw nav2_core::PlannerException("invalid path orientation");
+      throw ShimControllerException("invalid path orientation");
     }
   }
   const bool same_goal = !current_path_.poses.empty() &&
@@ -313,7 +343,7 @@ geometry_msgs::msg::PoseStamped PurePursuitShimController::transformToFrame(
   const geometry_msgs::msg::PoseStamped & pt, const std::string & frame)
 {
   if (pt.header.frame_id.empty()) {
-    throw nav2_core::PlannerException("path pose has empty frame_id, cannot transform");
+    throw ShimControllerException("path pose has empty frame_id, cannot transform");
   }
   if (pt.header.frame_id == frame) {
     return pt;
@@ -322,7 +352,7 @@ geometry_msgs::msg::PoseStamped PurePursuitShimController::transformToFrame(
   try {
     tf_->transform(pt, out, frame, tf2::durationFromSec(0.1));
   } catch (const tf2::TransformException & ex) {
-    throw nav2_core::PlannerException(std::string("Transform error: ") + ex.what());
+    throw ShimControllerException(std::string("Transform error: ") + ex.what());
   }
   return out;
 }
@@ -347,7 +377,7 @@ double PurePursuitShimController::getGoalXYTolerance(nav2_core::GoalChecker * go
   geometry_msgs::msg::Twist vel_tol;
   if (goal_checker->getTolerances(pose_tol, vel_tol)) {
     if (!std::isfinite(pose_tol.position.x) || pose_tol.position.x < 0) {
-      throw nav2_core::PlannerException("invalid goal checker XY tolerance");
+      throw ShimControllerException("invalid goal checker XY tolerance");
     }
     return pose_tol.position.x;
   }
@@ -366,17 +396,19 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityComma
     orientation.y, orientation.z, orientation.w, velocity.linear.x, velocity.linear.y,
     velocity.angular.z};
   for (double value : inputs) {
-    if (!std::isfinite(value)) {throw nav2_core::PlannerException("nonfinite controller input");}
+    if (!std::isfinite(value)) {throw ShimControllerException("nonfinite controller input");}
   }
   if (orientation.x*orientation.x + orientation.y*orientation.y +
     orientation.z*orientation.z + orientation.w*orientation.w < 1e-12) {
-    throw nav2_core::PlannerException("invalid robot orientation");
+    throw ShimControllerException("invalid robot orientation");
   }
   const auto epoch = estop_epoch_.load();
   if (epoch != observed_estop_epoch_) {
     observed_estop_epoch_ = epoch;
     policy_.reset();
     in_pursuit_ = false;
+    in_final_rotation_ = false;
+    aligning_to_target_ = false;
     in_escape_ = false;
     last_linear_vel_ = 0;
     last_angular_vel_ = 0;
@@ -402,6 +434,8 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityComma
     if (in_pursuit_) {
       in_pursuit_ = false;
     }
+    in_final_rotation_ = false;
+    aligning_to_target_ = false;
     RCLCPP_DEBUG(
       logger_,
       "PurePursuitShim: dist to goal %.2f m >= %.2f m threshold (plan: %zu pts in frame '%s'), using primary '%s'",
@@ -411,7 +445,7 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityComma
       auto primary_cmd = primary_controller_->computeVelocityCommands(pose, velocity, goal_checker);
       in_escape_ = false;
       return boundedCommand(primary_cmd, pose);
-    } catch (const nav2_core::PlannerException & ex) {
+    } catch (const ShimControllerException & ex) {
       if (escape_enabled_) {
         const auto now = clock_->now();
         if (!in_escape_) {
@@ -450,7 +484,17 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityComma
 
   double xy_tol = getGoalXYTolerance(goal_checker);
   xy_tolerance_ = xy_tol;
-  if (dist_to_goal <= xy_tol) {
+  const bool was_in_final_rotation = in_final_rotation_;
+  in_final_rotation_ = updateFinalRotationState(
+    in_final_rotation_, dist_to_goal, xy_tol, xy_stop_margin_, xy_rotate_exit_margin_);
+  if (was_in_final_rotation && !in_final_rotation_) {
+    RCLCPP_INFO(
+      logger_,
+      "PurePursuitShim: drifted outside rotation hysteresis (dist %.2f m > %.2f m), resuming pursuit",
+      dist_to_goal, xy_tol + xy_rotate_exit_margin_);
+  }
+
+  if (in_final_rotation_) {
     RCLCPP_DEBUG(logger_, "PurePursuitShim: within %.2f m of goal, rotating to goal heading", dist_to_goal);
     auto cmd = computeRotateToGoalHeadingCommand(pose, velocity);
     RCLCPP_DEBUG(logger_, "PurePursuitShim: rotating to goal heading, dist %.2f m, w=%.2f", dist_to_goal, cmd.twist.angular.z);
@@ -561,18 +605,14 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computePurePursuitCo
   double L = std::max(std::hypot(target_x, target_y), 0.05);
   double curvature = 2.0 * target_y / (L * L);
 
-  double target_linear_vel = std::min(
-    desired_linear_vel_,
-    std::sqrt(2.0 * deceleration_ * std::max(dist_to_goal - xy_tolerance_, 0.0)));
-  // A crawling-speed floor must never override the braking envelope or desired cap.
-  const double braking_cap = std::sqrt(2.0 * deceleration_ *
-    std::max(dist_to_goal - xy_tolerance_, 0.0));
-  target_linear_vel = std::min({std::max(target_linear_vel, min_approach_linear_vel_),
-    desired_linear_vel_, braking_cap});
+  const double braking_cap = computeLinearBrakingCap(
+    dist_to_goal, xy_tolerance_, xy_stop_margin_, deceleration_, min_approach_linear_vel_);
+  double target_linear_vel = std::min(desired_linear_vel_, braking_cap);
 
   const double abs_curv = std::abs(curvature);
   if (abs_curv > 1e-6 && target_linear_vel * abs_curv > max_angular_vel_) {
-    target_linear_vel = std::max(min_approach_linear_vel_, max_angular_vel_ / abs_curv);
+    target_linear_vel = std::min(
+      target_linear_vel, std::max(min_approach_linear_vel_, max_angular_vel_ / abs_curv));
   }
 
   // Linear acceleration limiting
@@ -591,7 +631,7 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computePurePursuitCo
   cmd_vel.twist.angular.z = w_cmd;
 
   if (!isCollisionFree(cmd_vel, pose)) {
-    throw nav2_core::PlannerException("projected collision along pure pursuit arc");
+    throw ShimControllerException("projected collision along pure pursuit arc");
   }
 
   last_linear_vel_ = cmd_vel.twist.linear.x;
@@ -621,7 +661,7 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeAlignToTarget
   RCLCPP_DEBUG(logger_, "PurePursuitShim: aligning to target, bearing %.2f rad, w=%.2f", bearing, cmd_vel.twist.angular.z);
 
   if (!isCollisionFree(cmd_vel, pose)) {
-    throw nav2_core::PlannerException("projected collision while rotating to face target");
+    throw ShimControllerException("projected collision while rotating to face target");
   }
 
   last_linear_vel_ = 0.0;
@@ -631,7 +671,7 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeAlignToTarget
 
 geometry_msgs::msg::TwistStamped PurePursuitShimController::computeRotateToGoalHeadingCommand(
   const geometry_msgs::msg::PoseStamped & pose,
-  const geometry_msgs::msg::Twist & velocity)
+  const geometry_msgs::msg::Twist & /*velocity*/)
 {
   geometry_msgs::msg::TwistStamped cmd_vel;
   cmd_vel.header.stamp = clock_->now();
@@ -643,12 +683,12 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeRotateToGoalH
   double goal_yaw = tf2::getYaw(goal_in_pose_frame.pose.orientation);
   double diff_yaw = angles::shortest_angular_distance(current_yaw, goal_yaw);
 
-  double target_w = std::clamp(diff_yaw * rotate_to_goal_angular_vel_, -max_angular_vel_, max_angular_vel_);
-  double max_w_step = max_angular_accel_ * control_duration_;
-  cmd_vel.twist.angular.z = std::clamp(target_w, last_angular_vel_ - max_w_step, last_angular_vel_ + max_w_step);
+  cmd_vel.twist.angular.z = computeRotateToGoalAngularStep(
+    diff_yaw, last_angular_vel_, rotate_to_goal_angular_vel_, angular_deceleration_,
+    max_angular_vel_, min_rotate_angular_vel_, max_angular_accel_, control_duration_);
 
   if (!isCollisionFree(cmd_vel, pose)) {
-    throw nav2_core::PlannerException("projected collision while rotating to goal heading");
+    throw ShimControllerException("projected collision while rotating to goal heading");
   }
 
   last_linear_vel_ = 0.0;
@@ -663,14 +703,14 @@ bool PurePursuitShimController::isCollisionFree(
   double sim_time = simulate_ahead_time_;
   const double resolution = costmap_ros_->getCostmap()->getResolution();
   if (!std::isfinite(resolution) || resolution <= 0) {
-    throw nav2_core::PlannerException("invalid costmap resolution");
+    throw ShimControllerException("invalid costmap resolution");
   }
   const double sample_period = std::min({control_duration_,
     resolution / (2.0 * std::max(std::abs(cmd_vel.twist.linear.x), 1e-6)),
     0.05 / std::max(std::abs(cmd_vel.twist.angular.z), 1e-6)});
   const double requested_steps = std::ceil(sim_time / sample_period);
   if (!std::isfinite(requested_steps) || requested_steps > 10000) {
-    throw nav2_core::PlannerException("collision prediction budget exceeded");
+    throw ShimControllerException("collision prediction budget exceeded");
   }
   int steps = std::max(static_cast<int>(requested_steps), 1);
   double dt = sim_time / steps;
@@ -732,14 +772,14 @@ double PurePursuitShimController::distanceToCollision(
   double sim_time = simulate_ahead_time_;
   const double resolution = costmap_ros_->getCostmap()->getResolution();
   if (!std::isfinite(resolution) || resolution <= 0) {
-    throw nav2_core::PlannerException("invalid costmap resolution");
+    throw ShimControllerException("invalid costmap resolution");
   }
   const double sample_period = std::min({control_duration_,
     resolution / (2.0 * std::max(std::abs(cmd_vel.twist.linear.x), 1e-6)),
     0.05 / std::max(std::abs(cmd_vel.twist.angular.z), 1e-6)});
   const double requested_steps = std::ceil(sim_time / sample_period);
   if (!std::isfinite(requested_steps) || requested_steps > 10000) {
-    throw nav2_core::PlannerException("collision prediction budget exceeded");
+    throw ShimControllerException("collision prediction budget exceeded");
   }
   int steps = std::max(static_cast<int>(requested_steps), 1);
   double dt = sim_time / steps;
@@ -957,7 +997,7 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::boundedCommand(
   if (policy_.blocked(estop_enabled_) || estop_epoch_.load() != observed_estop_epoch_ ||
     !costmap_ros_->isCurrent()) {return zeroCommand();}
   if (!std::isfinite(cmd.twist.linear.x) || !std::isfinite(cmd.twist.angular.z)) {
-    throw nav2_core::PlannerException("nonfinite controller output");
+    throw ShimControllerException("nonfinite controller output");
   }
   cmd.twist.linear.y = 0;
   cmd.twist.linear.z = 0;
@@ -965,15 +1005,32 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::boundedCommand(
   cmd.twist.angular.y = 0;
   double forward_cap = forward_limit_ * speed_scale_;
   double reverse_cap = reverse_limit_ * speed_scale_;
+  double angular_cap = max_angular_vel_;
   if (in_pursuit_) {
-    const double braking_cap = std::sqrt(2.0 * deceleration_ *
-      std::max(distanceToGoal(pose) - xy_tolerance_, 0.0));
-    forward_cap = std::min(forward_cap, braking_cap);
-    reverse_cap = std::min(reverse_cap, braking_cap);
+    if (in_final_rotation_) {
+      forward_cap = 0.0;
+      reverse_cap = 0.0;
+      if (!current_path_.poses.empty()) {
+        auto goal_in_pose_frame = transformToFrame(current_path_.poses.back(), pose.header.frame_id);
+        const double diff_yaw = angles::shortest_angular_distance(
+          tf2::getYaw(pose.pose.orientation), tf2::getYaw(goal_in_pose_frame.pose.orientation));
+        angular_cap = std::min(
+          angular_cap,
+          computeRotateToGoalAngularMag(
+            diff_yaw, rotate_to_goal_angular_vel_, angular_deceleration_,
+            max_angular_vel_, min_rotate_angular_vel_));
+      }
+    } else {
+      const double braking_cap = computeLinearBrakingCap(
+        distanceToGoal(pose), xy_tolerance_, xy_stop_margin_, deceleration_,
+        min_approach_linear_vel_);
+      forward_cap = std::min(forward_cap, braking_cap);
+      reverse_cap = std::min(reverse_cap, braking_cap);
+    }
   }
   cmd.twist.linear.x = policy_.linear(cmd.twist.linear.x,
     forward_cap, reverse_cap, max_linear_accel_, control_duration_);
-  cmd.twist.angular.z = policy_.angular(cmd.twist.angular.z, max_angular_vel_,
+  cmd.twist.angular.z = policy_.angular(cmd.twist.angular.z, angular_cap,
     max_angular_accel_, control_duration_);
   if (obstacle_slowdown_enabled_) {applyObstacleSlowdown(cmd, pose);}
   if (!isCollisionFree(cmd, pose)) {
@@ -985,7 +1042,7 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::boundedCommand(
       }
       if (consecutive_collision_blocks_ >= 15) {
         consecutive_collision_blocks_ = 0;
-        throw nav2_core::PlannerException(
+        throw ShimControllerException(
           "PurePursuitShim: collision-blocked >1.5s without safe escape");
       }
     }
@@ -1005,7 +1062,7 @@ void PurePursuitShimController::setSpeedLimit(const double & speed_limit, const 
 {
   std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (!std::isfinite(speed_limit) || speed_limit < 0) {
-    throw nav2_core::PlannerException("invalid speed limit");
+    throw ShimControllerException("invalid speed limit");
   }
   // Nav2's zero sentinel removes the external speed restriction.
   if (speed_limit == 0) {speed_scale_ = 1; desired_linear_vel_ = base_desired_linear_vel_;}

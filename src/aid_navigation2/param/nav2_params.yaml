@@ -113,7 +113,7 @@ bt_navigator_navigate_to_pose_rclcpp_node:
 
 controller_server:
   ros__parameters:
-    controller_frequency: 10.0
+    controller_frequency: 15.0
     use_sim_time: true
     current_goal_checker: "general_goal_checker"
     min_x_velocity_threshold: 0.01
@@ -132,9 +132,9 @@ controller_server:
     general_goal_checker:
       stateful: false
       plugin: "nav2_controller::SimpleGoalChecker"
-      # 关闭 stateful 防止旋转时定位跳偏误报到达；配合 PurePursuitShim 精准接近
-      xy_goal_tolerance: 0.10
-      yaw_goal_tolerance: 0.18
+      # 关闭 stateful 防止旋转时定位跳偏误报到达；配合 PurePursuitShim 内圆精停与角制动包络
+      xy_goal_tolerance: 0.07
+      yaw_goal_tolerance: 0.07
 
     FollowPath:
       # [短距离目标优化] PurePursuitShimController 包装 MPPI：
@@ -156,6 +156,10 @@ controller_server:
       pp_deceleration: 0.5              # 到点减速曲线 v = sqrt(2*a*d)，与 velocity_smoother max_decel 一致，过大会冲过目标点
       pp_min_approach_linear_vel: 0.05  # 接近阶段最低线速度，避免停滞
       pp_rotate_to_goal_angular_vel: 1.0
+      pp_xy_stop_margin: 0.03           # 内圆停止前进半径(m)，真正逼近目标中心再原地对准
+      pp_xy_rotate_exit_margin: 0.02    # 旋转中偏出 xy_tol+0.02=0.09m 才退回纯跟踪，防抖
+      pp_angular_deceleration: 0.6      # 原地对准角减速度包络(rad/s^2)，早于 velocity_smoother 平滑降速
+      pp_min_rotate_angular_vel: 0.05   # 原地对准最小角速度地板(rad/s)，大于 deadband(0.030)防卡死
       pp_simulate_ahead_time: 0.45
       # [防碰撞语义修正] 用 LETHAL(254) 而不是 INSCRIBED_INFLATED(253)：
       # 253 时"足迹外沿压到膨胀区"即判碰撞，足迹半径0.225 + 内切膨胀0.225 => 有效禁行半径约0.45m，
@@ -816,14 +820,14 @@ velocity_smoother:
     use_sim_time: true
     smoothing_frequency: 20.0
     scale_velocities: false
-    feedback: "OPEN_LOOP"
+    feedback: "CLOSED_LOOP"
     max_velocity: [0.6, 0.0, 1.0]  # [防碰撞优化] 与 TEB 最大速度一致
     min_velocity: [-0.10, 0.0, -1.0]  # 解锁 -0.10 m/s 慢速微倒车脱困
     max_accel: [0.5, 0.0, 1.0]
-    max_decel: [-0.8, 0.0, -1.0]
+    max_decel: [-0.8, 0.0, -1.5]
     odom_topic: "odom"
     odom_duration: 0.1
-    deadband_velocity: [0.0065, 0.0, 0.035]
+    deadband_velocity: [0.005, 0.0, 0.030]
     velocity_timeout: 1.0
 
 cloud_filter_up_rgbd_node:

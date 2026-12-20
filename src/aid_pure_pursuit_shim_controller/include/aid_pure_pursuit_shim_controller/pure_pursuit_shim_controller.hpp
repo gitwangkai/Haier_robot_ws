@@ -5,6 +5,7 @@
 #include <mutex>
 #include <atomic>
 #include "std_msgs/msg/int32.hpp"
+#include "aid_pure_pursuit_shim_controller/arrival_policy.hpp"
 #include "aid_pure_pursuit_shim_controller/command_policy.hpp"
 #include <string>
 
@@ -147,6 +148,10 @@ protected:
   double deceleration_;
   double min_approach_linear_vel_;
   double rotate_to_goal_angular_vel_;
+  double xy_stop_margin_{0.03};            // 内圆停止前进半径(m)，必须 <= xy_tolerance_
+  double xy_rotate_exit_margin_{0.02};     // 旋转退回纯跟踪迟滞余量(m)：dist > xy_tol + exit_margin 才退回
+  double angular_deceleration_{0.6};       // 原地对准角减速度包络(rad/s^2)，保守小于 velocity_smoother max_decel
+  double min_rotate_angular_vel_{0.05};    // 原地对准最小角速度地板(rad/s)，大于 deadband 防止最后几度卡死
   double simulate_ahead_time_;
   double max_cost_threshold_;
   double collision_margin_;
