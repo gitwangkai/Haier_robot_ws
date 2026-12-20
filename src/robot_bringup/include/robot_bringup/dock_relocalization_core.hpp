@@ -451,7 +451,8 @@ inline RelocDecisionResult DecideRelocalization(
     gains.push_back(pair.gain);
 
     if (pair.cand_score >= policy.min_candidate_score) {
-      if (pair.curr_score < policy.lost_score_threshold) {
+      if (pair.curr_score < policy.lost_score_threshold &&
+          pair.cand_score > pair.curr_score + 0.01) {
         frame_pass_lost++;
       }
       if (pair.gain >= policy.min_score_gain) {
@@ -482,8 +483,9 @@ inline RelocDecisionResult DecideRelocalization(
     return res;
   }
 
-  // Path A: Robot is currently lost (very low wall match) while candidate matches map cleanly.
+  // Path A: Robot is currently lost (low wall match) while candidate matches map strictly better.
   if (res.median_curr_score < policy.lost_score_threshold &&
+      res.median_cand_score > res.median_curr_score + 0.01 &&
       frame_pass_lost >= majority_needed) {
     res.should_relocalize = true;
     res.passed_frames = frame_pass_lost;

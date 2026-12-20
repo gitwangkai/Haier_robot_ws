@@ -26,6 +26,7 @@ class GridMatcher:
         self.centers = np.column_stack((cols[first], rows[first]))
         self.coarse_field = np.exp(-0.5 * (distance / max(0.25, self.stride * resolution)) ** 2).astype('f')
         self.coarse_field[grid < 0] = 0
+        self.last_match_stats = {}
 
     @staticmethod
     def _points(points):
@@ -83,13 +84,14 @@ class GridMatcher:
         """Return a unique (x, y, yaw) in grid coordinates, or None."""
         points = self._points(points)
         if points is None:
+            self.last_match_stats = {'reason': 'insufficient_points'}
             return None
         coarse_points = points[np.linspace(0, len(points) - 1, min(64, len(points)), dtype=int)]
         seeds = []
         for degrees in range(-180, 180, 6):
             yaw = math.radians(degrees)
             scores = self._scores(self.coarse_field, self.centers, self._offsets(coarse_points, yaw))
-            for _ in range(8):
+            for _ in range(4):
                 best = int(np.argmax(scores))
                 col, row = self.centers[best]
                 seeds.append((int(col), int(row), yaw, float(scores[best])))
@@ -99,7 +101,7 @@ class GridMatcher:
         for seed in sorted(seeds, key=lambda item: -item[3]):
             if all(self._distinct(seed, other, 0.35, math.radians(5)) for other in selected):
                 selected.append(seed)
-                if len(selected) == 40:
+                if len(selected) == 24:
                     break
         refined = []
         for col, row, yaw, _ in selected:
@@ -117,11 +119,84 @@ class GridMatcher:
                     best = (*centers[index], angle, float(scores[index]))
             refined.append(best)
         if not refined:
+            self.last_match_stats = {'reason': 'no_candidates'}
             return None
         best = max(refined, key=lambda item: item[3])
-        if best[3] < 0.62 or any(
-                self._distinct(best, other, 0.45, math.radians(12)) and other[3] > best[3] - 0.08
-                for other in refined):
+        distinct_others = [
+            other for other in refined
+            if self._distinct(best, other, 0.45, math.radians(12))
+        ]
+        top_comp = max((other[3] for other in distinct_others), default=0.0)
+        margin = best[3] - top_comp
+        close_std = [other for other in distinct_others if other[3] > best[3] - 0.08]
+        close_strict = [other for other in distinct_others if other[3] > best[3] - 0.10]
+        # Tier 1 (standard): high absolute score >= 0.60 with >= 0.08 margin
+        # Tier 2 (cluttered map strong-uniqueness): score >= 0.50 with >= 0.10 margin
+        if best[3] >= 0.60 and not close_std:
+            self.last_match_stats = {
+                'reason': 'ok',
+                'best_score': float(best[3]),
+                'top_competitor': float(top_comp),
+                'margin': float(margin),
+                'competitors': 0,
+            }
+            return ((best[0] + 0.5) * self.resolution, (best[1] + 0.5) * self.resolution,
+                    math.remainder(best[2], 2 * math.pi))
+        if best[3] >= 0.50 and not close_strict:
+            self.last_match_stats = {
+                'reason': 'ok_unique',
+                'best_score': float(best[3]),
+                'top_competitor': float(top_comp),
+                'margin': float(margin),
+                'competitors': 0,
+            }
+            return ((best[0] + 0.5) * self.resolution, (best[1] + 0.5) * self.resolution,
+                    math.remainder(best[2], 2 * math.pi))
+        reason = 'low_score' if best[3] < 0.50 else 'ambiguous'
+        comp_count = len(close_std) if best[3] >= 0.60 else len(close_strict)
+        self.last_match_stats = {
+            'reason': reason,
+            'best_score': float(best[3]),
+            'top_competitor': float(top_comp),
+            'margin': float(margin),
+            'competitors': comp_count,
+        }
+        return None
+
+    def match_local(self, points, center_pose, xy_radius=0.35, yaw_radius_deg=20.0, min_score=0.45):
+        """Refine a prior pose (x, y, yaw) in grid coordinates within a local neighborhood."""
+        points = self._points(points)
+        if points is None or not np.isfinite(center_pose).all():
             return None
-        return ((best[0] + 0.5) * self.resolution, (best[1] + 0.5) * self.resolution,
-                math.remainder(best[2], 2 * math.pi))
+        cx = int(math.floor(center_pose[0] / self.resolution))
+        cy = int(math.floor(center_pose[1] / self.resolution))
+        rad = max(1, int(math.ceil(xy_radius / self.resolution)))
+        r0 = max(0, cy - rad)
+        r1 = min(self.free.shape[0] - 1, cy + rad)
+        c0 = max(0, cx - rad)
+        c1 = min(self.free.shape[1] - 1, cx + rad)
+        if r0 > r1 or c0 > c1:
+            return None
+        dr, dc = np.mgrid[r0:r1 + 1, c0:c1 + 1]
+        centers = np.column_stack((dc.ravel(), dr.ravel()))
+        centers = centers[self._sample(self.free, *centers.T)]
+        if not len(centers):
+            return None
+        best = None
+        step = 2.0
+        n_steps = max(1, int(round(yaw_radius_deg / step)))
+        for k in range(-n_steps, n_steps + 1):
+            angle = center_pose[2] + math.radians(k * step)
+            scores = self._scores(self.field, centers, self._offsets(points, angle))
+            idx = int(np.argmax(scores))
+            sc = float(scores[idx])
+            if best is None or sc > best[3]:
+                best = (int(centers[idx, 0]), int(centers[idx, 1]), angle, sc)
+        if best is None or best[3] < min_score:
+            return None
+        return (
+            (best[0] + 0.5) * self.resolution,
+            (best[1] + 0.5) * self.resolution,
+            math.remainder(best[2], 2 * math.pi),
+            best[3],
+        )

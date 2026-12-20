@@ -86,6 +86,12 @@ class LaserScan:
         self.range_max = 12.0
 
 
+class BatteryState:
+    def __init__(self, charge=0.0, current=0.0):
+        self.charge = charge
+        self.current = current
+
+
 class OccupancyGrid:
     pass
 
@@ -93,6 +99,58 @@ class OccupancyGrid:
 class String:
     def __init__(self, data=""):
         self.data = data
+
+
+class Bool:
+    def __init__(self, data=False):
+        self.data = data
+
+
+class Int32:
+    def __init__(self, data=0):
+        self.data = data
+
+
+class Twist:
+    def __init__(self):
+        self.linear = Vector()
+        self.angular = Vector()
+
+
+class PoseStamped:
+    def __init__(self, x=0.0, y=0.0, frame="map"):
+        self.header = Header(0, frame)
+        self.pose = Pose()
+        self.pose.position.x = x
+        self.pose.position.y = y
+
+
+class GoalStatus:
+    STATUS_ACCEPTED = 1
+    STATUS_EXECUTING = 2
+    STATUS_CANCELING = 3
+    STATUS_SUCCEEDED = 4
+
+
+class GoalStatusArray:
+    def __init__(self, statuses=()):
+        self.status_list = [types.SimpleNamespace(status=s) for s in statuses]
+
+
+class CancelGoal:
+    class Request:
+        pass
+
+
+class FakeCancelClient:
+    def __init__(self):
+        self.calls = 0
+
+    def service_is_ready(self):
+        return True
+
+    def async_send_request(self, req):
+        self.calls += 1
 
 
 class PoseWithCovarianceStamped:
@@ -187,14 +245,18 @@ def install_stubs():
     module("rclpy.qos", DurabilityPolicy=types.SimpleNamespace(TRANSIENT_LOCAL=1),
            QoSProfile=lambda **kwargs: object(), qos_profile_sensor_data=object())
     module("rclpy.time", Time=Time)
+    module("action_msgs")
+    module("action_msgs.msg", GoalStatus=GoalStatus, GoalStatusArray=GoalStatusArray)
+    module("action_msgs.srv", CancelGoal=CancelGoal)
     module("geometry_msgs")
-    module("geometry_msgs.msg", PoseWithCovarianceStamped=PoseWithCovarianceStamped)
+    module("geometry_msgs.msg", PoseStamped=PoseStamped,
+           PoseWithCovarianceStamped=PoseWithCovarianceStamped, Twist=Twist)
     module("nav_msgs")
     module("nav_msgs.msg", OccupancyGrid=OccupancyGrid)
     module("sensor_msgs")
-    module("sensor_msgs.msg", LaserScan=LaserScan)
+    module("sensor_msgs.msg", BatteryState=BatteryState, LaserScan=LaserScan)
     module("std_msgs")
-    module("std_msgs.msg", String=String)
+    module("std_msgs.msg", Bool=Bool, Int32=Int32, String=String)
     module("tf2_ros", Buffer=Buffer, TransformException=TransformException,
            TransformListener=TransformListener)
 
@@ -233,10 +295,46 @@ def make_node():
     node.last_stamp = None
     node.retry_after = 0
     node.low_since = None
+    node.moving_low_since = None
     node.anchor = None
     node.verifying = False
     node.confirmations = 0
     node.generation = 0
+    node.prev_odom = None
+    node.prev_odom_stamp = None
+    node.stationary_since = None
+    node.recovery_state = "IDLE"
+    node.controlling_motion = False
+    node.rotate_steps_done = 0
+    node.rotate_start_yaw = 0.0
+    node.rotate_step_start_ns = 0
+    node.rotation_exhausted_odom = None
+    node.recover_confirmations = 0
+    node.accumulated_scans = []
+    node.nav_active = False
+    node.estop_active = False
+    node.battery_charging = False
+    node.is_docked = False
+    node.boot_time_ns = -200_000_000_000
+    node.last_goal_pose = None
+    node.resume_goal_pose = None
+    node.resumed_goal_stamp = None
+    node.stationary_linear_tol = 0.02
+    node.stationary_angular_tol = 0.05
+    node.stationary_hold_sec = 0.5
+    node.static_lost_sec = 2.0
+    node.moving_lost_score = 0.22
+    node.moving_lost_sec = 4.0
+    node.enable_stop_and_rotate = True
+    node.rotate_angular_speed = 0.25
+    node.rotate_step_deg = 60.0
+    node.rotate_max_steps = 6
+    node.rotation_unlock_dist = 0.5
+    node.rotate_cooldown_sec = 30.0
+    node.startup_grace_sec = 120.0
+    node.last_docked_pose_file = ""
+    node.prior_pose_min_score = 0.45
+    node.resume_goal_after_recovery = True
     node.base_frame = "base_footprint"
     node.odom_frame = "odom"
     node.map_topic = "/global_costmap/localization_map"
@@ -244,8 +342,13 @@ def make_node():
     node.map_messages = 0
     node.map_subscription = None
     node.lost_score = 0.32
-    node.confirm_score = 0.55
+    node.confirm_score = 0.45
+    node.recover_score = 0.45
+    node.recover_confirm_frames = 3
     node.publisher = Publisher()
+    node.cmd_vel_pub = Publisher()
+    node.goal_pub = Publisher()
+    node.nav_cancel_client = FakeCancelClient()
     node.published_stamp = None
     node.dock_state = None
     node.pause_dock_states = {"goto_dock_pose", "charging"}
@@ -452,6 +555,355 @@ class TestGlobalRelocalizationNode(unittest.TestCase):
         self.assertIsNone(node.last_stamp)
         self.assertEqual(len(node.scans), 0)
         self.assertFalse(node.publisher.messages)
+
+    def test_moving_transient_mismatch_never_searches_or_stops(self):
+        node = make_node()
+        # Drive at 0.3 m/s for 3.0s (< moving_lost_sec=4.0s): must not search or stop
+        for step in range(30):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.tf.odom = Transform(step * 0.03, 0.0, 0.0)
+            node.tf.map = Transform(DRIFT[0] + step * 0.03, DRIFT[1], DRIFT[2])
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+        node.worker.shutdown()
+        self.assertEqual(node.recovery_state, "IDLE")
+        self.assertFalse(node.publisher.messages)
+        self.assertFalse(node.cmd_vel_pub.messages)
+        self.assertEqual(node.nav_cancel_client.calls, 0)
+
+    def test_moving_persistent_drift_stops_recovers_and_resumes_goal(self):
+        node = make_node()
+        node.stationary_hold_sec = 0.5
+        node.moving_lost_sec = 2.0
+        node.on_goal_pose(PoseStamped(10.3, 8.76))
+        node.on_nav_status(GoalStatusArray([GoalStatus.STATUS_EXECUTING]))
+
+        x_odom = 0.0
+        published = False
+        for step in range(150):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            if node.recovery_state == "IDLE" and not published:
+                x_odom += 0.03  # 0.3 m/s moving
+            node.tf.odom = Transform(x_odom, 0.0, 0.0)
+            if published:
+                node.tf.map = Transform(*TRUTH)
+            else:
+                node.tf.map = Transform(DRIFT[0] + x_odom, DRIFT[1], DRIFT[2])
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+            if node.future is not None:
+                node.future.result()
+            if node.publisher.messages and not published:
+                published = True
+        node.worker.shutdown()
+        self.assertEqual(node.nav_cancel_client.calls, 1)
+        self.assertTrue(published)
+        self.assertEqual(len(node.goal_pub.messages), 1)
+        self.assertAlmostEqual(node.goal_pub.messages[0].pose.position.x, 10.3)
+        self.assertAlmostEqual(node.goal_pub.messages[0].pose.position.y, 8.76)
+
+    def test_static_no_match_rotates_and_rescans_when_settled(self):
+        class RotateThenMatch(Matcher):
+            def __init__(self):
+                self.calls = 0
+
+            def match(self, points):
+                self.calls += 1
+                return None if self.calls == 1 else TRUTH
+
+        node = make_node()
+        node.matcher = RotateThenMatch()
+        node.stationary_hold_sec = 0.4
+        node.rotate_step_deg = 60.0
+        yaw = 0.0
+        published = False
+        for step in range(180):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            if node.recovery_state == "ROTATING":
+                yaw += 0.15  # simulate rotation
+            node.tf.odom = Transform(0.0, 0.0, yaw)
+            node.tf.map = Transform(*TRUTH) if published else Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+            if node.future is not None:
+                node.future.result()
+            if node.publisher.messages and not published:
+                published = True
+        node.worker.shutdown()
+        self.assertGreaterEqual(node.matcher.calls, 2)
+        self.assertTrue(any(m.angular.z > 0.0 for m in node.cmd_vel_pub.messages))
+        self.assertTrue(published)
+
+    def test_rotation_exhaustion_enters_cooldown_and_stops(self):
+        class AlwaysNoneMatcher(Matcher):
+            def match(self, points):
+                return None
+
+        node = make_node()
+        node.matcher = AlwaysNoneMatcher()
+        node.stationary_hold_sec = 0.2
+        node.rotate_max_steps = 2
+        node.rotate_step_deg = 60.0
+        yaw = 0.0
+        for step in range(120):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            if node.recovery_state == "ROTATING":
+                yaw += 0.2
+            node.tf.odom = Transform(0.0, 0.0, yaw)
+            node.tf.map = Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+            if node.future is not None:
+                node.future.result()
+        self.assertEqual(node.recovery_state, "IDLE")
+        self.assertFalse(node.controlling_motion)
+        self.assertGreater(node.retry_after, node.clock.nanoseconds)
+        self.assertIsNotNone(node.rotation_exhausted_odom)
+        # Even after cooldown expires at the same spot, must NOT rotate again
+        rot_count_before = sum(1 for m in node.cmd_vel_pub.messages if m.angular.z > 0.0)
+        for step in range(120, 600):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.tf.odom = Transform(0.0, 0.0, yaw)
+            node.tf.map = Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+            if node.future is not None:
+                node.future.result()
+        node.worker.shutdown()
+        rot_count_after = sum(1 for m in node.cmd_vel_pub.messages if m.angular.z > 0.0)
+        self.assertEqual(rot_count_after, rot_count_before)
+
+    def test_estop_and_docking_block_motion_and_search(self):
+        node = make_node()
+        node.on_estop(Int32(1))
+        for step in range(40):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+        node.worker.shutdown()
+        self.assertEqual(node.recovery_state, "IDLE")
+        self.assertFalse(node.publisher.messages)
+        self.assertFalse(node.cmd_vel_pub.messages)
+
+    def test_is_docked_blocks_rotation_even_when_full_charge_stops_current(self):
+        node = make_node()
+        node.dock_state = "undock"
+        node.on_battery_state(BatteryState(charge=0.0, current=0.0))
+        node.on_is_docked(Bool(True))
+        for step in range(60):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+        node.worker.shutdown()
+        self.assertEqual(node.recovery_state, "IDLE")
+        self.assertFalse(node.publisher.messages)
+        self.assertFalse(node.cmd_vel_pub.messages)
+
+    def test_hysteresis_prevents_marginal_score_from_aborting_rotation(self):
+        class MarginalScoreMatcher(Matcher):
+            def __init__(self):
+                self.current_score = 0.25
+
+            def score(self, points, pose):
+                if math.hypot(pose[0] - TRUTH[0], pose[1] - TRUTH[1]) < 0.3:
+                    return 0.9
+                return self.current_score
+
+            def match(self, points):
+                return None
+
+        node = make_node()
+        node.matcher = MarginalScoreMatcher()
+        node.stationary_hold_sec = 0.2
+        node.rotate_max_steps = 3
+        node.rotate_step_deg = 60.0
+        yaw = 0.0
+        entered_rotating = False
+        for step in range(45):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            if node.recovery_state == "ROTATING":
+                entered_rotating = True
+                # Jitter score to 0.36 (> lost_score 0.32, but < recover_score 0.50)
+                node.matcher.current_score = 0.36
+                yaw += 0.1
+            node.tf.odom = Transform(0.0, 0.0, yaw)
+            node.tf.map = Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+            if node.future is not None:
+                node.future.result()
+        self.assertTrue(entered_rotating)
+        # Must NOT have prematurely reset to IDLE because score was only 0.36 (< 0.50)
+        self.assertNotEqual(node.recovery_state, "IDLE")
+        # Now genuinely recover (>= 0.50 for 3 consecutive frames)
+        node.matcher.current_score = 0.58
+        for step in range(45, 50):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.tf.odom = Transform(0.0, 0.0, yaw)
+            node.tf.map = Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+        node.worker.shutdown()
+        self.assertEqual(node.recovery_state, "IDLE")
+        self.assertFalse(node.controlling_motion)
+
+    def test_rotation_accumulates_multi_view_points_and_matches(self):
+        class MultiViewMatcher(Matcher):
+            def __init__(self):
+                self.seen_counts = []
+
+            def match(self, points):
+                self.seen_counts.append(len(points))
+                # Succeed only once multi-view merged cloud has more distinct points than 1 view
+                if len(points) > 120:
+                    self.last_match_stats = {
+                        "reason": "ok",
+                        "best_score": 0.78,
+                        "top_competitor": 0.52,
+                        "margin": 0.26,
+                        "competitors": 0,
+                    }
+                    return TRUTH
+                self.last_match_stats = {
+                    "reason": "low_score",
+                    "best_score": 0.54,
+                    "top_competitor": 0.50,
+                    "margin": 0.04,
+                    "competitors": 3,
+                }
+                return None
+
+        node = make_node()
+        node.matcher = MultiViewMatcher()
+        node.stationary_hold_sec = 0.2
+        node.rotate_max_steps = 3
+        node.rotate_step_deg = 60.0
+        yaw = 0.0
+        published = False
+        for step in range(120):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            if node.recovery_state == "ROTATING":
+                yaw += 0.25
+            node.tf.odom = Transform(0.0, 0.0, yaw)
+            if not published:
+                node.tf.map = Transform(*DRIFT)
+            # Simulate narrow 120-degree front FOV scan (other rays out of range)
+            ranges = [5.0 if (i < 60 or i >= 300) else float("inf") for i in range(360)]
+            node.scans.append(LaserScan(seconds, ranges))
+            node.tick()
+            if node.future is not None:
+                node.future.result()
+            if node.publisher.messages and not published:
+                published = True
+                node.tf.map = Transform(*TRUTH)
+        node.worker.shutdown()
+        self.assertTrue(published)
+        self.assertGreaterEqual(len(node.matcher.seen_counts), 2)
+        self.assertGreater(max(node.matcher.seen_counts), node.matcher.seen_counts[0])
+
+    def test_multi_view_falls_back_to_single_scan_if_merged_fails(self):
+        class SingleFallbackMatcher(Matcher):
+            def __init__(self):
+                self.calls = 0
+
+            def match(self, points):
+                self.calls += 1
+                # Reject merged cloud (>20 points), accept single cloud (<=20 points)
+                if len(points) > 20:
+                    self.last_match_stats = {"reason": "low_score", "best_score": 0.40}
+                    return None
+                self.last_match_stats = {"reason": "ok", "best_score": 0.72}
+                return TRUTH
+
+        node = make_node()
+        node.matcher = SingleFallbackMatcher()
+        single = np.array([[float(i), 1.0] for i in range(10)])
+        merged = np.array([[float(i), 1.0] for i in range(40)])
+        pose, mode, views, stats = node._run_match(single, merged, 2)
+        node.worker.shutdown()
+        self.assertEqual(pose, TRUTH)
+        self.assertEqual(mode, "single_fallback")
+        self.assertEqual(views, 1)
+        self.assertEqual(node.matcher.calls, 2)
+        self.assertEqual(stats.get("reason"), "ok")
+
+    def test_accumulated_scans_capped_at_three_views(self):
+        node = make_node()
+        pts = np.array([[1.0, 0.0], [2.0, 0.5]])
+        for i in range(5):
+            node.last_stamp = (i + 1) * 1_000_000_000
+            node.submit_static_search(pts, (0.0, 0.0, i * 1.0), node.last_stamp)
+            node.future.result()
+        node.worker.shutdown()
+        self.assertEqual(len(node.accumulated_scans), 3)
+        self.assertAlmostEqual(node.accumulated_scans[0][0][2], 2.0)
+        self.assertAlmostEqual(node.accumulated_scans[-1][0][2], 4.0)
+
+    def test_startup_grace_120s_blocks_rotation_after_boot(self):
+        class AlwaysNoneMatcher(Matcher):
+            def match(self, points):
+                return None
+
+        node = make_node()
+        node.matcher = AlwaysNoneMatcher()
+        node.boot_time_ns = 0
+        node.startup_grace_sec = 120.0
+        for step in range(50):
+            seconds = step * 0.5  # up to 25s (< 120s grace)
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.tf.map = Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+            if node.future is not None:
+                node.future.result()
+        node.worker.shutdown()
+        self.assertEqual(node.recovery_state, "IDLE")
+        self.assertFalse(any(m.angular.z != 0.0 for m in node.cmd_vel_pub.messages))
+
+    def test_prior_dock_pose_matches_zero_motion_before_global_search(self):
+        import json, tempfile, os
+
+        class PriorLocalMatcher(Matcher):
+            def __init__(self):
+                self.global_calls = 0
+                self.local_calls = 0
+
+            def match(self, points):
+                self.global_calls += 1
+                return None
+
+            def match_local(self, points, center_pose, xy_radius=0.35, yaw_radius_deg=20.0, min_score=0.45):
+                self.local_calls += 1
+                return (TRUTH[0], TRUTH[1], TRUTH[2], 0.62)
+
+        fd, path = tempfile.mkstemp(suffix=".json")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"x": TRUTH[0], "y": TRUTH[1], "yaw": TRUTH[2], "db_x": 0.0, "db_y": 0.0}, f)
+            node = make_node()
+            node.matcher = PriorLocalMatcher()
+            node.last_docked_pose_file = path
+            single = np.array([[1.0, 0.0], [2.0, 1.0]])
+            pose, mode, views, stats = node._run_match(single, None, 1, current_quality=0.05)
+            node.worker.shutdown()
+            self.assertEqual(pose, TRUTH)
+            self.assertEqual(mode, "prior_dock")
+            self.assertEqual(views, 1)
+            self.assertEqual(node.matcher.local_calls, 1)
+            self.assertEqual(node.matcher.global_calls, 0)
+            self.assertEqual(stats.get("reason"), "ok_prior_dock")
+        finally:
+            os.unlink(path)
 
 
 if __name__ == "__main__":

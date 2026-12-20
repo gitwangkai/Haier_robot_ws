@@ -130,11 +130,11 @@ controller_server:
       movement_time_allowance: 8.0
 
     general_goal_checker:
-      stateful: true
+      stateful: false
       plugin: "nav2_controller::SimpleGoalChecker"
-      # [短距离目标优化] MPPI 噪声采样下 0.08/0.15 过紧，易在目标附近反复重试
-      xy_goal_tolerance: 0.15
-      yaw_goal_tolerance: 0.20
+      # 关闭 stateful 防止旋转时定位跳偏误报到达；配合 PurePursuitShim 精准接近
+      xy_goal_tolerance: 0.10
+      yaw_goal_tolerance: 0.18
 
     FollowPath:
       # [短距离目标优化] PurePursuitShimController 包装 MPPI：
@@ -212,7 +212,7 @@ controller_server:
       wz_std: 0.40
 
       prune_distance: 1.5
-      transform_tolerance: 0.2
+      transform_tolerance: 0.3
       visualize: true
       reset_period: 1.0
 
@@ -303,7 +303,7 @@ local_costmap:
       global_frame: odom
       robot_base_frame: base_footprint
       use_sim_time: true
-      transform_tolerance: 0.1
+      transform_tolerance: 0.3
       rolling_window: true
       width: 5
       height: 5
@@ -759,7 +759,7 @@ smoother_server:
     costmap_topic: global_costmap/costmap_raw
     footprint_topic: global_costmap/published_footprint
     robot_base_frame: base_footprint
-    transform_tolerance: 0.1
+    transform_tolerance: 0.3
     smoother_plugins: ["simple_smoother"]
     simple_smoother:
       plugin: "nav2_smoother::SimpleSmoother"

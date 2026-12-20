@@ -1,5 +1,5 @@
-version: "v1.0.62"
-commit: "baf7508315ee5858e623dc6c88bf0a4e9f096070"
-branch_or_tag: "v1.0.62"
+version: "v1.0.65"
+commit: "0a46bc6"
+branch_or_tag: "v1.0.65"
 description: |
-  修改启动时间为45秒来适配机械臂固件
+  优化纯激光回充与park_hold锁轮保充、在桩/脱桩双模重定位及Nav2恢复策略

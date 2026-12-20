@@ -150,8 +150,9 @@ auto_docking_server:
 
     # “车漂移 vs 桩被挪”多帧激光-地图双位姿比对保护参数
     reloc_verify_with_scan_map: true        # 开启内存双位姿墙壁比对校验（防桩被搬动时改坏地图定位）
-    reloc_lost_score_threshold: 0.15        # 当前位姿判定为“彻底迷失”的精细匹配度上限 (0.0~1.0)
-    reloc_min_candidate_score: 0.14         # 桩反推候选位姿的最低墙壁匹配合格线（工位杂物场景实测正常分~0.22，取其60%）
+    reloc_lost_score_threshold: 0.15        # 当前位姿判定为“迷失”的精细匹配度上限 (配合 Path A S_cand > S_curr + 0.01 防误拉偏)
+    reloc_min_candidate_score: 0.14         # 脱桩空闲(Stage1B)/对桩(Stage2)的严格墙壁匹配合格线
+    reloc_ondock_min_candidate_score: 0.07  # 在桩(Stage1A-OnDock / Stage3-Docked)使用的低门槛（适配靠桩窄视野0.09~0.13基准）
     reloc_min_score_gain: 0.08              # 未迷失时确认“车漂移”所需的最小墙壁匹配度净提升 (+8%，保守防误改)
     reloc_scan_eval_frames: 3               # 参与双位姿墙壁比对的连续激光帧数（取中位数+多数通过，防单帧遮挡误差）
 
