@@ -147,7 +147,7 @@ controller_server:
       primary_controller: "nav2_mppi_controller::MPPIController"
       goal_distance_threshold: 0.6
 
-      pp_desired_linear_vel: 0.35        # 纯跟踪期望线速度（短距离低速接近）
+      pp_desired_linear_vel: 0.50        # 纯跟踪期望线速度（短距离接近，衔接 MPPI 0.60 m/s）
       pp_min_lookahead_dist: 0.35       # 最小前视距离
       pp_lookahead_gain: 2.0            # 前视距离 = max(min_lookahead, gain*当前速度)
       pp_max_angular_vel: 1.0           # 与 MPPI wz_max 一致
