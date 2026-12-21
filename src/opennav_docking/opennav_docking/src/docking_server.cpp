@@ -18,6 +18,7 @@
 #include "opennav_docking/charging_hold_policy.hpp"
 #include "opennav_docking/charge_confirmation.hpp"
 #include "opennav_docking/docking_server.hpp"
+#include "opennav_docking/near_dock_policy.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.h"
@@ -72,6 +73,11 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("pre_dock_max_angle_deg", 10.0);
   declare_parameter("pre_dock_max_lateral_offset", 0.10);
   declare_parameter("skip_staging_on_live_detection_dist", 2.40);
+  declare_parameter("near_dock_escape_trigger_dist", near_dock::kPreRotateMaxD);
+  declare_parameter("near_dock_escape_target_dist", near_dock::kPreRotateTargetD);
+  declare_parameter("near_dock_no_nav_radius", near_dock::kNearFieldMaxD);
+  declare_parameter("near_dock_pullback_target_dist", near_dock::kPullbackTargetD);
+  declare_parameter("near_dock_max_lateral_offset", near_dock::kNearCorridorMaxLateral);
 }
 
 nav2_util::CallbackReturn
@@ -188,6 +194,33 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   get_parameter("pre_dock_max_angle_deg", pre_dock_max_angle_deg_);
   get_parameter("pre_dock_max_lateral_offset", pre_dock_max_lateral_offset_);
   get_parameter("skip_staging_on_live_detection_dist", skip_staging_on_live_detection_dist_);
+
+  near_dock::Config loaded_near_dock_cfg;
+  get_parameter("near_dock_escape_trigger_dist", loaded_near_dock_cfg.escape_trigger_dist);
+  get_parameter("near_dock_escape_target_dist", loaded_near_dock_cfg.escape_target_dist);
+  get_parameter("near_dock_no_nav_radius", loaded_near_dock_cfg.no_nav_radius);
+  get_parameter("near_dock_pullback_target_dist", loaded_near_dock_cfg.pullback_target_dist);
+  get_parameter("near_dock_max_lateral_offset", loaded_near_dock_cfg.max_lateral_offset);
+  const char * near_dock_err = nullptr;
+  if (near_dock::isValidConfig(loaded_near_dock_cfg, &near_dock_err)) {
+    near_dock_cfg_ = loaded_near_dock_cfg;
+  } else {
+    RCLCPP_WARN(
+      get_logger(),
+      "Invalid near_dock_* parameters (%s); falling back to safe defaults",
+      near_dock_err != nullptr ? near_dock_err : "unknown");
+    near_dock_cfg_ = near_dock::Config{};
+  }
+
+  RCLCPP_INFO(
+    get_logger(),
+    "Near-dock escape policy: trigger=%.2fm, target=%.2fm, no_nav_radius=%.2fm, "
+    "pullback_target=%.2fm, max_lateral=%.2fm",
+    near_dock_cfg_.escape_trigger_dist,
+    near_dock_cfg_.escape_target_dist,
+    near_dock_cfg_.no_nav_radius,
+    near_dock_cfg_.pullback_target_dist,
+    near_dock_cfg_.max_lateral_offset);
 
   RCLCPP_INFO(
     get_logger(),
@@ -555,6 +588,79 @@ void DockingServer::dockRobot()
       return;
     }
 
+    // 近桩防卡膨胀层与防雷达盲区保护：若起始紧贴充电桩 (D < 0.36m, |y| <= 0.35m)
+    // - 背对充电桩（例如触片刚微脱桩）：严禁就地 180° 旋转，先直线前移脱离桩体膨胀区再转向识别；
+    // - 面向充电桩（例如落入反光条近场盲区）：先直线后撤至安全视距再进行识别与对准。
+    if (!has_navigated_to_staging) {
+      geometry_msgs::msg::PoseStamped pre_dock_in_fixed = dock_pose;
+      pre_dock_in_fixed.header.stamp = rclcpp::Time(0);
+      bool pre_tf_ok = true;
+      try {
+        tf2_buffer_->transform(pre_dock_in_fixed, pre_dock_in_fixed, fixed_frame_);
+      } catch (const tf2::TransformException & ex) {
+        pre_tf_ok = false;
+        RCLCPP_WARN(
+          get_logger(),
+          "[Pre-Dock Near-Escape] TF error transforming dock_pose: %s", ex.what());
+      }
+
+      if (pre_tf_ok) {
+        const auto pre_robot_pose = getRobotPoseInFrame(fixed_frame_);
+        const auto pre_rel = near_dock::computeDockRelativePose(
+          pre_robot_pose.pose.position.x,
+          pre_robot_pose.pose.position.y,
+          tf2::getYaw(pre_robot_pose.pose.orientation),
+          pre_dock_in_fixed.pose.position.x,
+          pre_dock_in_fixed.pose.position.y,
+          tf2::getYaw(pre_dock_in_fixed.pose.orientation));
+        const auto pre_escape = near_dock::planPreRotationEscape(pre_rel, near_dock_cfg_);
+
+        if (pre_escape.action == near_dock::PreRotateAction::DRIVE_FORWARD_AWAY) {
+          RCLCPP_INFO(
+            get_logger(),
+            "[Pre-Dock Near-Escape] 机器人紧贴充电桩且背对桩体 (D=%.3fm, y=%.1fcm, away_err=%.1f deg)，"
+            "先严格直线前移 %.2fm 脱离膨胀区后再转向面桩识别...",
+            pre_rel.D, pre_rel.y_dock * 100.0, pre_rel.away_err_rad * 180.0 / M_PI,
+            pre_escape.distance_m);
+          publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
+          requireMotionAllowed();
+          if (!backOffFromDock(pre_escape.distance_m)) {
+            if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+              checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+            {
+              publishZeroVelocity();
+              docking_action_server_->terminate_all(result);
+              return;
+            }
+          }
+          if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+            return;
+          }
+        } else if (pre_escape.action == near_dock::PreRotateAction::BACK_AWAY_FACING) {
+          RCLCPP_INFO(
+            get_logger(),
+            "[Pre-Dock Near-Escape] 机器人紧贴充电桩且面向桩体 (D=%.3fm, y=%.1fcm, toward_err=%.1f deg)，"
+            "先直线后撤 %.2fm 脱离雷达近场盲区与膨胀区...",
+            pre_rel.D, pre_rel.y_dock * 100.0, pre_rel.toward_err_rad * 180.0 / M_PI,
+            pre_escape.distance_m);
+          publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
+          requireMotionAllowed();
+          if (!backAwayFromDockFacing(pre_escape.distance_m)) {
+            if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+              checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+            {
+              publishZeroVelocity();
+              docking_action_server_->terminate_all(result);
+              return;
+            }
+          }
+          if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+            return;
+          }
+        }
+      }
+    }
+
     publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
     RCLCPP_INFO(get_logger(), "Executing in-place rotation to face towards dock for LiDAR recognition...");
     rotateFacingDock(dock_pose);
@@ -640,13 +746,14 @@ void DockingServer::dockRobot()
     // Direct docking criteria (情况1：脱桩后在可接受范围内直接 180° 原地转回对桩倒车入库，不调整位置，不向外移动):
     // 1. 横偏在可接受范围内: |y_dock| <= 0.08m (8cm，充电桩喇叭口导向裕度为 ±12cm)
     // 2. 面向桩识别偏角在合理正面视场内: |e_theta| <= 15.0 deg (注意 rotateToDock 会原地 180° 严格对正桩法线清零偏角)
-    // 3. 距离在安全原地旋转与倒车范围内: D 处于 [0.25m, 0.70m] (S01 底盘半径 0.225m，旋转安全半径充裕)
+    // 3. 距离在安全原地旋转与倒车范围内: D 处于 [0.36m, 0.70m] (避开 <0.36m 贴桩旋转刮碰区，保留脱桩后 0.635m 直连快通道)
     const double direct_dock_lat_tol = std::max(align_lateral_tolerance_, 0.080);
     const double direct_dock_ang_tol_deg = 15.0;
 
     const bool direct_dock_lateral_ok = (lateral_err_m <= direct_dock_lat_tol);
     const bool direct_dock_angular_ok = (heading_err_deg <= direct_dock_ang_tol_deg);
-    const bool direct_dock_dist_ok = (D >= 0.25 && D <= 0.70);
+    const bool direct_dock_dist_ok =
+      (D >= near_dock::kDirectDockMinD && D <= near_dock::kDirectDockMaxD);
 
     const bool can_direct_dock =
       (dock_tf_ok && direct_dock_lateral_ok && direct_dock_angular_ok && direct_dock_dist_ok);
@@ -753,39 +860,76 @@ void DockingServer::dockRobot()
         "[Position Adjust] 转向识别检测到位姿相差较大 (D=%.3fm, e_y=%.3fm (%.1fcm), e_theta=%.2f deg)，先调整机器人位置...",
         D, y_dock, y_dock * 100.0, heading_err_deg);
 
-      // 如果机器人贴桩过近 (<0.25m)，在保持当前对准朝向下轻微笔直后退以提供调头与纠偏安全半径
-      if (dock_tf_ok && D < 0.25) {
-        const double gentle_pullback = std::clamp(0.38 - D, 0.10, 0.20);
+      const auto adjust_plan = near_dock::planPositionAdjust(
+        D, lateral_err_m, dock_tf_ok, has_navigated_to_staging,
+        goal->navigate_to_staging_pose, near_dock_cfg_);
+
+      if (adjust_plan.action == near_dock::PositionAdjustAction::BACK_AWAY_NEAR_DOCK) {
+        // 无论 dock_tf_ok 真假，处于近桩膨胀区 (< near_dock_no_nav_radius) 内严禁调用 Nav2 原地掉头，
+        // 改为保持面桩朝向直线后撤至安全视距后重新面向充电桩识别！
         RCLCPP_INFO(
           get_logger(),
-          "[Position Adjust] 机器人距桩过近 (D=%.3fm < 0.25m)，笔直微退 %.2fm 预留安全半径...",
-          D, gentle_pullback);
-        backAwayFromDockFacing(gentle_pullback);
+          "[Position Adjust] 机器人处于近桩膨胀区 (D=%.3fm < %.2fm, e_y=%.3fm, tf_ok=%s)，"
+          "跳过 Nav2 预备点导航，面桩直线后撤 %.2fm 拉开安全视距...",
+          D, near_dock_cfg_.no_nav_radius, y_dock, dock_tf_ok ? "true" : "false",
+          adjust_plan.pullback_m);
+        if (!backAwayFromDockFacing(adjust_plan.pullback_m)) {
+          if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+            checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+          {
+            publishZeroVelocity();
+            docking_action_server_->terminate_all(result);
+            return;
+          }
+        }
+        if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+          return;
+        }
         rotateFacingDock(dock_pose);
-      } else if (!dock_tf_ok || D > 1.30 || lateral_err_m > 0.35) {
-        // 距离过远或横偏巨大时，首次优先启动全局导航前往预设点位
-        if (!has_navigated_to_staging && goal->navigate_to_staging_pose) {
+      } else if (
+        adjust_plan.action == near_dock::PositionAdjustAction::NAV_TO_STAGING ||
+        adjust_plan.action == near_dock::PositionAdjustAction::BACK_AWAY_THEN_NAV_TO_STAGING)
+      {
+        if (adjust_plan.action == near_dock::PositionAdjustAction::BACK_AWAY_THEN_NAV_TO_STAGING) {
+          RCLCPP_INFO(
+            get_logger(),
+            "[Position Adjust] 机器人贴近墙/桩膨胀区且横偏较大 (D=%.3fm, e_y=%.3fm)，"
+            "先面桩直线后撤 %.2fm 脱离膨胀区，再启动全局导航前往预设点位 (~0.85m)...",
+            D, y_dock, adjust_plan.pullback_m);
+          if (!backAwayFromDockFacing(adjust_plan.pullback_m)) {
+            if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+              checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+            {
+              publishZeroVelocity();
+              docking_action_server_->terminate_all(result);
+              return;
+            }
+          }
+          if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+            return;
+          }
+        } else {
           RCLCPP_INFO(
             get_logger(),
             "[Position Adjust] 距离或横偏过大 (D=%.3fm, e_y=%.3fm)，启动全局导航前往预设点位 (~0.85m)...",
             D, y_dock);
-          std::function<bool()> isPreempted = [this]() {
-            return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
-                   checkAndWarnIfPreempted<DockRobot>(docking_action_server_, "dock_robot");
-          };
-          try {
-            navigator_->goToPose(
-              initial_staging_pose,
-              rclcpp::Duration::from_seconds(goal->max_staging_time),
-              isPreempted);
-            has_navigated_to_staging = true;
-            rotateFacingDock(dock_pose);
-          } catch (const opennav_docking_core::FailedToStage & ex) {
-            RCLCPP_WARN(get_logger(), "[Position Adjust] 全局导航失败 (%s)，降级为后撤调整...", ex.what());
-            const double backup_needed = std::clamp(0.85 - D, 0.35, 0.55);
-            backAwayFromDockFacing(backup_needed);
-            rotateFacingDock(dock_pose);
-          }
+        }
+        std::function<bool()> isPreempted = [this]() {
+          return checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
+                 checkAndWarnIfPreempted<DockRobot>(docking_action_server_, "dock_robot");
+        };
+        try {
+          navigator_->goToPose(
+            initial_staging_pose,
+            rclcpp::Duration::from_seconds(goal->max_staging_time),
+            isPreempted);
+          has_navigated_to_staging = true;
+          rotateFacingDock(dock_pose);
+        } catch (const opennav_docking_core::FailedToStage & ex) {
+          RCLCPP_WARN(get_logger(), "[Position Adjust] 全局导航失败 (%s)，降级为后撤调整...", ex.what());
+          const double backup_needed = std::clamp(0.85 - std::max(D, 0.0), 0.35, 0.55);
+          backAwayFromDockFacing(backup_needed);
+          rotateFacingDock(dock_pose);
         }
       }
     }
@@ -842,7 +986,33 @@ void DockingServer::dockRobot()
         }
 
         if (attempt < max_dock_attempts) {
-          if (!has_navigated_to_staging) {
+          bool retry_pose_valid = true;
+          double retry_D = 0.0;
+          double retry_lateral = 0.0;
+          try {
+            geometry_msgs::msg::PoseStamped retry_dock_in_fixed = dock_pose;
+            retry_dock_in_fixed.header.stamp = rclcpp::Time(0);
+            tf2_buffer_->transform(retry_dock_in_fixed, retry_dock_in_fixed, fixed_frame_);
+            const auto retry_robot_pose = getRobotPoseInFrame(fixed_frame_);
+            const auto retry_rel = near_dock::computeDockRelativePose(
+              retry_robot_pose.pose.position.x,
+              retry_robot_pose.pose.position.y,
+              tf2::getYaw(retry_robot_pose.pose.orientation),
+              retry_dock_in_fixed.pose.position.x,
+              retry_dock_in_fixed.pose.position.y,
+              tf2::getYaw(retry_dock_in_fixed.pose.orientation));
+            retry_D = retry_rel.D;
+            retry_lateral = std::fabs(retry_rel.y_dock);
+          } catch (const tf2::TransformException & ex) {
+            retry_pose_valid = false;
+            RCLCPP_WARN(get_logger(), "[Docking Retry] TF error evaluating retry pose: %s", ex.what());
+          }
+
+          const auto retry_plan = near_dock::planRetryRecovery(
+            retry_pose_valid, retry_D, retry_lateral,
+            has_navigated_to_staging, goal->navigate_to_staging_pose, near_dock_cfg_);
+
+          if (retry_plan.action == near_dock::RetryRecoveryAction::NAV_TO_STAGING) {
             RCLCPP_INFO(
               get_logger(),
               "[Docking Retry] 前向对准未收敛且未曾导航至预设点，首次触发全局导航前往预设点位 (~0.85m)...");
@@ -865,8 +1035,24 @@ void DockingServer::dockRobot()
           } else {
             RCLCPP_WARN(
               get_logger(),
-              "[Docking Retry] 预设点已尝试过，后续第 2 次及以后重试执行后退调整: 后撤 0.45m 并重新对准朝向...");
-            backAwayFromDockFacing(0.45);
+              "[Docking Retry] %s (D=%.3fm, |e_y|=%.3fm)，执行面桩直线后撤 %.2fm 并重新对准朝向...",
+              (retry_pose_valid && retry_D < near_dock_cfg_.no_nav_radius)
+                ? "当前处于近桩膨胀区，跳过 Nav2 预备点导航避免原地旋转卡死"
+                : "预设点已尝试过或未启用，执行后退调整",
+              retry_D, retry_lateral, retry_plan.pullback_m);
+            if (!backAwayFromDockFacing(retry_plan.pullback_m)) {
+              if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot") ||
+                checkAndWarnIfPreempted(docking_action_server_, "dock_robot"))
+              {
+                if (pile_opened) closePile();
+                publishZeroVelocity();
+                docking_action_server_->terminate_all(result);
+                return;
+              }
+            }
+            if (checkTotalTimeoutAbort() || checkLowBatteryAbort()) {
+              return;
+            }
             rotateFacingDock(dock_pose);
           }
           continue;
@@ -2505,6 +2691,8 @@ DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramete
   }
   // Validate the whole batch before applying any item, so a rejected update
   // cannot leave a partially changed local parameter cache.
+  near_dock::Config candidate_near_dock_cfg = near_dock_cfg_;
+  bool near_dock_cfg_touched = false;
   for (const auto & parameter : parameters) {
     if (parameter.get_type() == ParameterType::PARAMETER_DOUBLE) {
       const auto & name = parameter.get_name();
@@ -2517,6 +2705,30 @@ DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramete
         result.reason = "Nonfinite parameter or nonpositive safety timeout/distance/frequency";
         return result;
       }
+      if (name == "near_dock_escape_trigger_dist") {
+        candidate_near_dock_cfg.escape_trigger_dist = value;
+        near_dock_cfg_touched = true;
+      } else if (name == "near_dock_escape_target_dist") {
+        candidate_near_dock_cfg.escape_target_dist = value;
+        near_dock_cfg_touched = true;
+      } else if (name == "near_dock_no_nav_radius") {
+        candidate_near_dock_cfg.no_nav_radius = value;
+        near_dock_cfg_touched = true;
+      } else if (name == "near_dock_pullback_target_dist") {
+        candidate_near_dock_cfg.pullback_target_dist = value;
+        near_dock_cfg_touched = true;
+      } else if (name == "near_dock_max_lateral_offset") {
+        candidate_near_dock_cfg.max_lateral_offset = value;
+        near_dock_cfg_touched = true;
+      }
+    }
+  }
+  if (near_dock_cfg_touched) {
+    const char * near_dock_reason = nullptr;
+    if (!near_dock::isValidConfig(candidate_near_dock_cfg, &near_dock_reason)) {
+      result.successful = false;
+      result.reason = near_dock_reason != nullptr ? near_dock_reason : "Invalid near_dock_* parameters";
+      return result;
     }
   }
   for (auto parameter : parameters) {
@@ -2568,6 +2780,13 @@ DockingServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramete
         dock_charging_holding_timeout_ = parameter.as_double();
       } else if (name == "skip_staging_on_live_detection_dist") {
         skip_staging_on_live_detection_dist_ = std::max(0.0, parameter.as_double());
+      } else if (name == "near_dock_escape_trigger_dist" ||
+        name == "near_dock_escape_target_dist" ||
+        name == "near_dock_no_nav_radius" ||
+        name == "near_dock_pullback_target_dist" ||
+        name == "near_dock_max_lateral_offset")
+      {
+        near_dock_cfg_ = candidate_near_dock_cfg;
       }
     } else if (type == ParameterType::PARAMETER_BOOL) {
       if (name == "dock_charging_holding_enable") {

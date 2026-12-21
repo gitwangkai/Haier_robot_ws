@@ -63,7 +63,7 @@ POSE_GRAPH.constraint_builder.min_score = 0.65  -- 平衡局部拉回能力与�
 POSE_GRAPH.constraint_builder.global_localization_min_score = 0.72  -- 拒绝长走廊60%假高分，同时保留真重定位能力
 POSE_GRAPH.constraint_builder.sampling_ratio = 0.25  -- 提高局部约束密度，及时把偏差拉回墙面
 POSE_GRAPH.constraint_builder.max_constraint_distance = 5.0  -- 仅在局部邻域纠偏，防跨走廊误抓
-POSE_GRAPH.global_sampling_ratio = 0.0  -- 关闭自带全局随机采样，由 global_relocalization 统一接管
+POSE_GRAPH.global_sampling_ratio = 0.003  -- 恢复低频高门槛(0.72)全局重定位兜底，兼顾走动过转角自动吸回与在桩静止零刷帧
 POSE_GRAPH.global_constraint_search_after_n_seconds = 15.
 
 -- 优化问题参数（下调odom死拽权重，让真墙面约束能轻松把偏移拉正）

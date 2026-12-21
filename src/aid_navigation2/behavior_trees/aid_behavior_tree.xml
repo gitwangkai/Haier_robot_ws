@@ -35,8 +35,18 @@
             <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
             <ComputePathToPose name="ReplanAfterClearing" goal="{goal}" path="{path}" planner_id="GridBased"/>
           </Sequence>
-          <Wait name="WaitRecovery" wait_duration="1"/>
-          <BackUp name="BackUpRecovery" backup_dist="0.18" backup_speed="0.08"/>
+          <Sequence name="WaitAndReplan">
+            <Wait name="WaitRecovery" wait_duration="1"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Wait" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Wait" service_name="global_costmap/clear_entirely_global_costmap"/>
+            <ComputePathToPose name="ReplanAfterWait" goal="{goal}" path="{path}" planner_id="GridBased"/>
+          </Sequence>
+          <Sequence name="BackUpAndReplan">
+            <BackUp name="BackUpRecovery" backup_dist="0.18" backup_speed="0.08"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-BackUp" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-BackUp" service_name="global_costmap/clear_entirely_global_costmap"/>
+            <ComputePathToPose name="ReplanAfterBackUp" goal="{goal}" path="{path}" planner_id="GridBased"/>
+          </Sequence>
         </RoundRobin>
       </ReactiveFallback>
     </RecoveryNode>

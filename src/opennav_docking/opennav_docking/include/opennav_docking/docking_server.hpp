@@ -43,6 +43,7 @@
 #include "opennav_docking/battery_state_policy.hpp"
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "opennav_docking/hold_ownership.hpp"
+#include "opennav_docking/near_dock_policy.hpp"
 
 namespace opennav_docking
 {
@@ -302,6 +303,8 @@ protected:
   double pre_dock_max_lateral_offset_{0.10};
   // Bypass map-based Nav2 staging navigation when live LiDAR reflectors are already within this distance (m)
   double skip_staging_on_live_detection_dist_{2.40};
+  // Configurable near-dock escape & anti-inflation-lockup thresholds (热更新支持)
+  near_dock::Config near_dock_cfg_;
 
   // Configurable reverse docking approach speeds
   double dock_reverse_speed_fast_{0.08};

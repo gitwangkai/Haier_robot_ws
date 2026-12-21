@@ -26,9 +26,16 @@ docking_server:
     align_speed_fast: 0.14              # 前向对准最大巡航速度 (m/s，支持实时热更新)
     align_speed_slow: 0.04              # 前向近场收敛最低速度 (m/s，支持实时热更新)
     undock_speed: 0.10                  # 脱桩直线前进速度 (m/s，支持实时热更新)
-    pre_dock_max_angle_deg: 10.0        # Pre-dock 检查最大允许偏角 (度，默认 10.0 度，超标启动全局重规划)
-    pre_dock_max_lateral_offset: 0.10   # Pre-dock 检查最大允许横向偏差 (米，默认 0.10m / 10cm，超标启动全局重规划)
+    pre_dock_max_angle_deg: 10.0        # [旧日志项] 仅启动日志展示，未参与近桩分支判断
+    pre_dock_max_lateral_offset: 0.10   # [旧日志项] 仅启动日志展示，近桩通道横偏阈值请调下方 near_dock_max_lateral_offset
     skip_staging_on_live_detection_dist: 2.40  # 激光已在此距离(m)内锁住双反光条时跳过依赖 map 的 Nav2 预备点导航，直接本地激光回充 (支持热更新)
+
+    # --- 近桩防卡膨胀层与微脱桩直行脱困参数（均支持 ros2 param set /docking_server <参数名> <值> 运行时热更新） ---
+    near_dock_escape_trigger_dist: 0.36  # 转向面桩前触发“先直线脱出”的距桩上限 (m，D < 此值先拉出，0.0 关闭)
+    near_dock_escape_target_dist: 0.50   # 贴桩微脱桩直线拉出的目标距桩距离 (m，需 >= max(0.36, trigger + 0.05))
+    near_dock_no_nav_radius: 0.65        # 近桩禁调 Nav2 保护半径 (m，覆盖 local_costmap 0.60m 膨胀层)
+    near_dock_pullback_target_dist: 0.80 # 近桩面桩直退时的目标距桩距离 (m，需 >= near_dock_no_nav_radius)
+    near_dock_max_lateral_offset: 0.35   # 桩前正通道最大横偏 (m，超过即视为偏移过大，退离膨胀层后调 Nav2 调整)
     total_docking_timeout: 360.0
 
     # Backward docking approach velocity settings (可配置倒车对桩速度，均支持实时热更新)
@@ -150,8 +157,9 @@ auto_docking_server:
 
     # “车漂移 vs 桩被挪”多帧激光-地图双位姿比对保护参数
     reloc_verify_with_scan_map: true        # 开启内存双位姿墙壁比对校验（防桩被搬动时改坏地图定位）
-    reloc_lost_score_threshold: 0.15        # 当前位姿判定为“彻底迷失”的精细匹配度上限 (0.0~1.0)
-    reloc_min_candidate_score: 0.14         # 桩反推候选位姿的最低墙壁匹配合格线（工位杂物场景实测正常分~0.22，取其60%）
+    reloc_lost_score_threshold: 0.15        # 当前位姿判定为“迷失”的精细匹配度上限 (配合 Path A S_cand > S_curr + 0.01 防误拉偏)
+    reloc_min_candidate_score: 0.14         # 脱桩空闲(Stage1B)/对桩(Stage2)的严格墙壁匹配合格线
+    reloc_ondock_min_candidate_score: 0.07  # 在桩(Stage1A-OnDock / Stage3-Docked)使用的低门槛（适配靠桩窄视野0.09~0.13基准）
     reloc_min_score_gain: 0.08              # 未迷失时确认“车漂移”所需的最小墙壁匹配度净提升 (+8%，保守防误改)
     reloc_scan_eval_frames: 3               # 参与双位姿墙壁比对的连续激光帧数（取中位数+多数通过，防单帧遮挡误差）
 

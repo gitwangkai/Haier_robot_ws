@@ -31,7 +31,7 @@ echo "workspace=${WS}"
 echo "compiler=$(${CXX_BIN} --version 2>/dev/null | head -1)"
 
 # ------------------------------------------------------------------ C++ tests
-for policy_test in test_motion_safety test_charge_confirmation test_hold_ownership; do
+for policy_test in test_motion_safety test_charge_confirmation test_hold_ownership test_near_dock_policy; do
   if run_stage "compile:${policy_test}" \
     "${CXX_BIN}" -std=c++17 -Wall -Wextra -Werror \
     -I "${WS}/src/opennav_docking/opennav_docking/include" \

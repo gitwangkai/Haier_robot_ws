@@ -10,6 +10,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "rcl_interfaces/msg/set_parameters_result.hpp"
+#include "std_msgs/msg/bool.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
@@ -25,6 +26,7 @@
 #include <atomic>
 #include <cstdio>
 #include <deque>
+#include <fstream>
 #include <mutex>
 #include <cmath>
 #include <vector>
@@ -51,6 +53,7 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<double>("charging_threshold", 0.01);
     this->declare_parameter<double>("charging_undock_debounce_sec", 10.0);
     this->declare_parameter<int>("charging_undock_confirm_count", 10);
+    this->declare_parameter<double>("full_charge_hold_percentage", 0.90);
     this->declare_parameter<double>("rear_charging_contact_offset", 0.235);
     this->declare_parameter<std::string>("detected_dock_pose_topic", "detected_dock_pose");
 
@@ -62,7 +65,10 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<bool>("reloc_verify_with_scan_map", true);
     this->declare_parameter<double>("reloc_lost_score_threshold", 0.15);
     this->declare_parameter<double>("reloc_min_candidate_score", 0.14);
+    this->declare_parameter<double>("reloc_ondock_min_candidate_score", 0.07);
     this->declare_parameter<double>("reloc_min_score_gain", 0.08);
+    this->declare_parameter<std::string>(
+        "last_docked_pose_file", "/home/aidlux/.ros/s01_last_docked_pose.json");
     this->declare_parameter<double>("reloc_idle_xy_threshold", 0.25);
     this->declare_parameter<double>("reloc_idle_yaw_threshold_deg", 8.0);
     this->declare_parameter<double>("reloc_docking_xy_threshold", 0.08);
@@ -85,8 +91,12 @@ class DockServiceServer : public rclcpp::Node {
         0.0, this->get_parameter("charging_undock_debounce_sec").as_double());
     charging_undock_confirm_count_ = std::max(
         1, static_cast<int>(this->get_parameter("charging_undock_confirm_count").as_int()));
+    full_charge_hold_percentage_ = std::clamp(
+        this->get_parameter("full_charge_hold_percentage").as_double(), 0.50, 1.0);
     rear_charging_contact_offset_ = this->get_parameter("rear_charging_contact_offset").as_double();
     std::string detected_dock_pose_topic = this->get_parameter("detected_dock_pose_topic").as_string();
+    last_docked_pose_file_ = this->get_parameter("last_docked_pose_file").as_string();
+    loadLastDockedPoseFromDisk();
     loadRelocParams();
 
     // Register dynamic parameter callback so all relocalization params support ros2 param set
@@ -105,12 +115,10 @@ class DockServiceServer : public rclcpp::Node {
     battery_state_sub_ = this->create_subscription<sensor_msgs::msg::BatteryState>(
       "battery_state", 1,
       [this](const sensor_msgs::msg::BatteryState::SharedPtr state) {
-        static bool if_first_battery_state = true;
         is_charging_ = state->charge > charging_threshold_;
         
-        if(is_charging_ && if_first_battery_state) {
+        if (is_charging_) {
           is_docked_ = true;
-          if_first_battery_state = false;
         }
         const rclcpp::Time now_t = this->now();
         if (is_charging_) {
@@ -124,28 +132,52 @@ class DockServiceServer : public rclcpp::Node {
             current_status_ = "charging";
           }
         } else if (!is_charging_ && current_status_ == "charging") {
-          // Debounce charging -> undock to avoid transient BMS float/contact flicker
-          if (!has_non_charging_since_) {
-            non_charging_since_ = now_t;
-            has_non_charging_since_ = true;
-            non_charging_streak_ = 1;
-          } else {
-            ++non_charging_streak_;
-          }
-          const double non_charging_elapsed = (now_t - non_charging_since_).seconds();
-          if (non_charging_elapsed >= charging_undock_debounce_sec_ &&
-              non_charging_streak_ >= charging_undock_confirm_count_) {
-            RCLCPP_INFO(
-                this->get_logger(),
-                "Battery non-charging persisted for %.1fs (%d frames, charge=%.3f <= %.3f); "
-                "switching dock status charging -> undock",
-                non_charging_elapsed, non_charging_streak_,
-                state->charge, charging_threshold_);
-            current_status_ = "undock";
+          const double pct = (state->percentage > 1.0f)
+              ? (static_cast<double>(state->percentage) / 100.0)
+              : static_cast<double>(state->percentage);
+          const bool chassis_still = isChassisStationaryLocked(0.0);
+          if (is_docked_ && chassis_still && pct >= full_charge_hold_percentage_) {
+            // Physically docked, stationary, and full: keep 'charging' so downstream
+            // nodes (aging_control, global_relocalization) do not treat full-charge
+            // cutoff as undocked.
             non_charging_streak_ = 0;
             has_non_charging_since_ = false;
+            RCLCPP_INFO_THROTTLE(
+                this->get_logger(), *this->get_clock(), 60000,
+                "Full-charge hold on dock (pct=%.1f%% >= %.1f%%, is_docked=true, stationary); "
+                "keeping dock_state='charging'",
+                pct * 100.0, full_charge_hold_percentage_ * 100.0);
+          } else {
+            // Debounce charging -> undock to avoid transient BMS float/contact flicker
+            if (!has_non_charging_since_) {
+              non_charging_since_ = now_t;
+              has_non_charging_since_ = true;
+              non_charging_streak_ = 1;
+            } else {
+              ++non_charging_streak_;
+            }
+            const double non_charging_elapsed = (now_t - non_charging_since_).seconds();
+            if (non_charging_elapsed >= charging_undock_debounce_sec_ &&
+                non_charging_streak_ >= charging_undock_confirm_count_) {
+              RCLCPP_INFO(
+                  this->get_logger(),
+                  "Battery non-charging persisted for %.1fs (%d frames, charge=%.3f <= %.3f, pct=%.1f%%, still=%s); "
+                  "switching dock status charging -> undock",
+                  non_charging_elapsed, non_charging_streak_,
+                  state->charge, charging_threshold_, pct * 100.0,
+                  chassis_still ? "true" : "false");
+              current_status_ = "undock";
+              if (!chassis_still) {
+                is_docked_ = false;
+              }
+              non_charging_streak_ = 0;
+              has_non_charging_since_ = false;
+            }
           }
         } else if (!is_charging_) {
+          if (is_docked_ && !isChassisStationaryLocked(0.0)) {
+            is_docked_ = false;
+          }
           non_charging_streak_ = 0;
           has_non_charging_since_ = false;
         }
@@ -286,6 +318,8 @@ class DockServiceServer : public rclcpp::Node {
 
     status_publisher_ =
         this->create_publisher<std_msgs::msg::String>("dock_state", 10);
+    is_docked_publisher_ =
+        this->create_publisher<std_msgs::msg::Bool>("is_docked", 10);
     result_publisher_ =
         this->create_publisher<std_msgs::msg::String>("dock_result", 10);
     status_timer_ = this->create_wall_timer(
@@ -337,6 +371,8 @@ class DockServiceServer : public rclcpp::Node {
   double charging_threshold_ = 0.01;
   double charging_undock_debounce_sec_ = 10.0;
   int charging_undock_confirm_count_ = 10;
+  double full_charge_hold_percentage_ = 0.90;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr is_docked_publisher_;
   int non_charging_streak_ = 0;
   bool has_non_charging_since_ = false;
   rclcpp::Time non_charging_since_{0, 0, RCL_ROS_TIME};
@@ -365,6 +401,7 @@ class DockServiceServer : public rclcpp::Node {
     bool verify_with_scan_map{true};
     double lost_score_threshold{0.15};
     double min_candidate_score{0.14};
+    double ondock_min_candidate_score{0.07};
     double min_score_gain{0.08};
     double idle_xy_threshold{0.25};
     double idle_yaw_threshold_deg{8.0};
@@ -381,6 +418,94 @@ class DockServiceServer : public rclcpp::Node {
   };
 
   std::mutex reloc_cfg_mutex_;
+
+  struct PersistedDockPose {
+    bool valid{false};
+    dock_reloc::Pose2D robot_pose;
+    double db_dock_x{0.0};
+    double db_dock_y{0.0};
+  };
+  std::string last_docked_pose_file_{"/home/aidlux/.ros/s01_last_docked_pose.json"};
+  std::mutex last_docked_pose_mutex_;
+  PersistedDockPose last_docked_pose_;
+
+  void loadLastDockedPoseFromDisk() {
+    std::lock_guard<std::mutex> lock(last_docked_pose_mutex_);
+    std::ifstream ifs(last_docked_pose_file_);
+    if (!ifs.is_open()) {
+      return;
+    }
+    std::string content((std::istreambuf_iterator<char>(ifs)),
+                        std::istreambuf_iterator<char>());
+    double rx = 0.0, ry = 0.0, ryaw = 0.0, dx = 0.0, dy = 0.0;
+    if (std::sscanf(
+            content.c_str(),
+            "{\"x\":%lf,\"y\":%lf,\"yaw\":%lf,\"db_x\":%lf,\"db_y\":%lf}",
+            &rx, &ry, &ryaw, &dx, &dy) == 5 &&
+        std::isfinite(rx) && std::isfinite(ry) && std::isfinite(ryaw) &&
+        std::isfinite(dx) && std::isfinite(dy)) {
+      last_docked_pose_.robot_pose = {rx, ry, ryaw};
+      last_docked_pose_.db_dock_x = dx;
+      last_docked_pose_.db_dock_y = dy;
+      last_docked_pose_.valid = true;
+      RCLCPP_INFO(
+          this->get_logger(),
+          "[DockReloc] Loaded persisted last_docked_pose=(%.3f, %.3f, %.1fdeg) for db_dock=(%.3f, %.3f)",
+          rx, ry, ryaw * 180.0 / M_PI, dx, dy);
+    }
+  }
+
+  void saveLastDockedPose(const dock_reloc::Pose2D& robot_pose,
+                          const dock_reloc::Pose2D& db_dock) {
+    if (std::hypot(robot_pose.x - db_dock.x, robot_pose.y - db_dock.y) > 1.2) {
+      RCLCPP_WARN(
+          this->get_logger(),
+          "[DockReloc] Skip persisting last_docked_pose=(%.3f, %.3f): >1.2m from db_dock=(%.3f, %.3f)",
+          robot_pose.x, robot_pose.y, db_dock.x, db_dock.y);
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(last_docked_pose_mutex_);
+      last_docked_pose_.robot_pose = robot_pose;
+      last_docked_pose_.db_dock_x = db_dock.x;
+      last_docked_pose_.db_dock_y = db_dock.y;
+      last_docked_pose_.valid = true;
+    }
+    const std::string tmp_path = last_docked_pose_file_ + ".tmp";
+    std::ofstream ofs(tmp_path, std::ios::trunc);
+    if (!ofs.is_open()) {
+      RCLCPP_WARN(this->get_logger(),
+                  "[DockReloc] Failed to write %s", tmp_path.c_str());
+      return;
+    }
+    char buf[256];
+    std::snprintf(
+        buf, sizeof(buf),
+        "{\"x\":%.6f,\"y\":%.6f,\"yaw\":%.6f,\"db_x\":%.6f,\"db_y\":%.6f}\n",
+        robot_pose.x, robot_pose.y, robot_pose.yaw, db_dock.x, db_dock.y);
+    ofs << buf;
+    ofs.close();
+    std::rename(tmp_path.c_str(), last_docked_pose_file_.c_str());
+    RCLCPP_INFO(
+        this->get_logger(),
+        "[DockReloc] Persisted last_docked_pose=(%.3f, %.3f, %.1fdeg) to %s",
+        robot_pose.x, robot_pose.y, robot_pose.yaw * 180.0 / M_PI,
+        last_docked_pose_file_.c_str());
+  }
+
+  bool getMatchingLastDockedPose(const dock_reloc::Pose2D& db_dock,
+                                 dock_reloc::Pose2D& out_pose) {
+    std::lock_guard<std::mutex> lock(last_docked_pose_mutex_);
+    if (!last_docked_pose_.valid) {
+      return false;
+    }
+    if (std::hypot(last_docked_pose_.db_dock_x - db_dock.x,
+                   last_docked_pose_.db_dock_y - db_dock.y) > 1.0) {
+      return false;
+    }
+    out_pose = last_docked_pose_.robot_pose;
+    return true;
+  }
   RelocConfig reloc_cfg_;
   std::atomic<int> reloc_scan_eval_frames_{3};
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr dyn_params_cb_handle_;
@@ -423,6 +548,7 @@ class DockServiceServer : public rclcpp::Node {
   rclcpp::Time last_reloc_time_{0, 0, RCL_ROS_TIME};
   rclcpp::Time dock_succeeded_time_{0, 0, RCL_ROS_TIME};
   bool boot_on_dock_checked_{false};
+  bool boot_prior_checked_{false};
 
   void loadRelocParams() {
     std::lock_guard<std::mutex> lock(reloc_cfg_mutex_);
@@ -433,6 +559,7 @@ class DockServiceServer : public rclcpp::Node {
     reloc_cfg_.verify_with_scan_map = this->get_parameter("reloc_verify_with_scan_map").as_bool();
     reloc_cfg_.lost_score_threshold = this->get_parameter("reloc_lost_score_threshold").as_double();
     reloc_cfg_.min_candidate_score = this->get_parameter("reloc_min_candidate_score").as_double();
+    reloc_cfg_.ondock_min_candidate_score = this->get_parameter("reloc_ondock_min_candidate_score").as_double();
     reloc_cfg_.min_score_gain = this->get_parameter("reloc_min_score_gain").as_double();
     reloc_cfg_.idle_xy_threshold = this->get_parameter("reloc_idle_xy_threshold").as_double();
     reloc_cfg_.idle_yaw_threshold_deg = this->get_parameter("reloc_idle_yaw_threshold_deg").as_double();
@@ -468,6 +595,7 @@ class DockServiceServer : public rclcpp::Node {
       else if (name == "reloc_verify_with_scan_map") reloc_cfg_.verify_with_scan_map = p.as_bool();
       else if (name == "reloc_lost_score_threshold") reloc_cfg_.lost_score_threshold = std::clamp(p.as_double(), 0.0, 1.0);
       else if (name == "reloc_min_candidate_score") reloc_cfg_.min_candidate_score = std::clamp(p.as_double(), 0.0, 1.0);
+      else if (name == "reloc_ondock_min_candidate_score") reloc_cfg_.ondock_min_candidate_score = std::clamp(p.as_double(), 0.0, 1.0);
       else if (name == "reloc_min_score_gain") reloc_cfg_.min_score_gain = std::clamp(p.as_double(), 0.0, 1.0);
       else if (name == "reloc_idle_xy_threshold") reloc_cfg_.idle_xy_threshold = std::max(0.01, p.as_double());
       else if (name == "reloc_idle_yaw_threshold_deg") reloc_cfg_.idle_yaw_threshold_deg = std::max(0.5, p.as_double());
@@ -486,6 +614,7 @@ class DockServiceServer : public rclcpp::Node {
       else if (name == "reloc_cooldown_sec") reloc_cfg_.cooldown_sec = std::max(1.0, p.as_double());
       else if (name == "charging_undock_debounce_sec") charging_undock_debounce_sec_ = std::max(0.0, p.as_double());
       else if (name == "charging_undock_confirm_count") charging_undock_confirm_count_ = std::max(1, static_cast<int>(p.as_int()));
+      else if (name == "full_charge_hold_percentage") full_charge_hold_percentage_ = std::clamp(p.as_double(), 0.50, 1.0);
       else if (name == "rear_charging_contact_offset") rear_charging_contact_offset_ = p.as_double();
     }
     return res;
@@ -634,7 +763,7 @@ class DockServiceServer : public rclcpp::Node {
     reloc_status_pub_->publish(st_msg);
   }
 
-  void evaluateAndMaybeRelocalize(const std::string& stage_label,
+  dock_reloc::RelocDecisionCode evaluateAndMaybeRelocalize(const std::string& stage_label,
                                   const dock_reloc::Pose2D& cand_robot_map,
                                   const dock_reloc::Pose2D& db_dock_map,
                                   double xy_threshold,
@@ -643,7 +772,7 @@ class DockServiceServer : public rclcpp::Node {
     // 1. Lookup current robot pose in map (microsecond-level TF read)
     geometry_msgs::msg::PoseStamped curr_pose_msg;
     if (!getRobotPose(curr_pose_msg)) {
-      return;
+      return dock_reloc::RelocDecisionCode::kRejectInsufficientData;
     }
     const dock_reloc::Pose2D curr_robot_map{
         curr_pose_msg.pose.position.x,
@@ -653,7 +782,7 @@ class DockServiceServer : public rclcpp::Node {
     // 2. Zero-cost geometric gate BEFORE touching /map or /scan
     const auto delta = dock_reloc::ComputePoseDelta(curr_robot_map, cand_robot_map);
     if (delta.xy < xy_threshold && delta.yaw_deg < yaw_threshold_deg) {
-      return;
+      return dock_reloc::RelocDecisionCode::kRejectBelowThreshold;
     }
 
     // 3. Lazy snapshot of /map pointer and last K fresh /scan pointers (zero copy)
@@ -739,6 +868,7 @@ class DockServiceServer : public rclcpp::Node {
           decision.median_curr_score, decision.median_cand_score, decision.median_gain,
           decision.valid_frames);
     }
+    return decision.code;
   }
 
   void relocTimerCallback() {
@@ -779,11 +909,28 @@ class DockServiceServer : public rclcpp::Node {
         pending_post_dock_reloc_.store(false);
         dock_reloc::Pose2D db_dock;
         if (ensureDbDockPoseCached(db_dock)) {
+          geometry_msgs::msg::PoseStamped settled_pose_msg;
+          const bool has_settled = getRobotPose(settled_pose_msg);
           const auto cand = dock_reloc::ComputeRobotPoseWhenDocked(
               db_dock, rear_charging_contact_offset_);
-          evaluateAndMaybeRelocalize(
+          RelocConfig ondock_cfg = cfg;
+          ondock_cfg.min_candidate_score = cfg.ondock_min_candidate_score;
+          const auto code = evaluateAndMaybeRelocalize(
               "Stage3-Docked", cand, db_dock,
-              cfg.docked_xy_threshold, cfg.docked_yaw_threshold_deg, cfg);
+              cfg.docked_xy_threshold, cfg.docked_yaw_threshold_deg, ondock_cfg);
+          if (code == dock_reloc::RelocDecisionCode::kAcceptLostRecovery ||
+              code == dock_reloc::RelocDecisionCode::kAcceptDriftConfirmed ||
+              code == dock_reloc::RelocDecisionCode::kAcceptWithoutVerify) {
+            saveLastDockedPose(cand, db_dock);
+          } else if (has_settled &&
+                     (code == dock_reloc::RelocDecisionCode::kRejectBelowThreshold ||
+                      code == dock_reloc::RelocDecisionCode::kRejectLikelyDockMoved)) {
+            dock_reloc::Pose2D settled_pose{
+                settled_pose_msg.pose.position.x,
+                settled_pose_msg.pose.position.y,
+                tf2::getYaw(settled_pose_msg.pose.orientation)};
+            saveLastDockedPose(settled_pose, db_dock);
+          }
         }
       }
       return;
@@ -818,8 +965,8 @@ class DockServiceServer : public rclcpp::Node {
       return;
     }
 
-    if (is_charging_) {
-      // Stage 1A: Boot-on-dock or map-switch while parked on charger
+    if (is_charging_ || is_docked_) {
+      // Stage 1A: Boot-on-dock, full-charge-on-dock, or drift while parked on charger (zero motion)
       if (!isChassisStationaryLocked(1.5)) {
         return;
       }
@@ -827,8 +974,6 @@ class DockServiceServer : public rclcpp::Node {
       if (!ensureDbDockPoseCached(db_dock)) {
         return;
       }
-      const auto cand = dock_reloc::ComputeRobotPoseWhenDocked(
-          db_dock, rear_charging_contact_offset_);
       const bool use_boot_tight_thresh = (!boot_on_dock_checked_ || !localization_trusted_);
       boot_on_dock_checked_ = true;
       const double xy_th = use_boot_tight_thresh
@@ -837,8 +982,73 @@ class DockServiceServer : public rclcpp::Node {
       const double yaw_th = use_boot_tight_thresh
           ? std::min(cfg.idle_yaw_threshold_deg, 3.5)
           : cfg.idle_yaw_threshold_deg;
-      evaluateAndMaybeRelocalize("Stage1A-OnDock", cand, db_dock, xy_th, yaw_th, cfg);
+
+      RelocConfig ondock_cfg = cfg;
+      ondock_cfg.min_candidate_score = cfg.ondock_min_candidate_score;
+
+      // Priority 1: Prefer persisted last_docked_pose (accurate even after slight dock shift / reboot)
+      dock_reloc::Pose2D last_pose;
+      if (getMatchingLastDockedPose(db_dock, last_pose)) {
+        const auto code = evaluateAndMaybeRelocalize(
+            "Stage1A-OnDock-LastPose", last_pose, db_dock, xy_th, yaw_th, ondock_cfg);
+        if (code == dock_reloc::RelocDecisionCode::kAcceptLostRecovery ||
+            code == dock_reloc::RelocDecisionCode::kAcceptDriftConfirmed ||
+            code == dock_reloc::RelocDecisionCode::kRejectBelowThreshold) {
+          return;
+        }
+        RCLCPP_INFO_THROTTLE(
+            this->get_logger(), *this->get_clock(), 5000,
+            "[DockReloc][Stage1A-OnDock] Persisted last_docked_pose rejected (%s); falling back to DB dock pose",
+            dock_reloc::DecisionCodeToString(code));
+      }
+
+      // Priority 2: Fallback to database nominal dock pose
+      const auto cand = dock_reloc::ComputeRobotPoseWhenDocked(
+          db_dock, rear_charging_contact_offset_);
+      evaluateAndMaybeRelocalize("Stage1A-OnDock-DbDock", cand, db_dock, xy_th, yaw_th, ondock_cfg);
+      boot_prior_checked_ = true;
       return;
+    }
+
+    // Boot one-shot zero-motion prior check even when charging contact opened after reboot/spring pushback
+    if (!boot_prior_checked_ && isChassisStationaryLocked(1.5)) {
+      dock_reloc::Pose2D db_dock;
+      if (ensureDbDockPoseCached(db_dock)) {
+        const double xy_th = std::min(cfg.idle_xy_threshold, 0.08);
+        const double yaw_th = std::min(cfg.idle_yaw_threshold_deg, 3.5);
+        RelocConfig ondock_cfg = cfg;
+        ondock_cfg.min_candidate_score = cfg.ondock_min_candidate_score;
+
+        bool evaluated = false;
+        dock_reloc::Pose2D last_pose;
+        if (getMatchingLastDockedPose(db_dock, last_pose)) {
+          const auto code = evaluateAndMaybeRelocalize(
+              "Stage1A-BootPrior-LastPose", last_pose, db_dock, xy_th, yaw_th, ondock_cfg);
+          if (code != dock_reloc::RelocDecisionCode::kRejectInsufficientData) {
+            evaluated = true;
+          }
+          if (code == dock_reloc::RelocDecisionCode::kAcceptLostRecovery ||
+              code == dock_reloc::RelocDecisionCode::kAcceptDriftConfirmed ||
+              code == dock_reloc::RelocDecisionCode::kRejectBelowThreshold) {
+            boot_prior_checked_ = true;
+            return;
+          }
+        }
+        const auto cand = dock_reloc::ComputeRobotPoseWhenDocked(
+            db_dock, rear_charging_contact_offset_);
+        const auto db_code = evaluateAndMaybeRelocalize(
+            "Stage1A-BootPrior-DbDock", cand, db_dock, xy_th, yaw_th, ondock_cfg);
+        if (db_code != dock_reloc::RelocDecisionCode::kRejectInsufficientData) {
+          evaluated = true;
+        }
+        if (evaluated) {
+          boot_prior_checked_ = true;
+        }
+        if (db_code == dock_reloc::RelocDecisionCode::kAcceptLostRecovery ||
+            db_code == dock_reloc::RelocDecisionCode::kAcceptDriftConfirmed) {
+          return;
+        }
+      }
     }
 
     // Stage 1B: Idle / patrol stationary in front of dock reflectors
@@ -888,6 +1098,18 @@ class DockServiceServer : public rclcpp::Node {
           "[DockWatchdog] Docking goal %s (status=%d, elapsed=%.1fs); auto-recovering state",
           terminal ? "already terminal" : "exceeded 270s watchdog",
           static_cast<int>(st), elapsed);
+      if (!terminal && dock_action_client_) {
+        try {
+          auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
+          (void)future_cancel;
+          RCLCPP_INFO(this->get_logger(),
+                      "[DockWatchdog] Sent async_cancel_goal to docking_server");
+        } catch (const rclcpp_action::exceptions::UnknownGoalHandleError&) {
+          RCLCPP_WARN(
+              this->get_logger(),
+              "[DockWatchdog] Docking goal already terminal during cancel");
+        }
+      }
       goal_handle_.reset();
       current_status_ = is_charging_ ? "charging" : "undock";
       if (!is_charging_ && dock_result_.empty()) {
@@ -901,6 +1123,10 @@ class DockServiceServer : public rclcpp::Node {
     auto msg = std_msgs::msg::String();
     msg.data = current_status_;
     status_publisher_->publish(msg);
+
+    auto docked_msg = std_msgs::msg::Bool();
+    docked_msg.data = is_docked_;
+    is_docked_publisher_->publish(docked_msg);
 
     // if (status_publisher_->get_subscription_count() != last_sub_status_cnt_) {
     //   last_sub_status_cnt_ = status_publisher_->get_subscription_count();
