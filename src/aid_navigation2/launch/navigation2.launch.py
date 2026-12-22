@@ -283,7 +283,7 @@ def generate_launch_description():
                             # deadlocks during reset(true), lifecycle_manager blocks
                             # forever (service call timeout is -1 in Humble); the
                             # watchdog in robot_status_manager handles that case.
-                            {'bond_timeout': 4.0},
+                            {'bond_timeout': 10.0},
                             {'service_timeout': 10.0},
                             {'attempt_respawn_reconnection': True},
                             {'bond_respawn_max_duration': 60.0}]),

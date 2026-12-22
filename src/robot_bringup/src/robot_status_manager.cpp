@@ -1726,6 +1726,12 @@ class StatusManagerNode : public rclcpp::Node {
         navigation_exploration_profile_ = false;
         rrt_running_ = false;
       } else if (resume_standard_navigation) {
+        if (!WaitForLoadedCartographerState()) {
+          RCLCPP_WARN(
+              get_logger(),
+              "Cartographer state was not ready before resuming standard Nav2; "
+              "continuing with ResumeNavigation()");
+        }
         run_status = ResumeNavigation() && WaitForNavigationActive();
         if (!run_status) {
           SetFaultState("standard Nav2 failed to resume after localization restart");
