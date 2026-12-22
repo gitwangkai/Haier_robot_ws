@@ -1,3 +1,24 @@
+## [v1.0.65] - 2026-12-22
+
+### 回充、重定位与 Nav2 稳定性综合升级
+
+- **近桩微脱桩防卡膨胀层与热更新参数（`opennav_docking` + `robot_bringup`）**：
+  - 新增纯 C++17 策略头 `near_dock_policy.hpp`，在 `docking_server.hpp/.cpp` 与 `robot_docking_lidar.yaml` 开放 5 个支持 `ros2 param set` 运行时热更新的参数：`near_dock_escape_trigger_dist (0.36m)`、`near_dock_escape_target_dist (0.50m)`、`near_dock_no_nav_radius (0.65m)`、`near_dock_pullback_target_dist (0.80m)`、`near_dock_max_lateral_offset (0.35m)`。
+  - 根治微脱桩原地 180° 旋转落入雷达盲区（`<0.15m`）及近桩误调 Nav2 卡死 `0.60m` 膨胀层问题；收紧 Direct Dock 最小距离至 `0.36m`，补齐 `on_configure` 与 `dynamicParametersCallback` 原子批量互锁校验及动态步长上限。
+  - 新增回归单测 `tests/regression/test_near_dock_policy.cpp`（17 组）并更新 `test_parameter_callback.py`。
+- **回充看门狗与双模零旋转重定位（`auto_docking` + `aid_cartographer`）**：
+  - 修复 `[DockWatchdog]` 270s 超时重置 `/dock_state` 时未取消 `docking_server` Action Goal 导致的级联抢占。
+  - 落地 `/is_docked` 广播、`last_docked_pose` 持久化、开机零运动 `Stage1A-BootPrior`、`Path A (S_cand > S_curr + 0.01)` 保护、`GridMatcher` 分级门槛与 `match_local` 局部精搜、3 帧 360° 拼接、`0.45×3` 滞回防抖、`120s` 开机禁转保护，以及恢复 `global_sampling_ratio=0.003`。
+- **Nav2 到点精度、恢复策略与防 `faulted` 锁死（`aid_navigation2` + `robot_status_manager`）**：
+  - `nav2_params.yaml`：`transform_tolerance` 调至 `0.3s`，关闭 `general_goal_checker.stateful`，收紧 `xy/yaw_goal_tolerance` 至 `0.10m / 0.18rad`，`FollowPath.pp_desired_linear_vel` 调至 `0.50`。
+  - `aid_behavior_tree.xml`：后置 `BackUp` 恢复优先级并在控制失败时强制先重规划，消除旧路径裁成 `0 poses` 死循环。
+  - `navigation2.launch.py`：`lifecycle_manager_navigation` 的 `bond_timeout` 由 `4.0s` 放宽至 `10.0s`。
+  - `robot_status_manager.cpp`：在 `localization -> localization` 恢复分支调用 `ResumeNavigation()` 前增加 `WaitForLoadedCartographerState()`，避免 `.pbstream` 加载与 Nav2 恢复并发争抢 CPU 引发 `bond` 超时锁死 `faulted`。
+- **早期 v1.0.65 底座变更（已合入）**：
+  - 新 V 槽 + 双反光条几何融合回充（48 号图 20/20 PASS）、底盘 `park_hold` 软件位置锁与 `30s` 压实接力、掉充防抖（`10s/10帧`）、`aid-ros-driver` 断连重连对等并内联进主仓。
+
+---
+
 ## [修复记录] - 2026-10-10
 
 - 修复 BMS 串口晚枚举导致电量采集启动失败且无重试的问题；新增有界等待/重试和参数校验。

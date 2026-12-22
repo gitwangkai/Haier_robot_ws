@@ -1,5 +1,5 @@
 version: "v1.0.65"
-commit: "0a46bc6"
+commit: "83e02b6"
 branch_or_tag: "v1.0.65"
 description: |
-  优化纯激光回充与park_hold锁轮保充、在桩/脱桩双模重定位及Nav2恢复策略
+  近桩防卡膨胀层与5项热更新参数、park_hold锁轮保充、双模零旋转重定位、Nav2恢复与bond_timeout/串行等待防faulted锁死
