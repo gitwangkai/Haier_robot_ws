@@ -106,6 +106,11 @@ class Bool:
         self.data = data
 
 
+class Float32:
+    def __init__(self, data=0.0):
+        self.data = float(data)
+
+
 class Int32:
     def __init__(self, data=0):
         self.data = data
@@ -256,7 +261,7 @@ def install_stubs():
     module("sensor_msgs")
     module("sensor_msgs.msg", BatteryState=BatteryState, LaserScan=LaserScan)
     module("std_msgs")
-    module("std_msgs.msg", Bool=Bool, Int32=Int32, String=String)
+    module("std_msgs.msg", Bool=Bool, Float32=Float32, Int32=Int32, String=String)
     module("tf2_ros", Buffer=Buffer, TransformException=TransformException,
            TransformListener=TransformListener)
 
@@ -311,6 +316,12 @@ def make_node():
     node.rotation_exhausted_odom = None
     node.recover_confirmations = 0
     node.accumulated_scans = []
+    node.manual_rotate_pending = False
+    node.manual_rotate_pending_since_ns = None
+    node.manual_rotate_armed = False
+    node.last_rotate_status = "idle"
+    node.last_quality_pub_ns = 0
+    node.quality_publish_period_sec = 0.5
     node.nav_active = False
     node.estop_active = False
     node.battery_charging = False
@@ -348,6 +359,8 @@ def make_node():
     node.publisher = Publisher()
     node.cmd_vel_pub = Publisher()
     node.goal_pub = Publisher()
+    node.rotate_status_pub = Publisher()
+    node.quality_pub = Publisher()
     node.nav_cancel_client = FakeCancelClient()
     node.published_stamp = None
     node.dock_state = None
@@ -904,6 +917,194 @@ class TestGlobalRelocalizationNode(unittest.TestCase):
             self.assertEqual(stats.get("reason"), "ok_prior_dock")
         finally:
             os.unlink(path)
+
+    def test_manual_mode_default_no_rotation_on_static_no_match(self):
+        class AlwaysNoneMatcher(Matcher):
+            def match(self, points):
+                return None
+
+        node = make_node()
+        node.enable_stop_and_rotate = False
+        node.matcher = AlwaysNoneMatcher()
+        for step in range(40):
+            seconds = step * 0.2
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.tf.map = Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+            if node.future is not None:
+                node.future.result()
+        node.worker.shutdown()
+        self.assertEqual(node.recovery_state, "IDLE")
+        self.assertEqual(len(node.cmd_vel_pub.messages), 0)
+
+    def test_manual_mode_default_no_stop_while_moving_mismatch(self):
+        node = make_node()
+        node.enable_stop_and_rotate = False
+        node.nav_active = True
+        node.last_goal_pose = PoseStamped(4.0, 5.0)
+        for step in range(40):
+            seconds = step * 0.2
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.tf.odom = Transform(step * 0.1, 0.0, 0.0)
+            node.tf.map = Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+        node.worker.shutdown()
+        self.assertEqual(node.recovery_state, "IDLE")
+        self.assertEqual(node.nav_cancel_client.calls, 0)
+        self.assertEqual(len(node.cmd_vel_pub.messages), 0)
+
+    def test_manual_trigger_ignored_during_navigation_when_localized(self):
+        node = make_node()
+        node.enable_stop_and_rotate = False
+        node.nav_active = True
+        node.last_goal_pose = PoseStamped(4.0, 5.0)
+        node.tf.map = Transform(*TRUTH)
+        node.clock.nanoseconds = 1_000_000_000
+        node.scans.append(LaserScan(1.0, [5.0] * 360))
+        node.on_rotate_trigger(Bool(True))
+        self.assertEqual(node.last_rotate_status, "pending")
+        node.tick()
+        node.worker.shutdown()
+        self.assertEqual(node.last_rotate_status, "ignored_localized")
+        self.assertEqual(node.nav_cancel_client.calls, 0)
+        self.assertFalse(node.manual_rotate_armed)
+        self.assertEqual(len(node.cmd_vel_pub.messages), 0)
+
+    def test_manual_trigger_cancels_nav_and_recovers_when_lost(self):
+        node = make_node()
+        node.enable_stop_and_rotate = False
+        node.nav_active = True
+        node.last_goal_pose = PoseStamped(4.0, 5.0)
+        node.tf.map = Transform(*DRIFT)
+        node.clock.nanoseconds = 1_000_000_000
+        node.scans.append(LaserScan(1.0, [5.0] * 360))
+        node.on_rotate_trigger(Bool(True))
+        node.tick()
+        self.assertEqual(node.nav_cancel_client.calls, 1)
+        self.assertTrue(node.manual_rotate_armed)
+        self.assertEqual(node.recovery_state, "STOPPING")
+        self.assertEqual(node.last_rotate_status, "stopping")
+        node.worker.shutdown()
+
+    def test_manual_trigger_rotates_exactly_one_round_then_disarms(self):
+        class AlwaysNoneMatcher(Matcher):
+            def match(self, points):
+                return None
+
+        node = make_node()
+        node.enable_stop_and_rotate = False
+        node.matcher = AlwaysNoneMatcher()
+        node.stationary_hold_sec = 0.2
+        node.rotate_max_steps = 2
+        node.rotate_step_deg = 60.0
+        node.boot_time_ns = 0  # verify startup grace does not block manual trigger
+        yaw = 0.0
+        node.clock.nanoseconds = 1_000_000_000
+        node.tf.odom = Transform(0.0, 0.0, yaw)
+        node.tf.map = Transform(*DRIFT)
+        node.scans.append(LaserScan(1.0, [5.0] * 360))
+        node.on_rotate_trigger(Bool(True))
+        for step in range(11, 160):
+            seconds = step * 0.1
+            node.clock.nanoseconds = int(seconds * 1e9)
+            if node.recovery_state == "ROTATING":
+                yaw += 0.25
+            node.tf.odom = Transform(0.0, 0.0, yaw)
+            node.tf.map = Transform(*DRIFT)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+            if node.future is not None:
+                node.future.result()
+        node.worker.shutdown()
+        self.assertFalse(node.manual_rotate_armed)
+        self.assertEqual(node.last_rotate_status, "failed_no_match")
+        self.assertEqual(node.recovery_state, "IDLE")
+
+    def test_manual_trigger_disarms_on_verify_failure_no_second_round(self):
+        node = make_node()
+        node.enable_stop_and_rotate = False
+        node.manual_rotate_armed = True
+        node.rotate_steps_done = 2
+        node.anchor = TRUTH
+        node.deadline = 1_000_000_000
+        node.clock.nanoseconds = 1_500_000_000
+        node.tf.map = Transform(*DRIFT)
+        node.scans.append(LaserScan(1.5, [5.0] * 360))
+        node.tick()
+        node.worker.shutdown()
+        self.assertFalse(node.manual_rotate_armed)
+        self.assertEqual(node.last_rotate_status, "failed_no_match")
+        self.assertEqual(node.rotate_steps_done, 0)
+
+    def test_manual_trigger_cancel_and_safety_rejects(self):
+        node = make_node()
+        node.enable_stop_and_rotate = False
+        node.is_docked = True
+        node.on_rotate_trigger(Bool(True))
+        self.assertEqual(node.last_rotate_status, "rejected_docked")
+        self.assertFalse(node.manual_rotate_pending)
+
+        node.is_docked = False
+        node.estop_active = True
+        node.on_rotate_trigger(Bool(True))
+        self.assertEqual(node.last_rotate_status, "rejected_estop")
+
+        node.estop_active = False
+        node.on_rotate_trigger(Bool(True))
+        self.assertEqual(node.last_rotate_status, "pending")
+        node.on_rotate_trigger(Bool(True))
+        self.assertEqual(node.last_rotate_status, "rejected_busy")
+
+        node.on_rotate_trigger(Bool(False))
+        self.assertEqual(node.last_rotate_status, "canceled")
+        self.assertFalse(node.manual_rotate_pending)
+        self.assertFalse(node.manual_rotate_armed)
+        node.worker.shutdown()
+
+    def test_manual_trigger_disarms_on_recovery_during_rotation(self):
+        node = make_node()
+        node.enable_stop_and_rotate = False
+        node.manual_rotate_armed = True
+        node.recovery_state = "ROTATING"
+        node.controlling_motion = True
+        node.rotate_steps_done = 1
+        node.rotate_start_yaw = 0.0
+        node.rotate_step_start_ns = 0
+        for step in range(1, 5):
+            seconds = step * 0.2
+            node.clock.nanoseconds = int(seconds * 1e9)
+            node.tf.map = Transform(*TRUTH)
+            node.scans.append(LaserScan(seconds, [5.0] * 360))
+            node.tick()
+        node.worker.shutdown()
+        self.assertFalse(node.manual_rotate_armed)
+        self.assertEqual(node.last_rotate_status, "succeeded")
+        self.assertEqual(node.recovery_state, "IDLE")
+
+    def test_quality_topic_publishes_throttled_scores_and_unavailable(self):
+        node = make_node()
+        node.quality_publish_period_sec = 0.5
+        node.matcher = None
+        node.clock.nanoseconds = 1_000_000_000
+        node.tick()
+        self.assertEqual(len(node.quality_pub.messages), 1)
+        self.assertAlmostEqual(node.quality_pub.messages[0].data, -1.0)
+
+        node.matcher = Matcher()
+        node.tf.map = Transform(*TRUTH)
+        node.clock.nanoseconds = 1_200_000_000  # within 0.5s throttle
+        node.scans.append(LaserScan(1.2, [5.0] * 360))
+        node.tick()
+        self.assertEqual(len(node.quality_pub.messages), 1)
+
+        node.clock.nanoseconds = 1_600_000_000  # >= 0.5s elapsed
+        node.scans.append(LaserScan(1.6, [5.0] * 360))
+        node.tick()
+        node.worker.shutdown()
+        self.assertEqual(len(node.quality_pub.messages), 2)
+        self.assertAlmostEqual(node.quality_pub.messages[-1].data, 0.9)
 
 
 if __name__ == "__main__":

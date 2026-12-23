@@ -15,7 +15,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import BatteryState, LaserScan
-from std_msgs.msg import Bool, Int32, String
+from std_msgs.msg import Bool, Float32, Int32, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from global_scan_matcher import GridMatcher
@@ -106,6 +106,11 @@ class GlobalRelocalization(Node):
         self.rotation_exhausted_odom = None
         self.recover_confirmations = 0
         self.accumulated_scans = []
+        self.manual_rotate_pending = False
+        self.manual_rotate_pending_since_ns = None
+        self.manual_rotate_armed = False
+        self.last_rotate_status = 'idle'
+        self.last_quality_pub_ns = 0
         self.nav_active = False
         self.estop_active = False
         self.battery_charging = False
@@ -147,7 +152,18 @@ class GlobalRelocalization(Node):
         self.moving_lost_sec = float(
             self.declare_parameter('moving_lost_sec', 4.0).value)
         self.enable_stop_and_rotate = bool(
-            self.declare_parameter('enable_stop_and_rotate', True).value)
+            self.declare_parameter('enable_stop_and_rotate', False).value)
+        self.rotate_trigger_topic = str(
+            self.declare_parameter(
+                'rotate_trigger_topic', '/global_relocalization/rotate_trigger').value)
+        self.rotate_status_topic = str(
+            self.declare_parameter(
+                'rotate_status_topic', '/global_relocalization/rotate_status').value)
+        self.quality_topic = str(
+            self.declare_parameter(
+                'quality_topic', '/global_relocalization/quality').value)
+        self.quality_publish_period_sec = float(
+            self.declare_parameter('quality_publish_period_sec', 0.5).value)
         self.rotate_angular_speed = float(
             self.declare_parameter('rotate_angular_speed', 0.25).value)
         self.rotate_step_deg = float(
@@ -178,6 +194,8 @@ class GlobalRelocalization(Node):
             PoseWithCovarianceStamped, self.publish_topic, 1)
         self.cmd_vel_pub = self.create_publisher(Twist, self.cmd_vel_topic, 1)
         self.goal_pub = self.create_publisher(PoseStamped, self.goal_pose_topic, 1)
+        self.rotate_status_pub = self.create_publisher(String, self.rotate_status_topic, 1)
+        self.quality_pub = self.create_publisher(Float32, self.quality_topic, 1)
         self.nav_cancel_client = self.create_client(
             CancelGoal, 'navigate_to_pose/_action/cancel_goal')
 
@@ -195,7 +213,62 @@ class GlobalRelocalization(Node):
         self.create_subscription(Int32, '/e_stop', self.on_estop, 1)
         self.create_subscription(BatteryState, '/battery_state', self.on_battery_state, 1)
         self.create_subscription(Bool, '/is_docked', self.on_is_docked, 1)
+        self.create_subscription(Bool, self.rotate_trigger_topic, self.on_rotate_trigger, 1)
         self.create_timer(0.20, self.tick)
+
+    def publish_rotate_status(self, status):
+        self.last_rotate_status = status
+        pub = getattr(self, 'rotate_status_pub', None)
+        if pub is not None:
+            pub.publish(String(data=status))
+
+    def publish_quality(self, score, now, force=False):
+        pub = getattr(self, 'quality_pub', None)
+        if pub is None:
+            return
+        period_ns = int(max(0.0, getattr(self, 'quality_publish_period_sec', 0.5)) * 1e9)
+        last_ns = getattr(self, 'last_quality_pub_ns', 0)
+        if not force and last_ns > 0 and (now - last_ns) < period_ns:
+            return
+        self.last_quality_pub_ns = now
+        pub.publish(Float32(data=float(score)))
+
+    def disarm_manual_rotate(self, status=None):
+        self.manual_rotate_pending = False
+        self.manual_rotate_pending_since_ns = None
+        self.manual_rotate_armed = False
+        if status is not None:
+            self.publish_rotate_status(status)
+
+    def on_rotate_trigger(self, message):
+        if not bool(message.data):
+            if (self.manual_rotate_pending or self.manual_rotate_armed
+                    or self.controlling_motion or self.recovery_state == 'ROTATING'):
+                self.disarm_manual_rotate('canceled')
+                self.reset_search(clear_resume=True)
+            else:
+                self.publish_rotate_status('idle')
+            return
+        if self.estop_active:
+            self.publish_rotate_status('rejected_estop')
+            self.get_logger().warn('Manual rotate relocalization rejected: e-stop active')
+            return
+        if (self.is_docked or self.battery_charging
+                or self.dock_state in self.pause_dock_states):
+            self.publish_rotate_status('rejected_docked')
+            self.get_logger().warn('Manual rotate relocalization rejected: docked/charging')
+            return
+        if self.matcher is None:
+            self.publish_rotate_status('rejected_no_map')
+            self.get_logger().warn('Manual rotate relocalization rejected: map not ready')
+            return
+        if self.manual_rotate_armed or self.manual_rotate_pending:
+            self.publish_rotate_status('rejected_busy')
+            return
+        self.manual_rotate_pending = True
+        self.manual_rotate_pending_since_ns = self.get_clock().now().nanoseconds
+        self.publish_rotate_status('pending')
+        self.get_logger().info('Manual rotate relocalization requested; evaluating current localization')
 
     def publish_cmd_vel(self, angular_z=0.0):
         if self.cmd_vel_pub is None:
@@ -254,6 +327,8 @@ class GlobalRelocalization(Node):
         if stamp == self.published_stamp:
             return
         self.rotation_exhausted_odom = None
+        if self.manual_rotate_pending or self.manual_rotate_armed:
+            self.disarm_manual_rotate('canceled')
         self.reset_search(clear_resume=True)
         self.retry_after = self.get_clock().now().nanoseconds + 10_000_000_000
 
@@ -279,19 +354,27 @@ class GlobalRelocalization(Node):
         was_active = self.estop_active
         self.estop_active = (message.data != 0)
         if self.estop_active and not was_active:
+            if self.manual_rotate_pending or self.manual_rotate_armed:
+                self.disarm_manual_rotate('rejected_estop')
             self.reset_search(clear_resume=True)
 
     def on_battery_state(self, message):
         charging = (message.charge > 0.01) or (message.current > 0.05)
         self.battery_charging = charging
-        if charging and (self.recovery_state != 'IDLE' or self.controlling_motion):
+        if charging and (self.recovery_state != 'IDLE' or self.controlling_motion
+                         or self.manual_rotate_pending or self.manual_rotate_armed):
             self.controlling_motion = False
+            if self.manual_rotate_pending or self.manual_rotate_armed:
+                self.disarm_manual_rotate('rejected_docked')
             self.reset_search(clear_resume=True)
 
     def on_is_docked(self, message):
         self.is_docked = bool(message.data)
-        if self.is_docked and (self.recovery_state != 'IDLE' or self.controlling_motion):
+        if self.is_docked and (self.recovery_state != 'IDLE' or self.controlling_motion
+                               or self.manual_rotate_pending or self.manual_rotate_armed):
             self.controlling_motion = False
+            if self.manual_rotate_pending or self.manual_rotate_armed:
+                self.disarm_manual_rotate('rejected_docked')
             self.reset_search(clear_resume=True)
 
     def on_scan(self, message):
@@ -525,11 +608,24 @@ class GlobalRelocalization(Node):
                 or self.battery_charging or self.is_docked):
             if (self.low_since is not None or self.moving_low_since is not None
                     or self.anchor is not None or self.verifying
-                    or self.recovery_state != 'IDLE' or self.controlling_motion):
+                    or self.recovery_state != 'IDLE' or self.controlling_motion
+                    or self.manual_rotate_pending or self.manual_rotate_armed):
                 self.controlling_motion = False  # never publish /cmd_vel while docking, charging, or e-stopped
+                if self.manual_rotate_pending or self.manual_rotate_armed:
+                    reject_status = 'rejected_estop' if self.estop_active else 'rejected_docked'
+                    self.disarm_manual_rotate(reject_status)
                 self.reset_search(clear_resume=True)
+            now_paused = self.get_clock().now().nanoseconds
+            if self.matcher is not None:
+                obs_paused = self.observation(now_paused)
+                if obs_paused is not None:
+                    self.publish_quality(
+                        self.matcher.score(obs_paused[0], obs_paused[2]), now_paused)
+            else:
+                self.publish_quality(-1.0, now_paused)
             return
         if self.matcher is None:
+            self.publish_quality(-1.0, self.get_clock().now().nanoseconds)
             return
         now = self.get_clock().now().nanoseconds
         if self.last_stamp is not None and now < self.last_stamp:
@@ -542,6 +638,12 @@ class GlobalRelocalization(Node):
             self.scans.clear()
         obs = self.observation(now)
         if obs is None:
+            self.publish_quality(-1.0, now)
+            if (self.manual_rotate_pending
+                    and self.manual_rotate_pending_since_ns is not None
+                    and now - self.manual_rotate_pending_since_ns >= 1_000_000_000):
+                self.disarm_manual_rotate('rejected_no_obs')
+                self.get_logger().warn('Manual rotate relocalization rejected: no fresh scan/TF')
             return
         points, odom, current = obs
         self.update_motion_state(odom, self.last_stamp)
@@ -551,6 +653,37 @@ class GlobalRelocalization(Node):
             self.rotation_exhausted_odom = None
         stationary = self.is_stationary(self.last_stamp)
         quality = self.matcher.score(points, current)
+        self.publish_quality(quality, now)
+
+        # Evaluate pending manual rotate trigger against fresh scan quality
+        if self.manual_rotate_pending:
+            self.manual_rotate_pending = False
+            self.manual_rotate_pending_since_ns = None
+            if self.nav_active and quality >= self.lost_score:
+                self.publish_rotate_status('ignored_localized')
+                self.get_logger().info(
+                    f'Manual rotate relocalization ignored during navigation: '
+                    f'score={quality:.2f} >= lost_score={self.lost_score:.2f}')
+            else:
+                saved_goal = self.last_goal_pose if self.nav_active else None
+                if self.nav_active:
+                    self.cancel_navigation()
+                self.reset_search(clear_resume=True)
+                self.resume_goal_pose = saved_goal
+                self.manual_rotate_armed = True
+                self.retry_after = 0
+                if stationary and self.future is None:
+                    self.submit_static_search(points, odom, now, quality)
+                    self.publish_rotate_status('searching')
+                else:
+                    self.recovery_state = 'STOPPING'
+                    self.controlling_motion = True
+                    self.publish_cmd_vel(0.0)
+                    self.publish_rotate_status('stopping')
+                self.get_logger().info(
+                    f'Manual rotate relocalization armed (score={quality:.2f}, '
+                    f'nav_active={self.nav_active}, stationary={stationary})')
+                return
 
         # Handle completed background grid search
         if self.future is not None and self.future.done():
@@ -578,21 +711,32 @@ class GlobalRelocalization(Node):
             elif self.search_generation == self.generation and self.recovery_state == 'STATIC_SEARCH':
                 stats_text = self._format_match_stats(match_stats, match_mode, match_views)
                 boot_ready = (now - self.boot_time_ns) >= int(self.startup_grace_sec * 1e9)
-                can_rotate = (self.enable_stop_and_rotate and boot_ready
-                              and self.rotation_exhausted_odom is None
-                              and self.rotate_steps_done < self.rotate_max_steps)
+                allow_rotate = (
+                    self.manual_rotate_armed
+                    or (self.enable_stop_and_rotate and boot_ready
+                        and self.rotation_exhausted_odom is None)
+                )
+                can_rotate = allow_rotate and (self.rotate_steps_done < self.rotate_max_steps)
                 if can_rotate:
                     self.recovery_state = 'ROTATING'
                     self.controlling_motion = True
                     self.rotate_start_yaw = odom[2]
                     self.rotate_step_start_ns = now
                     self.recover_confirmations = 0
+                    if self.manual_rotate_armed:
+                        self.publish_rotate_status(
+                            f'rotating_{self.rotate_steps_done + 1}_{self.rotate_max_steps}')
                     self.get_logger().info(
                         f'Static search found no unique match ({stats_text}); '
                         f'rotating {self.rotate_step_deg:.0f} deg for new perspective '
                         f'({self.rotate_steps_done + 1}/{self.rotate_max_steps})')
                 else:
-                    if self.rotate_steps_done >= self.rotate_max_steps and self.rotation_exhausted_odom is None:
+                    if self.manual_rotate_armed:
+                        self.disarm_manual_rotate('failed_no_match')
+                        self.get_logger().warn(
+                            f'Manual rotate relocalization found no match after '
+                            f'{self.rotate_steps_done}/{self.rotate_max_steps} steps ({stats_text}); stopping')
+                    elif self.rotate_steps_done >= self.rotate_max_steps and self.rotation_exhausted_odom is None:
                         self.rotation_exhausted_odom = odom
                         self.get_logger().warn(
                             f'Global relocalization found no match after {self.rotate_max_steps} rotation steps '
@@ -608,6 +752,12 @@ class GlobalRelocalization(Node):
             predicted = compose(self.anchor, odom)
             if now > self.deadline:
                 self.get_logger().warn('Timed out verifying global localization')
+                if self.manual_rotate_armed:
+                    self.disarm_manual_rotate('failed_no_match')
+                    self.retry_after = now + int(self.rotate_cooldown_sec * 1e9)
+                elif self.rotate_steps_done > 0:
+                    self.rotation_exhausted_odom = odom
+                    self.retry_after = now + int(self.rotate_cooldown_sec * 1e9)
                 self.reset_search(clear_resume=True)
                 return
             if self.verifying:
@@ -618,6 +768,8 @@ class GlobalRelocalization(Node):
                 if self.confirmations >= 3:
                     self.get_logger().info('Global localization verified by fresh TF and laser scans')
                     self.rotation_exhausted_odom = None
+                    if self.manual_rotate_armed:
+                        self.disarm_manual_rotate('succeeded')
                     saved_goal = self.resume_goal_pose
                     self.reset_search(clear_resume=True)
                     if saved_goal is not None:
@@ -625,6 +777,13 @@ class GlobalRelocalization(Node):
                         self.resume_saved_goal()
                 return
             if quality >= self.recover_score or self.matcher.score(points, predicted) < self.confirm_score:
+                if self.manual_rotate_armed:
+                    status = 'succeeded' if quality >= self.recover_score else 'failed_no_match'
+                    self.disarm_manual_rotate(status)
+                    self.retry_after = now + int(self.rotate_cooldown_sec * 1e9)
+                elif self.rotate_steps_done > 0 and quality < self.recover_score:
+                    self.rotation_exhausted_odom = odom
+                    self.retry_after = now + int(self.rotate_cooldown_sec * 1e9)
                 self.reset_search(clear_resume=True)
                 return
             if not stationary:
@@ -650,6 +809,8 @@ class GlobalRelocalization(Node):
             if self.check_recovered(quality):
                 self.get_logger().info(
                     f'Localization recovered while stopping (score={quality:.2f} >= {self.recover_score:.2f}); releasing hold')
+                if self.manual_rotate_armed:
+                    self.disarm_manual_rotate('succeeded')
                 saved_goal = self.resume_goal_pose
                 self.reset_search(clear_resume=True)
                 if saved_goal is not None:
@@ -658,12 +819,16 @@ class GlobalRelocalization(Node):
                 return
             if stationary and self.future is None:
                 self.submit_static_search(points, odom, now, quality)
+                if self.manual_rotate_armed:
+                    self.publish_rotate_status('searching')
             return
 
         if self.recovery_state == 'STATIC_SEARCH':
             if self.controlling_motion:
                 self.publish_cmd_vel(0.0)
             if self.check_recovered(quality):
+                if self.manual_rotate_armed:
+                    self.disarm_manual_rotate('succeeded')
                 saved_goal = self.resume_goal_pose
                 self.reset_search(clear_resume=True)
                 if saved_goal is not None:
@@ -675,6 +840,8 @@ class GlobalRelocalization(Node):
             if self.check_recovered(quality):
                 self.get_logger().info(
                     f'Localization recovered during rotation (score={quality:.2f} >= {self.recover_score:.2f}); stopping')
+                if self.manual_rotate_armed:
+                    self.disarm_manual_rotate('succeeded')
                 saved_goal = self.resume_goal_pose
                 self.reset_search(clear_resume=True)
                 if saved_goal is not None:

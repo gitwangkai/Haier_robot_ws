@@ -32,6 +32,21 @@ TF: map->odom->base ──────────────┘        │
                     Cartographer 在新位姿上继续定位
 ```
 
+### 手动触发旋转重定位接口（2026-12-22）
+
+- 默认 `enable_stop_and_rotate=False`：节点平时只做**静止静态匹配**，绝不主动发布 `/cmd_vel` 或取消导航。
+- 触发 Topic：`/global_relocalization/rotate_trigger`（`std_msgs/msg/Bool`，参数 `rotate_trigger_topic`）
+  - `data: true`：授予**单次**旋转重定位权限（最多 `6 × 60° = 360°`）。若 `nav_active == True`，先用下一拍新鲜 `/scan` 质量判定：未丢定位（`quality >= lost_score`）则忽略（`ignored_localized`）；已丢定位才取消导航并进入 `STOPPING -> STATIC_SEARCH -> ROTATING`。
+  - `data: false`：立即取消当前旋转并停车（`canceled`）。
+- 状态 Topic：`/global_relocalization/rotate_status`（`std_msgs/msg/String`，参数 `rotate_status_topic`）
+- 详见 [manual_rotate_relocalization_plan.md](./manual_rotate_relocalization_plan.md)。
+
+```bash
+ros2 topic pub --once /global_relocalization/rotate_trigger std_msgs/msg/Bool "{data: true}"
+ros2 topic pub --once /global_relocalization/rotate_trigger std_msgs/msg/Bool "{data: false}"
+ros2 topic echo /global_relocalization/rotate_status
+```
+
 节点只在“Cartographer 当前位姿与激光长期不匹配、但 TF 仍然健康”时触发。
 手动 `/initialpose`、扫描超时、点数不足、TF 失败、时钟跳变或 docking 状态
 都会取消当前搜索。

@@ -284,7 +284,7 @@ class MapManagerNode(Node):
 
                 response.success = True
                 response.message = f"Found dock pose: {request.map_id}"
-                self.get_logger().info(response.message)
+                self.get_logger().debug(response.message)
             else:
                 response.success = False
                 response.message = f"No dock pose found with map_id: {request.map_id}"

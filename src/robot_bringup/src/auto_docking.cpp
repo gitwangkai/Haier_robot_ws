@@ -1,3 +1,4 @@
+#include "robot_bringup/dock_precheck_policy.hpp"
 #include "robot_bringup/dock_relocalization_core.hpp"
 #include "robot_bringup/map_utils.hpp"
 #include "robot_bringup/undock_result_policy.hpp"
@@ -11,6 +12,7 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "rcl_interfaces/msg/set_parameters_result.hpp"
 #include "std_msgs/msg/bool.hpp"
+#include "std_msgs/msg/float32.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
@@ -86,6 +88,18 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<std::string>("reloc_odom_topic", "/odom");
     this->declare_parameter<std::string>("reloc_initialpose_topic", "/initialpose");
 
+    // Pre-dock localization gate (Strategy B) parameters
+    this->declare_parameter<double>("precheck_quality_threshold", 0.32);
+    this->declare_parameter<double>("precheck_lidar_max_dist", 2.40);
+    this->declare_parameter<double>("precheck_reloc_timeout_sec", 90.0);
+    this->declare_parameter<std::string>(
+        "precheck_quality_topic", "/global_relocalization/quality");
+    this->declare_parameter<std::string>(
+        "precheck_rotate_trigger_topic", "/global_relocalization/rotate_trigger");
+    this->declare_parameter<std::string>(
+        "precheck_rotate_status_topic", "/global_relocalization/rotate_status");
+    this->declare_parameter<std::string>("dock_feedback_topic", "dock_feedback");
+
     charging_threshold_ = this->get_parameter("charging_threshold").as_double();
     charging_undock_debounce_sec_ = std::max(
         0.0, this->get_parameter("charging_undock_debounce_sec").as_double());
@@ -96,6 +110,20 @@ class DockServiceServer : public rclcpp::Node {
     rear_charging_contact_offset_ = this->get_parameter("rear_charging_contact_offset").as_double();
     std::string detected_dock_pose_topic = this->get_parameter("detected_dock_pose_topic").as_string();
     last_docked_pose_file_ = this->get_parameter("last_docked_pose_file").as_string();
+    precheck_cfg_.quality_threshold =
+        this->get_parameter("precheck_quality_threshold").as_double();
+    precheck_cfg_.lidar_dock_max_dist =
+        this->get_parameter("precheck_lidar_max_dist").as_double();
+    precheck_cfg_.reloc_timeout_sec =
+        this->get_parameter("precheck_reloc_timeout_sec").as_double();
+    const std::string precheck_quality_topic =
+        this->get_parameter("precheck_quality_topic").as_string();
+    const std::string precheck_rotate_trigger_topic =
+        this->get_parameter("precheck_rotate_trigger_topic").as_string();
+    const std::string precheck_rotate_status_topic =
+        this->get_parameter("precheck_rotate_status_topic").as_string();
+    const std::string dock_feedback_topic =
+        this->get_parameter("dock_feedback_topic").as_string();
     loadLastDockedPoseFromDisk();
     loadRelocParams();
 
@@ -322,6 +350,21 @@ class DockServiceServer : public rclcpp::Node {
         this->create_publisher<std_msgs::msg::Bool>("is_docked", 10);
     result_publisher_ =
         this->create_publisher<std_msgs::msg::String>("dock_result", 10);
+    feedback_publisher_ =
+        this->create_publisher<std_msgs::msg::String>(dock_feedback_topic, 10);
+    rotate_trigger_pub_ =
+        this->create_publisher<std_msgs::msg::Bool>(precheck_rotate_trigger_topic, 10);
+    quality_sub_ = this->create_subscription<std_msgs::msg::Float32>(
+        precheck_quality_topic, 10,
+        [this](const std_msgs::msg::Float32::SharedPtr msg) {
+          std::lock_guard<std::mutex> lock(precheck_mutex_);
+          latest_map_quality_ = static_cast<double>(msg->data);
+          last_quality_time_ = this->now();
+          has_map_quality_ = true;
+        });
+    rotate_status_sub_ = this->create_subscription<std_msgs::msg::String>(
+        precheck_rotate_status_topic, 10,
+        std::bind(&DockServiceServer::onRotateStatusCallback, this, std::placeholders::_1));
     status_timer_ = this->create_wall_timer(
         std::chrono::milliseconds(100),
         std::bind(&DockServiceServer::timer_publish, this));
@@ -349,6 +392,20 @@ class DockServiceServer : public rclcpp::Node {
   rclcpp_action::Client<UndockRobot>::SharedPtr undock_action_client_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_publisher_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr result_publisher_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr feedback_publisher_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr rotate_trigger_pub_;
+  rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr quality_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr rotate_status_sub_;
+
+  // Pre-dock localization gate (Strategy B) state
+  dock_precheck::Config precheck_cfg_;
+  std::mutex precheck_mutex_;
+  bool has_map_quality_ = false;
+  double latest_map_quality_ = -1.0;
+  rclcpp::Time last_quality_time_{0, 0, RCL_ROS_TIME};
+  std::atomic<bool> relocalizing_before_dock_{false};
+  std::atomic<bool> pending_start_dock_after_reloc_{false};
+  rclcpp::Time reloc_before_dock_start_time_{0, 0, RCL_ROS_TIME};
   rclcpp::Subscription<sensor_msgs::msg::BatteryState>::SharedPtr
         battery_state_sub_;
   rclcpp::Subscription<aid_robot_msgs::msg::LocalizationConfidence>::SharedPtr
@@ -872,6 +929,19 @@ class DockServiceServer : public rclcpp::Node {
   }
 
   void relocTimerCallback() {
+    if (pending_start_dock_after_reloc_.exchange(false)) {
+      if (!sendDockGoal(true)) {
+        RCLCPP_ERROR(this->get_logger(),
+                     "[PreDockReloc] Failed to start docking after relocalization");
+        current_status_ = is_charging_ ? "charging" : "undock";
+        dock_result_ = "dock_failed";
+      }
+      return;
+    }
+    if (relocalizing_before_dock_.load()) {
+      return;
+    }
+
     RelocConfig cfg;
     {
       std::lock_guard<std::mutex> lock(reloc_cfg_mutex_);
@@ -1067,6 +1137,22 @@ class DockServiceServer : public rclcpp::Node {
   }
   
   void evaluateDockWatchdog() {
+    if (relocalizing_before_dock_.load()) {
+      const double reloc_elapsed =
+          (reloc_before_dock_start_time_.nanoseconds() > 0)
+              ? (this->now() - reloc_before_dock_start_time_).seconds()
+              : 0.0;
+      if (reloc_elapsed > precheck_cfg_.reloc_timeout_sec) {
+        RCLCPP_WARN(
+            this->get_logger(),
+            "[PreDockReloc] Timed out after %.1fs (> %.1fs); evaluating Strategy B outcome",
+            reloc_elapsed, precheck_cfg_.reloc_timeout_sec);
+        publishRotateTrigger(false);
+        handlePreDockRelocTerminal("", true);
+      }
+      return;
+    }
+
     if (current_status_ != "goto_dock_pose") {
       return;
     }
@@ -1220,13 +1306,136 @@ class DockServiceServer : public rclcpp::Node {
     return true;
   }
 
-  bool getDockPose(geometry_msgs::msg::PoseStamped& pose) {
+  void publishDockFeedback(
+      const std::string& code,
+      const std::string& state,
+      double map_match_score,
+      bool lidar_dock_visible,
+      double lidar_dock_dist,
+      const std::string& message) {
+    if (!feedback_publisher_) {
+      return;
+    }
+    std_msgs::msg::String fb;
+    fb.data = dock_precheck::formatDockFeedbackJson(
+        code, state, map_match_score, precheck_cfg_.quality_threshold,
+        lidar_dock_visible, lidar_dock_dist, message);
+    feedback_publisher_->publish(fb);
+    RCLCPP_INFO(this->get_logger(), "[DockFeedback] %s", fb.data.c_str());
+  }
+
+  void publishRotateTrigger(bool enable) {
+    if (!rotate_trigger_pub_) {
+      return;
+    }
+    std_msgs::msg::Bool msg;
+    msg.data = enable;
+    rotate_trigger_pub_->publish(msg);
+  }
+
+  void getLatestQuality(bool& valid_out, double& score_out) {
+    std::lock_guard<std::mutex> lock(precheck_mutex_);
+    if (!has_map_quality_) {
+      valid_out = false;
+      score_out = -1.0;
+      return;
+    }
+    const double age = (this->now() - last_quality_time_).seconds();
+    if (age < 0.0 || age > 5.0 || !std::isfinite(latest_map_quality_) || latest_map_quality_ < 0.0) {
+      valid_out = false;
+      score_out = -1.0;
+      return;
+    }
+    valid_out = true;
+    score_out = latest_map_quality_;
+  }
+
+  bool getFreshLidarDockDistance(double& dist_out) {
+    geometry_msgs::msg::PoseStamped pose_snap;
+    {
+      std::lock_guard<std::mutex> lock(detected_pose_mutex_);
+      if (!has_detected_dock_pose_) {
+        dist_out = -1.0;
+        return false;
+      }
+      const double age = (this->now() - last_detected_time_).seconds();
+      if (age < 0.0 || age > 2.0) {
+        dist_out = -1.0;
+        return false;
+      }
+      pose_snap = latest_detected_dock_pose_;
+    }
+
+    const std::string& f = pose_snap.header.frame_id;
+    if (f == "base_link" || f == "base_footprint" || f == "laser" || f == "base_scan") {
+      dist_out = std::hypot(pose_snap.pose.position.x, pose_snap.pose.position.y);
+      return std::isfinite(dist_out) && dist_out <= precheck_cfg_.lidar_dock_max_dist;
+    }
+    try {
+      pose_snap.header.stamp = rclcpp::Time(0);
+      auto in_base = tf_buffer_->transform(pose_snap, "base_link", tf2::durationFromSec(0.2));
+      dist_out = std::hypot(in_base.pose.position.x, in_base.pose.position.y);
+      return std::isfinite(dist_out) && dist_out <= precheck_cfg_.lidar_dock_max_dist;
+    } catch (const tf2::TransformException&) {
+      dist_out = -1.0;
+      return false;
+    }
+  }
+
+  void handlePreDockRelocTerminal(const std::string& rotate_status, bool timed_out) {
+    if (!relocalizing_before_dock_.exchange(false)) {
+      return;
+    }
+    bool quality_valid = false;
+    double quality_score = -1.0;
+    getLatestQuality(quality_valid, quality_score);
+    (void)quality_valid;
+    double lidar_dist = -1.0;
+    const bool lidar_visible = getFreshLidarDockDistance(lidar_dist);
+
+    const auto outcome = dock_precheck::evaluateRelocOutcome(
+        rotate_status, timed_out, quality_score, lidar_visible, lidar_dist, precheck_cfg_);
+
+    if (outcome.action == dock_precheck::RelocOutcomeAction::WAIT) {
+      relocalizing_before_dock_.store(true);
+      return;
+    }
+
+    if (outcome.action == dock_precheck::RelocOutcomeAction::START_DOCK_NORMAL ||
+        outcome.action == dock_precheck::RelocOutcomeAction::START_DOCK_FALLBACK_LIDAR) {
+      publishDockFeedback(
+          outcome.code, outcome.state, quality_score, lidar_visible, lidar_dist, outcome.message);
+      pending_start_dock_after_reloc_.store(true);
+      return;
+    }
+
+    current_status_ = is_charging_ ? "charging" : "undock";
+    dock_result_ = outcome.dock_result;
+    publishDockFeedback(
+        outcome.code, current_status_, quality_score, lidar_visible, lidar_dist, outcome.message);
+  }
+
+  void onRotateStatusCallback(const std_msgs::msg::String::SharedPtr msg) {
+    if (!relocalizing_before_dock_.load()) {
+      return;
+    }
+    const std::string& st = msg->data;
+    if (st == "succeeded" || st == "failed_no_match" || st == "canceled" ||
+        st == "rejected_docked" || st == "rejected_estop" ||
+        st == "rejected_no_map" || st == "rejected_no_obs") {
+      handlePreDockRelocTerminal(st, false);
+    }
+  }
+
+  bool getDockPoseDetailed(geometry_msgs::msg::PoseStamped& pose, bool& has_map_out) {
     std::lock_guard<std::mutex> lock(helper_node_mutex_);
     uint32_t map_id;
     if (!getCurrentMapIdFastLocked(map_id)) {
+      has_map_out = false;
       RCLCPP_ERROR(this->get_logger(), "Failed to get current map ID");
       return false;
     }
+    has_map_out = true;
 
     auto request = std::make_shared<aid_robot_msgs::srv::GetDockPose::Request>();
     request->map_id = map_id;
@@ -1254,6 +1463,11 @@ class DockServiceServer : public rclcpp::Node {
     pose.pose = result->point;
     pose.header.frame_id = "map";
     return true;
+  }
+
+  bool getDockPose(geometry_msgs::msg::PoseStamped& pose) {
+    bool has_map = false;
+    return getDockPoseDetailed(pose, has_map);
   }
 
   bool setDockPose(const geometry_msgs::msg::PoseStamped& pose) {
@@ -1603,6 +1817,10 @@ class DockServiceServer : public rclcpp::Node {
                   "Undock requested while robot is not registered as docked (status: %s, is_charging: %d), proceeding anyway per explicit command",
                   current_status_.c_str(), is_charging_);
     }
+    if (relocalizing_before_dock_.exchange(false)) {
+      publishRotateTrigger(false);
+    }
+    pending_start_dock_after_reloc_.store(false);
     if (goal_handle_) {
       try {
         auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
@@ -1626,6 +1844,22 @@ class DockServiceServer : public rclcpp::Node {
 
   void handleCancelDockService(
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
+    if (relocalizing_before_dock_.exchange(false)) {
+      pending_start_dock_after_reloc_.store(false);
+      publishRotateTrigger(false);
+      current_status_ = is_charging_ ? "charging" : "undock";
+      dock_result_ = "dock_canceled";
+      bool q_valid = false;
+      double q_score = -1.0;
+      getLatestQuality(q_valid, q_score);
+      (void)q_valid;
+      publishDockFeedback("CANCELED", current_status_, q_score, false, -1.0,
+                          "CANCELED: 已取消回充前重定位");
+      response->success = true;
+      response->message = "Pre-dock relocalization canceled";
+      return;
+    }
+
     if (!goal_handle_) {
       if (current_status_ == "goto_dock_pose") {
         RCLCPP_WARN(get_logger(), "Clearing stale goto_dock_pose state with null goal_handle");
@@ -1655,9 +1889,41 @@ class DockServiceServer : public rclcpp::Node {
 
   void handleDockService(
       std::shared_ptr<aid_robot_msgs::srv::SetString::Response> response) {
-    if (goal_handle_ || current_status_ == "goto_dock_pose") {
+    const bool busy =
+        (goal_handle_ != nullptr) ||
+        (current_status_ == "goto_dock_pose") ||
+        relocalizing_before_dock_.load() ||
+        pending_start_dock_after_reloc_.load();
+
+    bool has_map = false;
+    bool has_dock_pose = false;
+    if (!busy) {
+      geometry_msgs::msg::PoseStamped probe_pose;
+      has_dock_pose = getDockPoseDetailed(probe_pose, has_map);
+    }
+
+    bool quality_valid = false;
+    double quality_score = -1.0;
+    getLatestQuality(quality_valid, quality_score);
+    double lidar_dist = -1.0;
+    const bool lidar_visible = getFreshLidarDockDistance(lidar_dist);
+
+    dock_precheck::Input pre_in;
+    pre_in.has_map = has_map;
+    pre_in.has_dock_pose = has_dock_pose;
+    pre_in.is_busy = busy;
+    pre_in.quality_valid = quality_valid;
+    pre_in.quality_score = quality_score;
+    pre_in.lidar_dock_visible = lidar_visible;
+    pre_in.lidar_dock_dist = lidar_dist;
+
+    const auto decision = dock_precheck::evaluateDockPrecheck(pre_in, precheck_cfg_);
+    if (!decision.service_success) {
+      publishDockFeedback(
+          decision.code, decision.state, quality_score, lidar_visible, lidar_dist,
+          decision.message);
       response->success = false;
-      response->message = "Docking request is already active";
+      response->message = decision.message;
       return;
     }
 
@@ -1667,6 +1933,23 @@ class DockServiceServer : public rclcpp::Node {
       return;
     }
 
+    if (decision.action == dock_precheck::Action::START_RELOCALIZATION) {
+      relocalizing_before_dock_.store(true);
+      reloc_before_dock_start_time_ = this->now();
+      current_status_ = "relocalizing_before_dock";
+      publishDockFeedback(
+          decision.code, decision.state, quality_score, lidar_visible, lidar_dist,
+          decision.message);
+      publishRotateTrigger(true);
+      response->success = true;
+      response->message = decision.message;
+      return;
+    }
+
+    publishDockFeedback(
+        decision.code, decision.state, quality_score, lidar_visible, lidar_dist,
+        decision.message);
+
     if (!sendDockGoal(true)) {
       response->success = false;
       response->message = "Failed to send docking goal";
@@ -1674,7 +1957,7 @@ class DockServiceServer : public rclcpp::Node {
     }
 
     response->success = true;
-    response->message = "Docking initiated";
+    response->message = decision.message;
   }
 
   bool Undock() {
