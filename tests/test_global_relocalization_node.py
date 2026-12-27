@@ -248,6 +248,7 @@ def install_stubs():
     module("rclpy.executors",
            ExternalShutdownException=type("ExternalShutdownException", (Exception,), {}))
     module("rclpy.qos", DurabilityPolicy=types.SimpleNamespace(TRANSIENT_LOCAL=1),
+           ReliabilityPolicy=types.SimpleNamespace(RELIABLE=1, BEST_EFFORT=2),
            QoSProfile=lambda **kwargs: object(), qos_profile_sensor_data=object())
     module("rclpy.time", Time=Time)
     module("action_msgs")
@@ -703,6 +704,27 @@ class TestGlobalRelocalizationNode(unittest.TestCase):
         self.assertEqual(node.recovery_state, "IDLE")
         self.assertFalse(node.publisher.messages)
         self.assertFalse(node.cmd_vel_pub.messages)
+
+    def test_chassis_stop_states_unknown_pressed_and_clear(self):
+        node = make_node()
+        node.manual_rotate_armed = True
+        node.recovery_state = "ROTATING"
+        node.controlling_motion = True
+
+        # Unknown (-1) blocks and disarms manual rotate
+        node.on_estop(Int32(-1))
+        self.assertTrue(node.estop_active)
+        self.assertFalse(node.manual_rotate_armed)
+        self.assertEqual(node.last_rotate_status, "rejected_estop")
+        self.assertEqual(node.recovery_state, "IDLE")
+        self.assertFalse(node.controlling_motion)
+
+        # Explicit 0 releases block; 1 re-blocks
+        node.on_estop(Int32(0))
+        self.assertFalse(node.estop_active)
+        node.on_estop(Int32(1))
+        self.assertTrue(node.estop_active)
+        node.worker.shutdown()
 
     def test_is_docked_blocks_rotation_even_when_full_charge_stops_current(self):
         node = make_node()

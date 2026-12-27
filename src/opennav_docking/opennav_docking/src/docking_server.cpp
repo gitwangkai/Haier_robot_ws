@@ -70,6 +70,8 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("dock_charging_holding_timeout", 30.0);
   declare_parameter("dock_park_hold_enable", true);
   declare_parameter("motor_mode_service", std::string("set_motor_mode"));
+  declare_parameter("estop_topic", std::string("/e_stop"));
+  declare_parameter("arbiter_source_topic", std::string("/cmd_vel_arbiter/active_source"));
   declare_parameter("pre_dock_max_angle_deg", 10.0);
   declare_parameter("pre_dock_max_lateral_offset", 0.10);
   declare_parameter("skip_staging_on_live_detection_dist", 2.40);
@@ -125,9 +127,6 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
     motion_safety_ = MotionSafety{};
     hold_ownership_ = HoldOwnership{};
   }
-  e_stop_sub_ = this->create_subscription<std_msgs::msg::Int32>(
-    "/e_stop", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
-    std::bind(&DockingServer::eStopCallback, this, _1));
 
   // Direct Action clients need not publish goal_pose. Observe their actual
   // action status as well as the chassis' real remote-control input.
@@ -166,6 +165,22 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
   get_parameter("base_frame", base_frame_);
   get_parameter("fixed_frame", fixed_frame_);
+  get_parameter("estop_topic", estop_topic_);
+  get_parameter("arbiter_source_topic", arbiter_source_topic_);
+  e_stop_sub_ = this->create_subscription<std_msgs::msg::Int32>(
+    estop_topic_, rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
+    std::bind(&DockingServer::eStopCallback, this, _1));
+  arbiter_source_sub_ = this->create_subscription<std_msgs::msg::String>(
+    arbiter_source_topic_, rclcpp::QoS(10),
+    [this](const std_msgs::msg::String::SharedPtr msg) {
+      if (!msg->data.empty() && msg->data != "dock" && msg->data != "idle") {
+        {
+          std::lock_guard<std::mutex> h_lock(holding_mutex_);
+          hold_ownership_.remoteEvent();
+        }
+        yieldChargingHolding();
+      }
+    });
   get_parameter("dock_backwards", dock_backwards_);
   get_parameter("rotation_angular_tolerance", rotation_angular_tolerance_);
   get_parameter("use_camera_detector", use_camera_detector_);
@@ -240,6 +255,7 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
   vel_publisher_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 1);
   docking_phase_pub_ = create_publisher<std_msgs::msg::String>("docking_phase_event", 10);
+  terminal_mode_pub_ = create_publisher<std_msgs::msg::Bool>("/docking_terminal_mode", 10);
   tf2_buffer_ = std::make_shared<tf2_ros::Buffer>(node->get_clock());
 
   // Create odom subscriber for backward blind docking
@@ -316,6 +332,7 @@ DockingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   navigator_->activate();
   vel_publisher_->on_activate();
   docking_phase_pub_->on_activate();
+  terminal_mode_pub_->on_activate();
   docking_action_server_->activate();
   undocking_action_server_->activate();
   curr_dock_type_.clear();
@@ -344,6 +361,7 @@ DockingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
     charging_holding_timer_->cancel();
     charging_holding_timer_.reset();
   }
+  publishTerminalMode(false);
 
   docking_action_server_->deactivate();
   undocking_action_server_->deactivate();
@@ -351,6 +369,7 @@ DockingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   navigator_->deactivate();
   vel_publisher_->on_deactivate();
   docking_phase_pub_->on_deactivate();
+  terminal_mode_pub_->on_deactivate();
 
   dyn_params_handler_.reset();
   tf2_listener_.reset();
@@ -379,6 +398,7 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   controller_.reset();
   vel_publisher_.reset();
   docking_phase_pub_.reset();
+  terminal_mode_pub_.reset();
   odom_sub_.reset();
   open_pile_client_.reset();
   close_pile_client_.reset();
@@ -387,6 +407,7 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   battery_sub_.reset();
   goal_sub_.reset();
   e_stop_sub_.reset();
+  arbiter_source_sub_.reset();
   navigation_status_subs_.clear();
   remote_cmd_sub_.reset();
   return nav2_util::CallbackReturn::SUCCESS;
@@ -460,6 +481,7 @@ void DockingServer::dockRobot()
   }
 
   if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot")) {
+    publishZeroVelocity();
     docking_action_server_->terminate_all();
     return;
   }
@@ -1487,6 +1509,7 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
   rclcpp::Rate loop_rate(controller_frequency_);
   auto start = this->now();
   auto timeout = rclcpp::Duration::from_seconds(dock_approach_timeout_);
+  rclcpp::Time last_tf_ok_time = this->now();
   rclcpp::Time dock_contact_time(0, 0, this->get_clock()->get_clock_type());
   geometry_msgs::msg::PoseStamped reverse_start_pose = getRobotPoseInFrame(fixed_frame_);
   double last_vx = 0.0;
@@ -1544,19 +1567,30 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
     // Compute distance to actual dock pose before projection
     geometry_msgs::msg::PoseStamped raw_dock_in_base = dock_pose;
     raw_dock_in_base.header.stamp = rclcpp::Time(0);
+    double dist_to_dock = 0.0;
     try {
       tf2_buffer_->transform(raw_dock_in_base, raw_dock_in_base, base_frame_);
-    } catch (const tf2::TransformException & ex) {
-      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "TF error in approachDock: %s", ex.what());
-    }
-    const double dist_to_dock = std::hypot(raw_dock_in_base.pose.position.x, raw_dock_in_base.pose.position.y);
+      dist_to_dock = std::hypot(raw_dock_in_base.pose.position.x, raw_dock_in_base.pose.position.y);
 
-    // Backward project target pose moderately behind the dock
-    const double backward_projection = 0.15;
-    const double yaw = tf2::getYaw(target_pose.pose.orientation);
-    target_pose.pose.position.x += cos(yaw) * backward_projection;
-    target_pose.pose.position.y += sin(yaw) * backward_projection;
-    tf2_buffer_->transform(target_pose, target_pose, base_frame_);
+      // Backward project target pose moderately behind the dock
+      const double backward_projection = 0.15;
+      const double yaw = tf2::getYaw(target_pose.pose.orientation);
+      target_pose.pose.position.x += cos(yaw) * backward_projection;
+      target_pose.pose.position.y += sin(yaw) * backward_projection;
+      tf2_buffer_->transform(target_pose, target_pose, base_frame_);
+      last_tf_ok_time = this->now();
+    } catch (const tf2::TransformException & ex) {
+      const double tf_fail_sec = (this->now() - last_tf_ok_time).seconds();
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 1000,
+        "TF error in approachDock (failed %.2fs): %s", tf_fail_sec, ex.what());
+      publishZeroVelocity();
+      if (tf_fail_sec > 1.0) {
+        throw opennav_docking_core::FailedToControl("Lost TF in approachDock for >1.0s");
+      }
+      loop_rate.sleep();
+      continue;
+    }
 
     // Make sure that the target pose is pointing at the robot when moving backwards
     if (dock_backwards_) {
@@ -1613,6 +1647,7 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
       }
     }
 
+    publishTerminalMode(true);
     publishMotionCommand(command);
 
     if (this->now() - start > timeout) {
@@ -2115,6 +2150,7 @@ bool DockingServer::backOffFromDock(double distance)
     double remaining = distance - traveled;
     cmd.linear.x = std::clamp(0.20 * remaining, 0.035, 0.080);
     cmd.angular.z = 0.0;
+    publishTerminalMode(true);
     publishMotionCommand(cmd);
 
     loop_rate.sleep();
@@ -2162,6 +2198,7 @@ bool DockingServer::backAwayFromDockFacing(double distance)
     double remaining = distance - traveled;
     cmd.linear.x = -std::clamp(0.28 * remaining, 0.045, 0.110);
     cmd.angular.z = 0.0;
+    publishTerminalMode(true);
     publishMotionCommand(cmd);
 
     loop_rate.sleep();
@@ -2223,6 +2260,7 @@ bool DockingServer::smartBackAwayToCenter(const geometry_msgs::msg::PoseStamped 
       }
       cmd.angular.z = std::clamp(target_w, last_omega - 0.06, last_omega + 0.06);
       last_omega = cmd.angular.z;
+      publishTerminalMode(true);
       publishMotionCommand(cmd);
       loop_rate.sleep();
     }
@@ -2459,6 +2497,7 @@ void DockingServer::undockRobot()
       const double u_max = std::clamp(undock_speed_, 0.04, 0.25);
       command.linear.x = std::clamp(0.40 * remaining, 0.040, u_max);
       command.angular.z = 0.0;
+      publishTerminalMode(true);
       publishMotionCommand(command);
 
       loop_rate.sleep();
@@ -2498,6 +2537,7 @@ void DockingServer::publishZeroVelocity()
   if (vel_publisher_ && vel_publisher_->is_activated()) {
     vel_publisher_->publish(geometry_msgs::msg::Twist());
   }
+  publishTerminalMode(false);
 }
 
 void DockingServer::eStopCallback(const std_msgs::msg::Int32::SharedPtr msg)
@@ -2505,6 +2545,11 @@ void DockingServer::eStopCallback(const std_msgs::msg::Int32::SharedPtr msg)
   std::lock_guard<std::mutex> h_lock(holding_mutex_);
   motion_safety_.event(msg->data);
   if (msg->data != 0) {
+    ++park_hold_epoch_;
+    if (park_hold_retry_timer_) {
+      park_hold_retry_timer_->cancel();
+      park_hold_retry_timer_.reset();
+    }
     charging_holding_active_ = false;
     publishZeroVelocity();
   }
@@ -2536,6 +2581,11 @@ void DockingServer::publishMotionCommand(const geometry_msgs::msg::Twist & comma
 void DockingServer::startChargingHolding()
 {
   std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  ++park_hold_epoch_;
+  if (park_hold_retry_timer_) {
+    park_hold_retry_timer_->cancel();
+    park_hold_retry_timer_.reset();
+  }
   if (!dock_charging_holding_enable_) {
     return;
   }
@@ -2554,20 +2604,34 @@ void DockingServer::startChargingHolding()
 void DockingServer::stopChargingHolding()
 {
   std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  ++park_hold_epoch_;
+  if (park_hold_retry_timer_) {
+    park_hold_retry_timer_->cancel();
+    park_hold_retry_timer_.reset();
+  }
   if (charging_holding_active_) {
     charging_holding_active_ = false;
     publishZeroVelocity();
     RCLCPP_INFO(get_logger(), "Active dock holding stopped, published zero velocity");
+  } else {
+    publishTerminalMode(false);
   }
 }
 
 void DockingServer::yieldChargingHolding()
 {
   std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  ++park_hold_epoch_;
+  if (park_hold_retry_timer_) {
+    park_hold_retry_timer_->cancel();
+    park_hold_retry_timer_.reset();
+  }
   if (charging_holding_active_) {
     motion_safety_.revoke();
     charging_holding_active_ = false;
     publishZeroVelocity();
+  } else {
+    publishTerminalMode(false);
   }
 }
 
@@ -2605,8 +2669,13 @@ void DockingServer::chargingHoldingLoop()
         motion_safety_.revoke();
         charging_holding_active_ = false;
         publishZeroVelocity();
+        const uint64_t epoch = ++park_hold_epoch_;
+        if (park_hold_retry_timer_) {
+          park_hold_retry_timer_->cancel();
+          park_hold_retry_timer_.reset();
+        }
         if (dock_park_hold_enable_) {
-          requestParkHold();
+          requestParkHoldLocked(0, epoch);
         }
       }
       return;
@@ -2617,46 +2686,135 @@ void DockingServer::chargingHoldingLoop()
     geometry_msgs::msg::Twist cmd;
     cmd.linear.x = vx;
     cmd.angular.z = 0.0;
+    publishTerminalMode(true);
     if (vel_publisher_ && vel_publisher_->is_activated()) {
       vel_publisher_->publish(cmd);
     }
   }
 }
 
-void DockingServer::requestParkHold()
+void DockingServer::scheduleParkHoldRetryLocked(int attempt, uint64_t expected_epoch)
 {
+  if (park_hold_retry_timer_) {
+    park_hold_retry_timer_->cancel();
+    park_hold_retry_timer_.reset();
+  }
+  if (attempt >= 3) {
+    RCLCPP_ERROR(
+      get_logger(),
+      "Failed to engage software park_hold after %d retries via '%s'",
+      attempt, motor_mode_service_.c_str());
+    publishDockingPhaseEvent("park_hold_failed");
+    return;
+  }
+  const int next_attempt = attempt + 1;
+  park_hold_retry_timer_ = this->create_wall_timer(
+    std::chrono::milliseconds(200),
+    [this, next_attempt, expected_epoch]() {
+      std::lock_guard<std::mutex> h_lock(holding_mutex_);
+      if (park_hold_retry_timer_) {
+        park_hold_retry_timer_->cancel();
+        park_hold_retry_timer_.reset();
+      }
+      if (expected_epoch != park_hold_epoch_.load()) {
+        return;
+      }
+      requestParkHoldLocked(next_attempt, expected_epoch);
+    });
+}
+
+void DockingServer::requestParkHoldLocked(int attempt, uint64_t expected_epoch)
+{
+  if (expected_epoch != park_hold_epoch_.load() || !dock_park_hold_enable_) {
+    return;
+  }
+  if (hold_ownership_.blocked() ||
+    !motion_safety_.allows(motion_safety_.generation()) ||
+    get_current_state().id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+  {
+    RCLCPP_WARN(
+      get_logger(),
+      "Aborting park_hold request due to ownership/estop/lifecycle guard");
+    publishDockingPhaseEvent("park_hold_failed");
+    return;
+  }
   if (!motor_mode_client_) {
+    publishDockingPhaseEvent("park_hold_failed");
     return;
   }
   if (!motor_mode_client_->service_is_ready()) {
     RCLCPP_WARN(
       get_logger(),
-      "Park hold service '%s' not ready; skipping software wheel position lock",
-      motor_mode_service_.c_str());
+      "Park hold service '%s' not ready (attempt %d/3); retrying in 200ms",
+      motor_mode_service_.c_str(), attempt);
+    scheduleParkHoldRetryLocked(attempt, expected_epoch);
     return;
   }
   auto req = std::make_shared<aid_robot_msgs::srv::SetString::Request>();
   req->data = "park_hold";
   RCLCPP_INFO(
     get_logger(),
-    "Requesting software wheel park_hold via '%s'",
-    motor_mode_service_.c_str());
+    "Requesting software wheel park_hold via '%s' (attempt %d)",
+    motor_mode_service_.c_str(), attempt);
   motor_mode_client_->async_send_request(
     req,
-    [this](rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedFuture future) {
+    [this, attempt, expected_epoch](
+      rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedFuture future) {
+      std::lock_guard<std::mutex> h_lock(holding_mutex_);
+      if (expected_epoch != park_hold_epoch_.load() ||
+        hold_ownership_.blocked() ||
+        !motion_safety_.allows(motion_safety_.generation()) ||
+        get_current_state().id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+      {
+        RCLCPP_INFO(
+          get_logger(),
+          "Ignoring stale park_hold response (epoch=%lu vs %lu)",
+          static_cast<unsigned long>(expected_epoch),
+          static_cast<unsigned long>(park_hold_epoch_.load()));
+        return;
+      }
       try {
         const auto resp = future.get();
         if (resp && resp->success) {
           RCLCPP_INFO(get_logger(), "Park hold engaged: %s", resp->message.c_str());
-        } else {
-          RCLCPP_WARN(
-            get_logger(), "Park hold request rejected: %s",
-            resp ? resp->message.c_str() : "null response");
+          publishDockingPhaseEvent("park_hold_engaged");
+          return;
         }
+        RCLCPP_WARN(
+          get_logger(), "Park hold request rejected (attempt %d): %s",
+          attempt, resp ? resp->message.c_str() : "null response");
       } catch (const std::exception & e) {
-        RCLCPP_WARN(get_logger(), "Park hold service call failed: %s", e.what());
+        RCLCPP_WARN(get_logger(), "Park hold service call failed (attempt %d): %s", attempt, e.what());
       }
+      scheduleParkHoldRetryLocked(attempt, expected_epoch);
     });
+}
+
+void DockingServer::requestParkHold(int attempt)
+{
+  std::lock_guard<std::mutex> h_lock(holding_mutex_);
+  requestParkHoldLocked(attempt, park_hold_epoch_.load());
+}
+
+void DockingServer::publishTerminalMode(bool active)
+{
+  if (!terminal_mode_pub_ || !terminal_mode_pub_->is_activated()) {
+    return;
+  }
+  const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::steady_clock::now().time_since_epoch()).count();
+  if (active) {
+    const int64_t prev_ns = last_terminal_true_ns_.load();
+    if (prev_ns > 0 && (now_ns - prev_ns) < 90000000LL) {
+      return;
+    }
+    last_terminal_true_ns_.store(now_ns);
+  } else {
+    last_terminal_true_ns_.store(0);
+  }
+  std_msgs::msg::Bool msg;
+  msg.data = active;
+  terminal_mode_pub_->publish(msg);
 }
 
 void DockingServer::publishDockingFeedback(uint16_t state)

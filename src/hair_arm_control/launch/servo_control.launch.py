@@ -168,7 +168,8 @@ def _build(context, *args, **kwargs):
             package='hair_arm_control',
             executable='handle_fixing_operation',
             output='screen',
-            parameters=[{'use_sim_time': use_sim_time}]),
+            parameters=[{'use_sim_time': use_sim_time}],
+            remappings=[('/cmd_vel', '/cmd_vel_handle')]),
     ]
 
     actions = [

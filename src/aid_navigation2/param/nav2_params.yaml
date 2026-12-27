@@ -175,7 +175,7 @@ controller_server:
       # 松开后内部速度种子清零，从静止重新评估接管/加速，避免恢复瞬间速度阶跃。
       # 底盘驱动仍会自行刹车 disable，此处是导航侧叠加的“不再输出速度”保护。
       estop_enabled: true
-      estop_topic: "e_stop"          # 相对名，controller_server 无命名空间 => /e_stop；可改为 chassis_stop（含有线充电）
+      estop_topic: "/chassis_stop"    # 订阅 can_sensor_node 的 /chassis_stop（含急停+有线充电），std_msgs/Int32 非0=阻塞
       estop_transient_local: true    # 与 can_sensor_node 的 KeepLast(1)+RELIABLE+TRANSIENT_LOCAL 锁存发布匹配
 
       # 以下为 MPPI (primary_controller) 参数，与本插件同命名空间
@@ -326,10 +326,9 @@ local_costmap:
         mark_threshold: 0.5
         decay_time: 1.0          # 障碍物生命周期（秒），0 表示不自动衰减
         clear_on_max_reading: true
-        decay_time : 1.0
       cliff_sensor_layer:
         plugin: "aid_costmap_plugin/CliffLayer"
-        enabled: true
+        enabled: false
         sensor_topics: ["/cliff_front_left", "/cliff_front_right", "/cliff_rear_left", "/cliff_rear_right"]
 
       obstacle_layer:
@@ -374,7 +373,7 @@ local_costmap:
           observation_persistence: 0.3
       voxel_layer:
         plugin: "nav2_costmap_2d::VoxelLayer"
-        enabled: true
+        enabled: false
         footprint_clearing_enabled: true
         publish_voxel_map: true
         origin_z: -0.1
@@ -553,7 +552,7 @@ global_costmap:
           obstacle_min_range: 0.0
       voxel_layer:
         plugin: "nav2_costmap_2d::VoxelLayer"
-        enabled: true
+        enabled: false
         footprint_clearing_enabled: true
         publish_voxel_map: true
         origin_z: -0.1
@@ -924,49 +923,3 @@ cloud_filter_down_rgbd_node:
       x_max: 17.8
       y_max: 63.7
       z_max: 3.0
-
-collision_monitor:
-  ros__parameters:
-    use_sim_time: false
-    base_frame_id: "base_footprint"
-    odom_frame_id: "odom"
-    cmd_vel_in_topic: "cmd_vel_remote_ctrl"
-    cmd_vel_out_topic: "cmd_vel_remote_ctrl_safe"
-    state_topic: "collision_monitor_state"
-    transform_tolerance: 0.5
-    source_timeout: 5.0
-    base_shift_correction: True
-    stop_pub_timeout: 2.0
-    # Polygons represent zone geometry
-    polygons: ["FootprintApproach", "SafetyZone"]
-    FootprintApproach:
-      type: "polygon"
-      footprint_topic: "/local_costmap/published_footprint"
-      action_type: "approach"
-      min_points: 4
-      visualize: True
-      enabled: True
-      # Slow down when within this zone
-      approach_time_before_collision: 2.0  # time to collision (seconds)
-    SafetyZone:
-      type: "circle"
-      action_type: "approach"
-      radius: 0.25
-      visualize: True
-      enabled: True
-      # Allow backing away: only intervene when time-to-collision is small
-      approach_time_before_collision: 0.5
-    observation_sources: ["scan", "pointcloud"]
-    scan:
-      type: "scan"
-      topic: "/scan"
-      min_height: 0.05
-      max_height: 2.0
-      enabled: True
-    pointcloud:
-      type: "pointcloud"
-      topic: "/aurora_2/points2_filted"
-      min_height: 0.05
-      max_height: 1.5
-      enabled: True
-      obstacles_angle: 1.5708  # 90 degrees, range of angles to check

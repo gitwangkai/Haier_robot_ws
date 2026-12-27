@@ -26,7 +26,9 @@
 #include "tf2/utils.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <fstream>
 #include <mutex>
@@ -99,6 +101,8 @@ class DockServiceServer : public rclcpp::Node {
     this->declare_parameter<std::string>(
         "precheck_rotate_status_topic", "/global_relocalization/rotate_status");
     this->declare_parameter<std::string>("dock_feedback_topic", "dock_feedback");
+    this->declare_parameter<double>("dock_watchdog_timeout_sec", 375.0);
+    this->declare_parameter<double>("last_docked_pose_max_age_sec", 604800.0);
 
     charging_threshold_ = this->get_parameter("charging_threshold").as_double();
     charging_undock_debounce_sec_ = std::max(
@@ -110,6 +114,10 @@ class DockServiceServer : public rclcpp::Node {
     rear_charging_contact_offset_ = this->get_parameter("rear_charging_contact_offset").as_double();
     std::string detected_dock_pose_topic = this->get_parameter("detected_dock_pose_topic").as_string();
     last_docked_pose_file_ = this->get_parameter("last_docked_pose_file").as_string();
+    dock_watchdog_timeout_sec_ = std::max(
+        10.0, this->get_parameter("dock_watchdog_timeout_sec").as_double());
+    last_docked_pose_max_age_sec_ = std::max(
+        0.0, this->get_parameter("last_docked_pose_max_age_sec").as_double());
     precheck_cfg_.quality_threshold =
         this->get_parameter("precheck_quality_threshold").as_double();
     precheck_cfg_.lidar_dock_max_dist =
@@ -481,10 +489,55 @@ class DockServiceServer : public rclcpp::Node {
     dock_reloc::Pose2D robot_pose;
     double db_dock_x{0.0};
     double db_dock_y{0.0};
+    uint32_t map_id{0};
+    int64_t timestamp_sec{0};
   };
   std::string last_docked_pose_file_{"/home/aidlux/.ros/s01_last_docked_pose.json"};
   std::mutex last_docked_pose_mutex_;
   PersistedDockPose last_docked_pose_;
+  std::atomic<uint32_t> current_map_id_{0};
+  double dock_watchdog_timeout_sec_{375.0};
+  double last_docked_pose_max_age_sec_{604800.0};
+
+  static bool extractJsonNumber(const std::string& json, const char* key, double& out_val) {
+    const std::string quoted_key = std::string("\"") + key + "\"";
+    size_t pos = json.find(quoted_key);
+    if (pos == std::string::npos) {
+      return false;
+    }
+    pos = json.find(':', pos + quoted_key.size());
+    if (pos == std::string::npos) {
+      return false;
+    }
+    const char* start = json.c_str() + pos + 1;
+    char* end = nullptr;
+    const double val = std::strtod(start, &end);
+    if (end == start || !std::isfinite(val)) {
+      return false;
+    }
+    out_val = val;
+    return true;
+  }
+
+  static bool extractJsonInt64(const std::string& json, const char* key, int64_t& out_val) {
+    const std::string quoted_key = std::string("\"") + key + "\"";
+    size_t pos = json.find(quoted_key);
+    if (pos == std::string::npos) {
+      return false;
+    }
+    pos = json.find(':', pos + quoted_key.size());
+    if (pos == std::string::npos) {
+      return false;
+    }
+    const char* start = json.c_str() + pos + 1;
+    char* end = nullptr;
+    const long long val = std::strtoll(start, &end, 10);
+    if (end == start) {
+      return false;
+    }
+    out_val = static_cast<int64_t>(val);
+    return true;
+  }
 
   void loadLastDockedPoseFromDisk() {
     std::lock_guard<std::mutex> lock(last_docked_pose_mutex_);
@@ -495,20 +548,31 @@ class DockServiceServer : public rclcpp::Node {
     std::string content((std::istreambuf_iterator<char>(ifs)),
                         std::istreambuf_iterator<char>());
     double rx = 0.0, ry = 0.0, ryaw = 0.0, dx = 0.0, dy = 0.0;
-    if (std::sscanf(
-            content.c_str(),
-            "{\"x\":%lf,\"y\":%lf,\"yaw\":%lf,\"db_x\":%lf,\"db_y\":%lf}",
-            &rx, &ry, &ryaw, &dx, &dy) == 5 &&
-        std::isfinite(rx) && std::isfinite(ry) && std::isfinite(ryaw) &&
-        std::isfinite(dx) && std::isfinite(dy)) {
+    if (extractJsonNumber(content, "x", rx) &&
+        extractJsonNumber(content, "y", ry) &&
+        extractJsonNumber(content, "yaw", ryaw) &&
+        extractJsonNumber(content, "db_x", dx) &&
+        extractJsonNumber(content, "db_y", dy)) {
+      int64_t parsed_map_id = 0;
+      int64_t parsed_ts = 0;
+      const uint32_t map_id =
+          (extractJsonInt64(content, "map_id", parsed_map_id) && parsed_map_id >= 0)
+              ? static_cast<uint32_t>(parsed_map_id)
+              : 0u;
+      const int64_t ts_sec =
+          (extractJsonInt64(content, "ts", parsed_ts) && parsed_ts > 0)
+              ? parsed_ts
+              : 0;
       last_docked_pose_.robot_pose = {rx, ry, ryaw};
       last_docked_pose_.db_dock_x = dx;
       last_docked_pose_.db_dock_y = dy;
+      last_docked_pose_.map_id = map_id;
+      last_docked_pose_.timestamp_sec = ts_sec;
       last_docked_pose_.valid = true;
       RCLCPP_INFO(
           this->get_logger(),
-          "[DockReloc] Loaded persisted last_docked_pose=(%.3f, %.3f, %.1fdeg) for db_dock=(%.3f, %.3f)",
-          rx, ry, ryaw * 180.0 / M_PI, dx, dy);
+          "[DockReloc] Loaded persisted last_docked_pose=(%.3f, %.3f, %.1fdeg) for db_dock=(%.3f, %.3f) map_id=%u ts=%lld",
+          rx, ry, ryaw * 180.0 / M_PI, dx, dy, map_id, static_cast<long long>(ts_sec));
     }
   }
 
@@ -521,11 +585,17 @@ class DockServiceServer : public rclcpp::Node {
           robot_pose.x, robot_pose.y, db_dock.x, db_dock.y);
       return;
     }
+    const uint32_t map_id = current_map_id_.load();
+    const int64_t ts_sec = static_cast<int64_t>(
+        std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
     {
       std::lock_guard<std::mutex> lock(last_docked_pose_mutex_);
       last_docked_pose_.robot_pose = robot_pose;
       last_docked_pose_.db_dock_x = db_dock.x;
       last_docked_pose_.db_dock_y = db_dock.y;
+      last_docked_pose_.map_id = map_id;
+      last_docked_pose_.timestamp_sec = ts_sec;
       last_docked_pose_.valid = true;
     }
     const std::string tmp_path = last_docked_pose_file_ + ".tmp";
@@ -535,19 +605,20 @@ class DockServiceServer : public rclcpp::Node {
                   "[DockReloc] Failed to write %s", tmp_path.c_str());
       return;
     }
-    char buf[256];
+    char buf[384];
     std::snprintf(
         buf, sizeof(buf),
-        "{\"x\":%.6f,\"y\":%.6f,\"yaw\":%.6f,\"db_x\":%.6f,\"db_y\":%.6f}\n",
-        robot_pose.x, robot_pose.y, robot_pose.yaw, db_dock.x, db_dock.y);
+        "{\"x\":%.6f,\"y\":%.6f,\"yaw\":%.6f,\"db_x\":%.6f,\"db_y\":%.6f,\"map_id\":%u,\"ts\":%lld}\n",
+        robot_pose.x, robot_pose.y, robot_pose.yaw, db_dock.x, db_dock.y,
+        map_id, static_cast<long long>(ts_sec));
     ofs << buf;
     ofs.close();
     std::rename(tmp_path.c_str(), last_docked_pose_file_.c_str());
     RCLCPP_INFO(
         this->get_logger(),
-        "[DockReloc] Persisted last_docked_pose=(%.3f, %.3f, %.1fdeg) to %s",
+        "[DockReloc] Persisted last_docked_pose=(%.3f, %.3f, %.1fdeg) map_id=%u ts=%lld to %s",
         robot_pose.x, robot_pose.y, robot_pose.yaw * 180.0 / M_PI,
-        last_docked_pose_file_.c_str());
+        map_id, static_cast<long long>(ts_sec), last_docked_pose_file_.c_str());
   }
 
   bool getMatchingLastDockedPose(const dock_reloc::Pose2D& db_dock,
@@ -555,6 +626,28 @@ class DockServiceServer : public rclcpp::Node {
     std::lock_guard<std::mutex> lock(last_docked_pose_mutex_);
     if (!last_docked_pose_.valid) {
       return false;
+    }
+    const uint32_t cur_map_id = current_map_id_.load();
+    if (last_docked_pose_.map_id != 0 && cur_map_id != 0 &&
+        last_docked_pose_.map_id != cur_map_id) {
+      RCLCPP_WARN_THROTTLE(
+          this->get_logger(), *this->get_clock(), 30000,
+          "[DockReloc] Ignoring persisted last_docked_pose: map_id mismatch (%u != %u)",
+          last_docked_pose_.map_id, cur_map_id);
+      return false;
+    }
+    if (last_docked_pose_.timestamp_sec > 0 && last_docked_pose_max_age_sec_ > 0.0) {
+      const int64_t now_sec = static_cast<int64_t>(
+          std::chrono::duration_cast<std::chrono::seconds>(
+              std::chrono::system_clock::now().time_since_epoch()).count());
+      const int64_t age_sec = now_sec - last_docked_pose_.timestamp_sec;
+      if (age_sec > static_cast<int64_t>(last_docked_pose_max_age_sec_)) {
+        RCLCPP_WARN_THROTTLE(
+            this->get_logger(), *this->get_clock(), 30000,
+            "[DockReloc] Ignoring persisted last_docked_pose: expired (age=%llds > %.0fs)",
+            static_cast<long long>(age_sec), last_docked_pose_max_age_sec_);
+        return false;
+      }
     }
     if (std::hypot(last_docked_pose_.db_dock_x - db_dock.x,
                    last_docked_pose_.db_dock_y - db_dock.y) > 1.0) {
@@ -673,6 +766,8 @@ class DockServiceServer : public rclcpp::Node {
       else if (name == "charging_undock_confirm_count") charging_undock_confirm_count_ = std::max(1, static_cast<int>(p.as_int()));
       else if (name == "full_charge_hold_percentage") full_charge_hold_percentage_ = std::clamp(p.as_double(), 0.50, 1.0);
       else if (name == "rear_charging_contact_offset") rear_charging_contact_offset_ = p.as_double();
+      else if (name == "dock_watchdog_timeout_sec") dock_watchdog_timeout_sec_ = std::max(10.0, p.as_double());
+      else if (name == "last_docked_pose_max_age_sec") last_docked_pose_max_age_sec_ = std::max(0.0, p.as_double());
     }
     return res;
   }
@@ -904,7 +999,7 @@ class DockServiceServer : public rclcpp::Node {
     policy.lost_score_threshold = cfg.lost_score_threshold;
     policy.min_candidate_score = cfg.min_candidate_score;
     policy.min_score_gain = cfg.min_score_gain;
-    policy.min_required_frames = std::min(std::max(1, cfg.scan_eval_frames), 2);
+    policy.min_required_frames = std::clamp(cfg.scan_eval_frames, 1, 9);
 
     const auto decision = dock_reloc::DecideRelocalization(
         curr_robot_map, cand_robot_map, map_view, scan_views,
@@ -1178,12 +1273,12 @@ class DockServiceServer : public rclcpp::Node {
         (st == action_msgs::msg::GoalStatus::STATUS_SUCCEEDED ||
          st == action_msgs::msg::GoalStatus::STATUS_CANCELED ||
          st == action_msgs::msg::GoalStatus::STATUS_ABORTED);
-    if (terminal || elapsed > 270.0) {
+    if (terminal || elapsed > dock_watchdog_timeout_sec_) {
       RCLCPP_WARN(
           this->get_logger(),
-          "[DockWatchdog] Docking goal %s (status=%d, elapsed=%.1fs); auto-recovering state",
-          terminal ? "already terminal" : "exceeded 270s watchdog",
-          static_cast<int>(st), elapsed);
+          "[DockWatchdog] Docking goal %s (status=%d, elapsed=%.1fs, timeout=%.1fs); auto-recovering state",
+          terminal ? "already terminal" : "exceeded watchdog timeout",
+          static_cast<int>(st), elapsed, dock_watchdog_timeout_sec_);
       if (!terminal && dock_action_client_) {
         try {
           auto future_cancel = dock_action_client_->async_cancel_goal(goal_handle_);
@@ -1303,6 +1398,7 @@ class DockServiceServer : public rclcpp::Node {
       return false;
     }
     map_id = res->map_id;
+    current_map_id_.store(map_id);
     return true;
   }
 

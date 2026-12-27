@@ -3,9 +3,9 @@
     <Domain Id="any">
         <General>
             <Interfaces>
-                <NetworkInterface name="wlan0" priority="default" multicast="default" />
+                <NetworkInterface name="lo" priority="default" multicast="false" />
             </Interfaces>
-            <AllowMulticast>spdp</AllowMulticast>
+            <AllowMulticast>false</AllowMulticast>
         </General>
         <Internal>
             <SocketReceiveBufferSize min="10MB"/>
@@ -14,7 +14,7 @@
             <ParticipantIndex>auto</ParticipantIndex>
             <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
             <Peers>
-                <Peer address="172.168.101.64" />
+                <Peer address="localhost" />
             </Peers>
         </Discovery>
     </Domain>

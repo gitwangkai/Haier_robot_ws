@@ -37,7 +37,7 @@ WS = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
 AUTO_DOCKING = os.path.join(WS, 'src/robot_bringup/src/auto_docking.cpp')
 DOCKING_SERVER = os.path.join(WS, 'src/opennav_docking/opennav_docking/src/docking_server.cpp')
-DOCKING_YAML = os.path.join(WS, 'src/robot_bringup/param/robot_docking.yaml')
+DOCKING_YAML = os.path.join(WS, 'src/robot_bringup/param/robot_docking_lidar.yaml')
 COMMAND_POLICY = os.path.join(
     WS, 'src/aid_pure_pursuit_shim_controller/include/aid_pure_pursuit_shim_controller/command_policy.hpp')
 DETECTOR_CORE = os.path.join(WS, 'src/robot_bringup/include/robot_bringup/lidar_dock_detector_core.hpp')
@@ -129,7 +129,7 @@ def main():
             break
     check('C2.holding_timeout_is_finite_positive',
           finite_ok,
-          'robot_docking.yaml value=%r (0.0 would mean indefinite push)' % hold_value)
+          'robot_docking_lidar.yaml value=%r (0.0 would mean indefinite push)' % hold_value)
 
     hold_policy = read(HOLD_POLICY)
     # rework_v4 moved the whole timer decision into HoldingTick(); the node must

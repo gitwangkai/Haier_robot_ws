@@ -16,7 +16,7 @@ src/aid-ros-driver/src/usb_cam/config/params_1.yaml	driver	afc1eab3b42d7401
 src/aid-ros-driver/src/usb_cam/config/params_2.yaml	driver	9401c29132e72af5
 src/aid-ros-driver/src/zlac_diff_drive_controller/config/chassis_driver_config.yaml	driver	fe734ca70b48dca4
 src/aid_navigation2/param/aid_robot.yaml	nav2/arm	e16414fbc5f4a22b
-src/aid_navigation2/param/nav2_params.yaml	nav2/arm	b30403175a7e2794
+src/aid_navigation2/param/nav2_params.yaml	nav2/arm	b9fdfd17690c1206
 src/haier_opt_driver/config/fish_driver_node.yaml	nav2/arm	33bcbfa5c95d9aef
 src/hair_arm_control/config/servo_control.yaml	nav2/arm	c5a70febff1c9aae
 src/rgbd_calibration/config/dual_depth_calibrator.yaml	nav2/arm	80d32f8ba0c19855

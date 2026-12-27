@@ -3,6 +3,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import json
 from math import atan2, cos, degrees, hypot, pi, radians, remainder, sin
+import time
 
 import numpy as np
 import rclpy
@@ -12,7 +13,12 @@ from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import OccupancyGrid
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.qos import (
+    DurabilityPolicy,
+    QoSProfile,
+    ReliabilityPolicy,
+    qos_profile_sensor_data,
+)
 from rclpy.time import Time
 from sensor_msgs.msg import BatteryState, LaserScan
 from std_msgs.msg import Bool, Float32, Int32, String
@@ -179,12 +185,16 @@ class GlobalRelocalization(Node):
         self.last_docked_pose_file = str(
             self.declare_parameter(
                 'last_docked_pose_file', '/home/aidlux/.ros/s01_last_docked_pose.json').value)
+        self.last_docked_pose_max_age_sec = float(
+            self.declare_parameter('last_docked_pose_max_age_sec', 604800.0).value)
         self.prior_pose_min_score = float(
             self.declare_parameter('prior_pose_min_score', 0.45).value)
         self.resume_goal_after_recovery = bool(
             self.declare_parameter('resume_goal_after_recovery', True).value)
         self.cmd_vel_topic = str(
-            self.declare_parameter('cmd_vel_topic', '/cmd_vel').value)
+            self.declare_parameter('cmd_vel_topic', '/cmd_vel_reloc').value)
+        self.estop_topic = str(
+            self.declare_parameter('estop_topic', '/chassis_stop').value)
         self.goal_pose_topic = str(
             self.declare_parameter('goal_pose_topic', '/goal_pose').value)
 
@@ -210,7 +220,16 @@ class GlobalRelocalization(Node):
             PoseStamped, self.goal_pose_topic, self.on_goal_pose, 1)
         self.create_subscription(
             GoalStatusArray, 'navigate_to_pose/_action/status', self.on_nav_status, 1)
-        self.create_subscription(Int32, '/e_stop', self.on_estop, 1)
+        self.create_subscription(
+            Int32,
+            self.estop_topic,
+            self.on_estop,
+            QoSProfile(
+                depth=1,
+                reliability=ReliabilityPolicy.RELIABLE,
+                durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            ),
+        )
         self.create_subscription(BatteryState, '/battery_state', self.on_battery_state, 1)
         self.create_subscription(Bool, '/is_docked', self.on_is_docked, 1)
         self.create_subscription(Bool, self.rotate_trigger_topic, self.on_rotate_trigger, 1)
@@ -440,6 +459,11 @@ class GlobalRelocalization(Node):
         try:
             with open(path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
+            ts = data.get('ts')
+            if isinstance(ts, (int, float)) and not isinstance(ts, bool) and float(ts) > 0.0:
+                max_age = float(getattr(self, 'last_docked_pose_max_age_sec', 604800.0))
+                if max_age > 0.0 and (time.time() - float(ts)) > max_age:
+                    return None
             x = float(data['x'])
             y = float(data['y'])
             yaw = float(data['yaw'])

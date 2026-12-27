@@ -3,10 +3,10 @@ aid_sensor_monitor_node:
     sensor_list:
         camera:
             "0": 
-              topic: /rear_camera/image_raw_bak
+              topic: /rear_camera/image_raw
               desc: "回充摄像头"
               timeout: 0.5
-              switch: true
+              switch: false
         imu:
           "0": 
               topic: /imu/data
@@ -24,22 +24,22 @@ aid_sensor_monitor_node:
               topic: /cliff_front_left
               desc: "左前方防跌落"
               timeout: 0.5
-              switch: true
+              switch: false
           "1": 
               topic: /cliff_front_right
               desc: "右前方防跌落"
               timeout: 0.5
-              switch: true
+              switch: false
           "2": 
               topic: /cliff_rear_left
               desc: "左后方防跌落"
               timeout: 0.5
-              switch: true
+              switch: false
           "3": 
               topic: /cliff_rear_right
               desc: "右后方防跌落"
               timeout: 0.5
-              switch: true
+              switch: false
         laser:
           "0": 
               topic: /scan
@@ -67,7 +67,7 @@ aid_sensor_monitor_node:
       "0": 
           node: apriltag_node 
           desc: "二维码检测节点"
-          switch: true
+          switch: false
       "1": 
           node: can2_bridge_node
           desc: "can2转发节点"
@@ -89,7 +89,7 @@ aid_sensor_monitor_node:
           desc: "陀螺仪驱动节点"
           switch: true
       "6": 
-          node: dock_service_server
+          node: auto_docking_server
           desc: "回充服务节点"
           switch: true
       "7": 

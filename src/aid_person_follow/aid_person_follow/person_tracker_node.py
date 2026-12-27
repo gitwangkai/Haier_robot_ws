@@ -583,35 +583,11 @@ class PersonTrackerNode(Node):
         self._intrinsics_logged = False
         self._warned_intrinsics = False
 
-        target_point = (point_x, point_y) if point_x >= 0 and point_y >= 0 else None
-        # The identity state machine counts frames, so its time base must match the
-        # rate we actually process at, not the camera rate.
-        identity_fps = self.fps / self._stride
-        self.get_logger().info(
-            "Initialising QNN tracker\n"
-            f"  detector : {self.detector_model}\n"
-            f"  reid     : {self.reid_model}\n"
-            f"  topic    : {self.image_topic}\n"
-            f"  process  : {identity_fps:.1f} fps (1 of every {self._stride} frames "
-            f"of the {self.fps:.0f} fps camera)")
-        self.tracker = QNNPersonTracker(
-            detector_model=self.detector_model,
-            reid_model=self.reid_model,
-            imgsz=self.imgsz,
-            fps=identity_fps,
-            initial_select_seconds=self.initial_select_seconds,
-            reselect_after_lost_seconds=self.reselect_after_lost_seconds,
-            event_logs=self.event_logs,
-            point=target_point,
-            reacquire_threshold=self.reacquire_threshold,
-            keep_threshold=self.keep_threshold,
-            margin=self.identity_margin,
-            confirm_frames=self.confirm_frames,
-            track_buffer_seconds=self.track_buffer_seconds,
-            reid_batch_size=self.reid_batch_size,
-            max_tracks=self.max_tracks,
-            select_box_min_iou=self.select_box_min_iou,
-        )
+        self._target_point = (point_x, point_y) if point_x >= 0 and point_y >= 0 else None
+        self._identity_fps = self.fps / self._stride
+        self.tracker = None
+        self._tfbuf = None
+        self._tfl = None
 
         # Private ("~") names expand to /<namespace>/<node_name>/..., i.e.
         # /person_tracker/target_box, /person_tracker/status, ...
@@ -705,8 +681,6 @@ class PersonTrackerNode(Node):
         # Latest measured joint angle (rad) of the neck, from /joint_states.
         self._head_joint = None
         self._head_joint_recv = 0.0
-        self._tfbuf = tf2_ros.Buffer()
-        self._tfl = tf2_ros.TransformListener(self._tfbuf, self)
 
         if self.pointcloud_enable:
             if self.pointcloud_topic:
@@ -837,6 +811,10 @@ class PersonTrackerNode(Node):
         # silent) the pipeline publishes no status. Keep a slow one going anyway:
         # operators (and the app) poll ~/status to see whether tracking is on.
         self._last_status_time = 0.0
+        if self._enabled or self._preview:
+            self._ensure_tf()
+        if self._enabled:
+            self._ensure_tracker()
         self._gate_status_timer = self.create_timer(0.5, self._publish_idle_status)
         self._publish_idle_status()
         if self.follower_enable_service:
@@ -874,20 +852,67 @@ class PersonTrackerNode(Node):
             "~/select_box, ~/preview; "
             f"state: {'ARMED' if self._enabled else 'DISARMED'})")
 
-    # -- arming --------------------------------------------------------------
+    # -- lazy initialization & arming ----------------------------------------
+    def _ensure_tf(self):
+        """Lazily create the TF buffer and listener when frames/TF are needed."""
+        if self._tfbuf is None:
+            self._tfbuf = tf2_ros.Buffer()
+        if self._tfl is None:
+            self._tfl = tf2_ros.TransformListener(self._tfbuf, self)
+
+    def _ensure_tracker(self):
+        """Lazily instantiate QNNPersonTracker on first arming or selection."""
+        if self.tracker is not None:
+            return self.tracker
+        identity_fps = getattr(self, "_identity_fps", self.fps / max(1, self._stride))
+        target_point = getattr(self, "_target_point", None)
+        self.get_logger().info(
+            "Initialising QNN tracker\n"
+            f"  detector : {self.detector_model}\n"
+            f"  reid     : {self.reid_model}\n"
+            f"  topic    : {self.image_topic}\n"
+            f"  process  : {identity_fps:.1f} fps (1 of every {self._stride} frames "
+            f"of the {self.fps:.0f} fps camera)")
+        self.tracker = QNNPersonTracker(
+            detector_model=self.detector_model,
+            reid_model=self.reid_model,
+            imgsz=self.imgsz,
+            fps=identity_fps,
+            initial_select_seconds=self.initial_select_seconds,
+            reselect_after_lost_seconds=self.reselect_after_lost_seconds,
+            event_logs=self.event_logs,
+            point=target_point,
+            reacquire_threshold=self.reacquire_threshold,
+            keep_threshold=self.keep_threshold,
+            margin=self.identity_margin,
+            confirm_frames=self.confirm_frames,
+            track_buffer_seconds=self.track_buffer_seconds,
+            reid_batch_size=self.reid_batch_size,
+            max_tracks=self.max_tracks,
+            select_box_min_iou=self.select_box_min_iou,
+        )
+        return self.tracker
+
     def _set_enabled(self, enabled):
         """Apply an arm/disarm request; returns the resulting state."""
         enabled = bool(enabled)
         if enabled == self._enabled:
+            if enabled:
+                self._ensure_tf()
+                self._ensure_tracker()
             return self._enabled
         self._enabled = enabled
         if enabled:
+            self._ensure_tf()
+            was_uninitialized = self.tracker is None
+            self._ensure_tracker()
             # Re-arming must enroll whoever is in front of the camera NOW, not
             # re-acquire the person that was being tracked before.
-            try:
-                self.tracker.reset()
-            except Exception as exc:  # noqa: BLE001 - never kill the node here
-                self._warn_throttled(f"tracker reset failed: {exc}")
+            if not was_uninitialized:
+                try:
+                    self.tracker.reset()
+                except Exception as exc:  # noqa: BLE001 - never kill the node here
+                    self._warn_throttled(f"tracker reset failed: {exc}")
             self._pending_position = None
             self._person_uv = None
             self._head_tracking = False
@@ -921,6 +946,8 @@ class PersonTrackerNode(Node):
         follower. Disabling it releases the camera unless tracking is armed.
         """
         self._preview = bool(request.data)
+        if self._preview:
+            self._ensure_tf()
         self._update_camera("preview on" if self._preview else "preview off")
         response.success = True
         response.message = ("head camera preview requested" if self._preview
@@ -1049,7 +1076,8 @@ class PersonTrackerNode(Node):
             # A box may be queued while no frame is being processed (e.g. the
             # camera is still starting), so report it from the tracker rather
             # than assuming nothing is pending.
-            pending_box = self.tracker.pending_box if self._enabled else None
+            pending_box = (self.tracker.pending_box
+                           if (self._enabled and self.tracker is not None) else None)
             offset_roll, offset_pitch, offset_yaw = (
                 round(math.degrees(a), 2) for a in self._extrinsic_correction)
             status = {
@@ -1141,6 +1169,8 @@ class PersonTrackerNode(Node):
 
         if request.enable_tracking and not self._enabled:
             self._set_enabled(True)
+        self._ensure_tf()
+        self._ensure_tracker()
         try:
             self.tracker.request_box((x1, y1, x2, y2), self.select_box_hold_seconds)
         except ValueError as exc:
@@ -1426,6 +1456,8 @@ class PersonTrackerNode(Node):
                 self._tf_calls += 1
 
     def _lookup_matrix_impl(self, parent, child, candidates, warn=True):
+        if self._tfbuf is None:
+            return None
         last_exc = None
         for candidate in candidates:
             try:
@@ -1520,6 +1552,8 @@ class PersonTrackerNode(Node):
         return points[keep], dropped
 
     def on_cloud(self, msg):
+        if not (self._enabled or self._preview):
+            return
         points = self._decode_cloud(msg)
         if points is None or points.size == 0:
             return
@@ -1861,6 +1895,8 @@ class PersonTrackerNode(Node):
     # (a) the bottom half of the detection box, (b) k-means with k=2 on the
     # range to split near person / far background, and (c) mean-shift on xy.
     def on_scan(self, msg):
+        if not (self._enabled or self._preview):
+            return
         ranges = np.asarray(msg.ranges, dtype=np.float64)
         if ranges.size == 0:
             return
@@ -2152,6 +2188,8 @@ class PersonTrackerNode(Node):
         }
 
     def _to_target_frame(self, point):
+        if self._tfbuf is None:
+            return None
         try:
             tf = self._tfbuf.lookup_transform(
                 self.target_frame, self.camera_frame, Time(), Duration(seconds=0.05))
@@ -2229,6 +2267,7 @@ class PersonTrackerNode(Node):
 
         started = time.perf_counter()
         try:
+            self._ensure_tracker()
             result = self.tracker.update(frame)
         except Exception as exc:  # keep the node alive on a bad frame
             self._warn_throttled(f"tracker update failed: {exc}")
@@ -2806,10 +2845,11 @@ class PersonTrackerNode(Node):
         return vis
 
     def shutdown(self):
-        try:
-            self.tracker.close()
-        except Exception:
-            pass
+        if self.tracker is not None:
+            try:
+                self.tracker.close()
+            except Exception:
+                pass
 
 
 def main(args=None):

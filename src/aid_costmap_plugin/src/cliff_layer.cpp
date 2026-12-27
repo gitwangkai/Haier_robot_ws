@@ -55,8 +55,16 @@ namespace aid_costmap_plugin
     current_ = true;
     for (auto &s : sensors_)
     {
-      if (s.second != aid_robot_msgs::msg::BoolSensor::TRIGGERED)
-        continue; // 未检测到悬崖
+      if (s.second == aid_robot_msgs::msg::BoolSensor::NOT_TRIGGERED)
+        continue; // 明确未检测到悬崖
+
+      if (s.second == aid_robot_msgs::msg::BoolSensor::UNKNOWN)
+      {
+        static auto unknown_clock = rclcpp::Clock(RCL_ROS_TIME);
+        RCLCPP_WARN_THROTTLE(logger_, unknown_clock, 2000,
+                             "Cliff sensor %s state is UNKNOWN (-1); marking lethal obstacle fail-safely",
+                             s.first.c_str());
+      }
 
       try
       {

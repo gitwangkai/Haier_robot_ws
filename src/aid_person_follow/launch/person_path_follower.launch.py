@@ -117,7 +117,7 @@ def generate_launch_description():
             description="Consider the target lost after this long without a "
                         "new position (s)"),
         DeclareLaunchArgument(
-            "keep_last_goal_on_lost", default_value="true",
+            "keep_last_goal_on_lost", default_value="false",
             description="When the person is lost, keep driving to the standoff "
                         "goal frozen at the moment of the loss instead of "
                         "stopping; hold there once reached"),
@@ -159,13 +159,13 @@ def generate_launch_description():
             description="Range (m) at which the PID rotation takes over; "
                         "0 = auto (standoff_distance + 2 * goal_tolerance)"),
         DeclareLaunchArgument(
-            "close_hysteresis", default_value="0.05",
+            "close_hysteresis", default_value="0.15",
             description="Extra range before handing control back to the path "
                         "planner, so the two modes do not flip-flop (m)"),
         DeclareLaunchArgument(
-            "cmd_vel_topic", default_value="/cmd_vel",
+            "cmd_vel_topic", default_value="/cmd_vel_follow",
             description="Twist topic for the close-range rotation "
-                        "(/cmd_vel_remote_ctrl_safe to bypass collision_monitor)"),
+                        "(routed through cmd_vel_arbiter -> collision_monitor)"),
         DeclareLaunchArgument(
             "rot_rate", default_value="20.0",
             description="PID rotation loop rate (Hz), independent of control_rate"),

@@ -8,6 +8,7 @@ def generate_launch_description():
         executable='sensor_diagnostics_node',
         name='sensor_diagnostics_node',
         output='screen',
+        remappings=[('cmd_vel', '/cmd_vel_diag')],
     )
 
     return LaunchDescription([

@@ -72,16 +72,17 @@ struct DetectedDockPose {
 struct DetectorConfig {
   double min_range{0.15};              // Minimum valid detection range (m)
   double max_range{2.80};              // Maximum valid detection range (m)
-  double min_intensity_nominal{200.0}; // Nominal high-reflectivity threshold (saturated tape)
-  double min_intensity_oblique{160.0}; // Adaptive fallback threshold for large obliqueness
+  double min_intensity_nominal{115.0}; // Nominal high-reflectivity threshold (saturated tape)
+  double min_intensity_oblique{100.0}; // Adaptive fallback threshold for large obliqueness
   int cluster_max_index_diff{2};      // Max index gap between points in the same cluster
   size_t cluster_min_points{1};        // Minimum points per cluster for dual-pairing (1 point allows 1.0m/45° oblique stripes)
   size_t cluster_max_points{15};       // Maximum points per cluster (reject broad surfaces)
   double cluster_max_width{0.09};      // Maximum physical cluster width (m, single stripe is ~2cm)
-  double pair_target_distance{0.154};  // Nominal centroid-to-centroid distance (14cm gap + ~1.4cm)
+  double pair_target_distance{0.158};  // Nominal centroid-to-centroid distance (14cm gap + ~1.8cm)
   double pair_distance_tolerance{0.025};// Tolerance on centroid distance (±2.5cm)
+  double pair_min_score_margin{0.0};   // Min score gap over best disjoint competing pair (0 disables ambiguity reject)
   bool check_valley{true};             // Verify low intensity between two stripes
-  double valley_max_intensity{140.0};  // Intensity threshold for inter-stripe valley check
+  double valley_max_intensity{95.0};   // Intensity threshold for inter-stripe valley check
   // V-groove concave geometry verification & yaw fusion (all tunable via YAML)
   bool enable_v_groove_check{false};          // Enable V-groove concave geometry verification
   double v_groove_strict_max_range{1.80};     // Range (m) within which V-groove check is mandatory
@@ -179,8 +180,10 @@ class LidarDockDetectorCore {
       return false;
     }
 
-    // 2. Beam-adjacent clustering
-    clusters = ClusterBeams(high_points);
+    // 2. Beam-adjacent clustering (with ±pi wrap-around merge for 360° scans)
+    const int total_beams = static_cast<int>(scan.ranges.size());
+    const bool full_scan_wrap = IsFullScanWrap(scan);
+    clusters = ClusterBeams(high_points, total_beams, full_scan_wrap);
     last_clusters_ = clusters;
 
     // 3. First try dual-reflector pair-wise matching
@@ -212,34 +215,101 @@ class LidarDockDetectorCore {
     return found_single;
   }
 
-  std::vector<ReflectorCluster> ClusterBeams(const std::vector<ReflectorPoint> &points) {
-    std::vector<ReflectorCluster> clusters;
-    if (points.empty()) return clusters;
+  bool IsFullScanWrap(const LaserScanInput &scan) const {
+    const int total_beams = static_cast<int>(scan.ranges.size());
+    if (total_beams < 4 || std::abs(scan.angle_increment) <= 1e-9) {
+      return false;
+    }
+    const double span =
+        std::abs(scan.angle_max - scan.angle_min) + std::abs(scan.angle_increment);
+    return std::abs(span - 2.0 * M_PI) <= 2.0 * std::abs(scan.angle_increment);
+  }
+
+  std::vector<ReflectorCluster> ClusterBeams(const std::vector<ReflectorPoint> &points,
+                                             int total_beams,
+                                             bool full_scan_wrap) {
+    std::vector<ReflectorCluster> raw_clusters;
+    if (points.empty()) return raw_clusters;
 
     ReflectorCluster current;
-    current.id = 1;
     current.points.push_back(points[0]);
 
     for (size_t i = 1; i < points.size(); ++i) {
       if (points[i].index - points[i - 1].index <= config_.cluster_max_index_diff) {
         current.points.push_back(points[i]);
       } else {
-        FinalizeCluster(current);
-        if (IsValidCluster(current)) {
-          clusters.push_back(current);
-        }
+        raw_clusters.push_back(std::move(current));
         current = ReflectorCluster();
-        current.id = static_cast<int>(clusters.size()) + 1;
         current.points.push_back(points[i]);
       }
     }
+    raw_clusters.push_back(std::move(current));
 
-    FinalizeCluster(current);
-    if (IsValidCluster(current)) {
-      clusters.push_back(current);
+    if (full_scan_wrap && raw_clusters.size() >= 2 && total_beams > 0) {
+      const int wrap_gap =
+          raw_clusters.front().points.front().index + total_beams -
+          raw_clusters.back().points.back().index;
+      if (wrap_gap >= 0 && wrap_gap <= config_.cluster_max_index_diff) {
+        raw_clusters.back().points.insert(
+            raw_clusters.back().points.end(),
+            raw_clusters.front().points.begin(),
+            raw_clusters.front().points.end());
+        raw_clusters.erase(raw_clusters.begin());
+      }
+    }
+
+    std::vector<ReflectorCluster> clusters;
+    clusters.reserve(raw_clusters.size());
+    for (auto &c : raw_clusters) {
+      FinalizeCluster(c);
+      if (IsValidCluster(c)) {
+        c.id = static_cast<int>(clusters.size()) + 1;
+        clusters.push_back(std::move(c));
+      }
     }
 
     return clusters;
+  }
+
+  void CollectGapIndices(int total_beams,
+                         bool full_scan_wrap,
+                         const ReflectorCluster &c1,
+                         const ReflectorCluster &c2,
+                         int margin,
+                         std::vector<int> &out_indices) const {
+    out_indices.clear();
+    if (total_beams <= 0) {
+      return;
+    }
+    const int safe_margin = std::max(0, margin);
+    if (!full_scan_wrap) {
+      const int start_idx = std::min(c1.max_index, c2.max_index) + 1 + safe_margin;
+      const int end_idx = std::max(c1.min_index, c2.min_index) - 1 - safe_margin;
+      if (start_idx > end_idx) {
+        return;
+      }
+      out_indices.reserve(static_cast<size_t>(end_idx - start_idx + 1));
+      for (int idx = start_idx; idx <= end_idx; ++idx) {
+        if (idx >= 0 && idx < total_beams) {
+          out_indices.push_back(idx);
+        }
+      }
+      return;
+    }
+
+    const int gap_12 = (c2.min_index - c1.max_index - 1 + total_beams) % total_beams;
+    const int gap_21 = (c1.min_index - c2.max_index - 1 + total_beams) % total_beams;
+    const bool use_12 = (gap_12 <= gap_21);
+    const int gap_len = use_12 ? gap_12 : gap_21;
+    const int from_max = use_12 ? c1.max_index : c2.max_index;
+
+    if (gap_len <= 0 || gap_len > total_beams / 2 || 2 * safe_margin >= gap_len) {
+      return;
+    }
+    out_indices.reserve(static_cast<size_t>(gap_len - 2 * safe_margin));
+    for (int k = safe_margin; k <= gap_len - 1 - safe_margin; ++k) {
+      out_indices.push_back((from_max + 1 + k) % total_beams);
+    }
   }
 
   void FinalizeCluster(ReflectorCluster &c) {
@@ -302,9 +372,10 @@ class LidarDockDetectorCore {
     }
 
     const int margin = std::max(0, config_.v_groove_edge_margin_beams);
-    const int start_idx = std::min(c1.max_index, c2.max_index) + 1 + margin;
-    const int end_idx = std::max(c1.min_index, c2.min_index) - 1 - margin;
-    if (start_idx > end_idx) {
+    std::vector<int> gap_indices;
+    CollectGapIndices(static_cast<int>(scan.ranges.size()), IsFullScanWrap(scan),
+                      c1, c2, margin, gap_indices);
+    if (gap_indices.empty()) {
       return res;
     }
 
@@ -328,10 +399,10 @@ class LidarDockDetectorCore {
 
     struct VPt { double s; double d; double x; double y; };
     std::vector<VPt> pts;
-    pts.reserve(static_cast<size_t>(end_idx - start_idx + 1));
+    pts.reserve(gap_indices.size());
 
     const size_t n = scan.ranges.size();
-    for (int idx = start_idx; idx <= end_idx; ++idx) {
+    for (int idx : gap_indices) {
       if (idx < 0 || static_cast<size_t>(idx) >= n) continue;
       const float r = scan.ranges[idx];
       if (!std::isfinite(r) || r < config_.min_range || r > config_.max_range) continue;
@@ -427,8 +498,14 @@ class LidarDockDetectorCore {
   bool FindBestPair(const LaserScanInput &scan,
                     const std::vector<ReflectorCluster> &clusters,
                     DetectedDockPose &best_match) {
-    bool found = false;
-    double min_score = std::numeric_limits<double>::max();
+    struct PairCandidate {
+      size_t i{0};
+      size_t j{0};
+      double score{0.0};
+      bool v_groove_valid{false};
+      DetectedDockPose pose;
+    };
+    std::vector<PairCandidate> candidates;
 
     const size_t m = clusters.size();
     for (size_t i = 0; i < m; ++i) {
@@ -456,9 +533,9 @@ class LidarDockDetectorCore {
 
         if (config_.enable_v_groove_check) {
           vres = EvaluateVGroove(scan, c1, c2, dist);
-          if (mid_range <= config_.v_groove_strict_max_range && vres.evaluated) {
-            if (!vres.valid) {
-              continue;  // Reject false pairs lacking concave V-groove at close/mid range
+          if (mid_range <= config_.v_groove_strict_max_range) {
+            if (!vres.evaluated || !vres.valid) {
+              continue;  // Reject unverified or non-V-groove pairs in strict zone
             }
             candidate_score *= 0.7;  // Prefer V-groove verified pair
           } else if (vres.valid) {
@@ -466,30 +543,55 @@ class LidarDockDetectorCore {
           }
         }
 
-        if (candidate_score < min_score) {
-          min_score = candidate_score;
-          best_match = ComputePoseFromPair(c1, c2, dist, candidate_score, vres);
-          found = true;
+        candidates.push_back(PairCandidate{
+            i, j, candidate_score, vres.valid,
+            ComputePoseFromPair(c1, c2, dist, candidate_score, vres)});
+      }
+    }
+
+    if (candidates.empty()) {
+      return false;
+    }
+
+    const auto best_it = std::min_element(
+        candidates.begin(), candidates.end(),
+        [](const PairCandidate &a, const PairCandidate &b) {
+          return a.score < b.score;
+        });
+
+    if (config_.pair_min_score_margin > 0.0) {
+      for (const auto &other : candidates) {
+        const bool disjoint = (other.i != best_it->i && other.i != best_it->j &&
+                               other.j != best_it->i && other.j != best_it->j);
+        if (!disjoint) {
+          continue;
+        }
+        const bool compatible_tier = (!best_it->v_groove_valid || other.v_groove_valid);
+        if (compatible_tier &&
+            (other.score - best_it->score) < config_.pair_min_score_margin) {
+          return false;
         }
       }
     }
 
-    return found;
+    best_match = best_it->pose;
+    return true;
   }
 
   bool VerifyValley(const LaserScanInput &scan,
                     const ReflectorCluster &c1,
                     const ReflectorCluster &c2) const {
-    const int start_idx = std::min(c1.max_index, c2.max_index) + 1;
-    const int end_idx = std::max(c1.min_index, c2.min_index) - 1;
+    std::vector<int> gap_indices;
+    CollectGapIndices(static_cast<int>(scan.intensities.size()), IsFullScanWrap(scan),
+                      c1, c2, 0, gap_indices);
 
-    if (start_idx > end_idx) {
-      return true; // No laser beams between them due to angular resolution
+    if (gap_indices.empty()) {
+      return false; // Zero interior beams cannot verify a valley between distinct stripes
     }
 
     int high_count = 0;
     int total_gap = 0;
-    for (int idx = start_idx; idx <= end_idx; ++idx) {
+    for (int idx : gap_indices) {
       if (idx >= 0 && static_cast<size_t>(idx) < scan.intensities.size()) {
         total_gap++;
         if (scan.intensities[idx] > config_.valley_max_intensity) {
@@ -498,8 +600,12 @@ class LidarDockDetectorCore {
       }
     }
 
-    // Valley must not be filled with reflective material (>50% high points)
-    if (total_gap > 0 && (static_cast<double>(high_count) / total_gap) > 0.40) {
+    if (total_gap == 0) {
+      return false;
+    }
+
+    // Valley must not be filled with reflective material (>40% high points)
+    if ((static_cast<double>(high_count) / total_gap) > 0.40) {
       return false;
     }
     return true;

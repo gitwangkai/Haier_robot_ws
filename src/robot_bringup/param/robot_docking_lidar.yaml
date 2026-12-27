@@ -49,6 +49,7 @@ docking_server:
     dock_charging_holding_timeout: 30.0       # 短时压实保压时间 (秒，压实触片弹簧后交棒给底盘 park_hold 软件位置锁)
     dock_park_hold_enable: true               # 保压结束后自动请求底盘进入软件轮角驻车位置锁 (park_hold)
     motor_mode_service: "set_motor_mode"      # 底盘电机模式控制服务名
+    estop_topic: "/chassis_stop"              # 急停信号话题（TRANSIENT_LOCAL + RELIABLE）
 
     # Types of docks
     dock_plugins: ['robot_dock']
@@ -116,6 +117,7 @@ dock_pose_detector:
     # --- 2. 双反光条粘贴位置参数（若反光条贴得更宽/更窄，只需修改 pair_target_distance 与 tolerance） ---
     pair_target_distance: 0.158          # 左右反光条质心间距 (m，当前 30 帧实测 0.1578m)
     pair_distance_tolerance: 0.025       # 质心间距容差 (±m)
+    pair_min_score_margin: 0.005         # 不相交次优对的最小得分差距，低于此值视为多目标歧义拒识 (0 关闭)
     check_valley: true                   # 是否校验两反光条之间为低强度谷值
     valley_max_intensity: 95.0           # 两反光条之间的允许最高强度（当前 V 槽实测 <=84；换高反光膜可保持或略调高）
 
@@ -181,3 +183,4 @@ auto_docking_server:
     reloc_map_topic: "/map"
     reloc_odom_topic: "/odom"
     reloc_initialpose_topic: "/initialpose"
+    dock_watchdog_timeout_sec: 375.0

@@ -31,16 +31,17 @@ class DockPoseDetectorNode : public rclcpp::Node {
 
     declare_parameter<double>("min_range", 0.15);
     declare_parameter<double>("max_range", 2.80);
-    declare_parameter<double>("min_intensity_nominal", 200.0);
-    declare_parameter<double>("min_intensity_oblique", 160.0);
+    declare_parameter<double>("min_intensity_nominal", 115.0);
+    declare_parameter<double>("min_intensity_oblique", 100.0);
     declare_parameter<int>("cluster_max_index_diff", 2);
     declare_parameter<int>("cluster_min_points", 1);
     declare_parameter<int>("cluster_max_points", 15);
     declare_parameter<double>("cluster_max_width", 0.09);
-    declare_parameter<double>("pair_target_distance", 0.154);
+    declare_parameter<double>("pair_target_distance", 0.158);
     declare_parameter<double>("pair_distance_tolerance", 0.025);
+    declare_parameter<double>("pair_min_score_margin", 0.0);
     declare_parameter<bool>("check_valley", true);
-    declare_parameter<double>("valley_max_intensity", 140.0);
+    declare_parameter<double>("valley_max_intensity", 95.0);
     declare_parameter<bool>("enable_v_groove_check", false);
     declare_parameter<double>("v_groove_strict_max_range", 1.80);
     declare_parameter<int>("v_groove_min_points", 6);
@@ -95,6 +96,7 @@ class DockPoseDetectorNode : public rclcpp::Node {
     config_.cluster_max_width = get_parameter("cluster_max_width").as_double();
     config_.pair_target_distance = get_parameter("pair_target_distance").as_double();
     config_.pair_distance_tolerance = get_parameter("pair_distance_tolerance").as_double();
+    config_.pair_min_score_margin = get_parameter("pair_min_score_margin").as_double();
     config_.check_valley = get_parameter("check_valley").as_bool();
     config_.valley_max_intensity = get_parameter("valley_max_intensity").as_double();
     config_.enable_v_groove_check = get_parameter("enable_v_groove_check").as_bool();
@@ -132,6 +134,7 @@ class DockPoseDetectorNode : public rclcpp::Node {
       else if (n == "cluster_max_width") next.cluster_max_width = p.as_double();
       else if (n == "pair_target_distance") next.pair_target_distance = p.as_double();
       else if (n == "pair_distance_tolerance") next.pair_distance_tolerance = p.as_double();
+      else if (n == "pair_min_score_margin") next.pair_min_score_margin = p.as_double();
       else if (n == "check_valley") next.check_valley = p.as_bool();
       else if (n == "valley_max_intensity") next.valley_max_intensity = p.as_double();
       else if (n == "enable_v_groove_check") next.enable_v_groove_check = p.as_bool();

@@ -118,12 +118,24 @@ class MapSaveTransaction {
     // link() creates a new directory entry atomically and returns EEXIST for
     // files, directories and dangling symlinks. Never use overwrite-capable
     // rename/copy. YAML is published last, after the two data files.
+    std::vector<std::string> linked_paths;
+    linked_paths.reserve(extensions_.size());
     for (const auto *extension : extensions_) {
-      if (::link((staged_stem() + extension).c_str(),
-                 (final_stem() + extension).c_str()) != 0) {
-        throw std::runtime_error("map publication incomplete; artifacts retained: " +
-                                 staged_stem() + ": " + std::strerror(errno));
+      const std::string dst = final_stem() + extension;
+      if (::link((staged_stem() + extension).c_str(), dst.c_str()) != 0) {
+        const int saved_errno = errno;
+        for (const auto &linked : linked_paths) {
+          ::unlink(linked.c_str());
+        }
+        throw std::runtime_error("map publication incomplete; rolled back partial links: " +
+                                 staged_stem() + ": " + std::strerror(saved_errno));
       }
+      linked_paths.push_back(dst);
+    }
+    const int dir_fd = ::open(directory_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir_fd >= 0) {
+      ::fsync(dir_fd);
+      ::close(dir_fd);
     }
     committed_ = true;
   }

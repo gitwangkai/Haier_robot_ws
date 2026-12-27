@@ -214,7 +214,11 @@ def _launch_selected_driver(context):
             # non-zero value as a press. See
             # robot_bringup/include/robot_bringup/estop_state.hpp and
             # docs/estop_chain.md.
-            remappings=[('/e_stop', '/chassis_stop')],
+            remappings=[
+                ('/e_stop', '/chassis_stop'),
+                ('cmd_vel', '/cmd_vel_safe'),
+                ('cmd_vel_remote_ctrl_safe', '/cmd_vel_remote_ctrl_safe_unused'),
+            ],
         ),
     ])
     return actions

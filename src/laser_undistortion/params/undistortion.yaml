@@ -5,5 +5,3 @@ laser_undistortion_node:
     odom_name: "odom"
     scan_sub_name: "scan"
     scan_pub_name: "scan_undistortion"
-    enable_ground_filter: true
-    ground_filter_max_z: 0.05

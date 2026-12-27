@@ -93,6 +93,33 @@ else
   fails=$((fails + 1))
 fi
 
+run_stage "compile:test_dock_precheck_policy" \
+  "${CXX_BIN}" -std=c++17 -Wall -Wextra -Werror \
+  -I "${WS}/src/robot_bringup/include" \
+  "${WS}/tests/regression/test_dock_precheck_policy.cpp" \
+  -o "${OUT}/test_dock_precheck_policy"
+if [ -x "${OUT}/test_dock_precheck_policy" ]; then
+  run_stage "run:test_dock_precheck_policy" "${OUT}/test_dock_precheck_policy"
+fi
+
+run_stage "compile:test_lidar_dock_detector_hardening" \
+  "${CXX_BIN}" -std=c++17 -Wall -Wextra -Werror \
+  -I "${WS}/src/robot_bringup/include" \
+  "${WS}/tests/regression/test_lidar_dock_detector_hardening.cpp" \
+  -o "${OUT}/test_lidar_dock_detector_hardening"
+if [ -x "${OUT}/test_lidar_dock_detector_hardening" ]; then
+  run_stage "run:test_lidar_dock_detector_hardening" "${OUT}/test_lidar_dock_detector_hardening"
+fi
+
+run_stage "compile:test_map_save_transaction" \
+  "${CXX_BIN}" -std=c++17 -Wall -Wextra -Werror \
+  -I "${WS}/src/robot_bringup/include" \
+  "${WS}/tests/regression/test_map_save_transaction.cpp" \
+  -ldl -o "${OUT}/test_map_save_transaction"
+if [ -x "${OUT}/test_map_save_transaction" ]; then
+  run_stage "run:test_map_save_transaction" "${OUT}/test_map_save_transaction"
+fi
+
 # The controller package ships its own policy test; compile it unchanged.
 run_stage "compile:package_command_policy_test" \
   "${CXX_BIN}" -std=c++17 -Wall -Wextra -O1 \

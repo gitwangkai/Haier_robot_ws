@@ -39,6 +39,7 @@ setup(
             'patrol_dock_test = aid_robot_py.patrol_dock_test:main',
             'pointcloud_latency_test = aid_robot_py.pointcloud_latency_test:main',
             'joint_state_aggregator_node = aid_robot_py.joint_state_aggregator:main',
+            'cmd_vel_arbiter_node = aid_robot_py.cmd_vel_arbiter:main',
         ],
     },
 )

@@ -56,7 +56,7 @@ spot - which used to cancel the FollowPath goal immediately - the planner
 keeps driving to it, then holds there (``state: lost_hold``). A fresh target
 position resumes live following. Knobs::
 
-    keep_last_goal_on_lost   true   false = stop as soon as the target is lost
+    keep_last_goal_on_lost   false  true = freeze & drive to last goal on lost
     lost_give_up_seconds     0.0    0 = keep trying until the goal is reached
     lost_retry_limit         3      FollowPath aborts tolerated, 0 = forever
 
@@ -67,7 +67,7 @@ Published / subscribed::
     act  /follow_path                      nav2_msgs/action/FollowPath
     pub  ~/path                            nav_msgs/Path (for rviz)
     pub  ~/status                          std_msgs/String (JSON)
-    pub  /cmd_vel_remote_ctrl              geometry_msgs/Twist (close range only)
+    pub  /cmd_vel_follow                   geometry_msgs/Twist (close range only)
     srv  ~/enable                          std_srvs/SetBool
     srv  ~/start, ~/stop                   std_srvs/Trigger (aliases)
 
@@ -157,7 +157,7 @@ class PersonPathPlannerNode(Node):
         # from the last known person position and keep driving to it; hold
         # there when it is reached. A fresh target resumes live following.
         self.keep_last_goal_on_lost = bool(self.declare_parameter(
-            "keep_last_goal_on_lost", True).value)
+            "keep_last_goal_on_lost", False).value)
         # 0 = keep trying until the frozen goal is reached.
         self.lost_give_up_seconds = float(self.declare_parameter(
             "lost_give_up_seconds", 0.0).value)
@@ -201,7 +201,7 @@ class PersonPathPlannerNode(Node):
         self.close_hysteresis = float(self.declare_parameter(
             "close_hysteresis", 0.15).value)
         self.cmd_vel_topic = str(self.declare_parameter(
-            "cmd_vel_topic", "/cmd_vel_remote_ctrl").value)
+            "cmd_vel_topic", "/cmd_vel_follow").value)
         self.rot_rate = float(self.declare_parameter("rot_rate", 20.0).value)
         self.rot_kp = float(self.declare_parameter("rot_kp", 1.8).value)
         self.rot_ki = float(self.declare_parameter("rot_ki", 0.4).value)
@@ -224,8 +224,12 @@ class PersonPathPlannerNode(Node):
         self.status_topic = str(self.declare_parameter("status_topic", "~/status").value)
         self.enable = bool(self.declare_parameter("enable", True).value)
 
-        self._tfbuf = tf2_ros.Buffer()
-        self._tfl = tf2_ros.TransformListener(self._tfbuf, self)
+        self._tfbuf = None
+        self._tfl = None
+        self._last_disabled_status_time = None
+        self._was_enabled = bool(self.enable)
+        if self.enable:
+            self._ensure_tf()
 
         # target state
         self._target = None          # (x, y) in odom_frame
@@ -333,9 +337,23 @@ class PersonPathPlannerNode(Node):
         response.message = "path planner disabled"
         return response
 
+    def _ensure_tf(self):
+        """Lazily create the TF buffer and listener when planning is enabled."""
+        if self._tfbuf is None:
+            self._tfbuf = tf2_ros.Buffer()
+        if self._tfl is None:
+            self._tfl = tf2_ros.TransformListener(self._tfbuf, self)
+
     def _apply_enable(self, enabled):
+        was_enabled = self.enable
         self.enable = bool(enabled)
-        if not self.enable:
+        if self.enable:
+            self._ensure_tf()
+            self._last_disabled_status_time = None
+            self._was_enabled = True
+        else:
+            if was_enabled:
+                self._last_disabled_status_time = None
             self._cancel_goal("disabled")
             self._exit_close_rotate("disabled")
             self._clear_lost_state("disabled", quiet=True)
@@ -420,6 +438,8 @@ class PersonPathPlannerNode(Node):
 
     def _lookup(self, parent, child):
         """TF ``parent <- child``, or None (once per warn period)."""
+        if self._tfbuf is None:
+            return None
         try:
             return self._tfbuf.lookup_transform(
                 parent, child, Time(), Duration(seconds=self.tf_timeout))
@@ -686,6 +706,8 @@ class PersonPathPlannerNode(Node):
 
     def _rot_tick(self):
         """Drive the base yaw towards the person while in close range."""
+        if not self.enable and self._rot_zero_burst <= 0:
+            return
         if self._rot_zero_burst > 0:
             self._publish_cmd(0.0)
             self._rot_zero_burst -= 1
@@ -732,12 +754,21 @@ class PersonPathPlannerNode(Node):
                         and now - self._target_time <= self.target_timeout)
 
         if not self.enable:
+            transition = self._was_enabled
+            self._was_enabled = False
             if self._goal_handle is not None:
                 self._cancel_goal("disabled")
             self._exit_close_rotate("disabled")
             self._clear_lost_state("disabled", quiet=True)
-            self._publish_status(None, None, 0.0, 0.0, "disabled")
+            if (transition or self._last_disabled_status_time is None
+                    or (now - self._last_disabled_status_time) >= 2.0):
+                self._publish_status(None, None, 0.0, 0.0, "disabled")
+                self._last_disabled_status_time = now
             return
+
+        self._was_enabled = True
+        self._last_disabled_status_time = None
+        self._ensure_tf()
 
         if target_fresh:
             self._clear_lost_state("target visible again")
