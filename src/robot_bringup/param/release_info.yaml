@@ -1,5 +1,8 @@
 version: "v1.0.65"
-commit: "83e02b6"
-branch_or_tag: "v1.0.65"
+commit: "8c0dbc2"
+branch_or_tag: "wk-ladardocking-global-initialpose-1208"
+origin: "wk-custom"
+flavor: "wk-lidar"
+base_factory_version: "v1.0.65"
 description: |
-  近桩防卡膨胀层与5项热更新参数、park_hold锁轮保充、双模零旋转重定位、Nav2恢复与bond_timeout/串行等待防faulted锁死
+  [WK-S01-LiDAR | 8c0dbc2 | base:v1.0.65] 纯2D激光回充与近桩防卡膨胀层、5项热更新参数、park_hold锁轮保充、双模零旋转重定位、Nav2恢复与bond_timeout/串行等待防faulted锁死

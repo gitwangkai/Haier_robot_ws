@@ -107,7 +107,7 @@ build_workspace:
   script:
     - *install_dependencies
     - echo "==> Starting colcon build..."
-    - colcon build --merge-install
+    - colcon build --base-paths src --merge-install
     - echo "==> Build completed"
 
 publish:
@@ -146,7 +146,7 @@ publish:
     # Write release_info.yaml into robot_bringup/param/ before colcon build
     - |
       RELEASE_INFO_PATH="${CI_PROJECT_DIR}/src/robot_bringup/param/release_info.yaml"
-      mkdir -p "$(dirname \"${RELEASE_INFO_PATH}\")"
+      mkdir -p "$(dirname "${RELEASE_INFO_PATH}")"
       cat > "${RELEASE_INFO_PATH}" << EOF
       version: "${VERSION}"
       commit: "${CI_COMMIT_SHA}"
