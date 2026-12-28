@@ -34,4 +34,51 @@ private:
   bool pursuit_{false};
   double linear_{0}, angular_{0};
 };
+
+enum class FinalRotationMode {
+  kPursuit,
+  kRotateInPlace,
+  kNudgeForward,
+  kNudgeReverse
+};
+
+// Hysteresis helper for goal-circle rotation so minor rotation wobble past
+// xy_tolerance does not ping-pong between rotating to goal_yaw and aligning
+// to the goal position (>90 deg bearing chatter).
+inline FinalRotationMode evaluateFinalRotation(
+  bool currently_in_final_rotation,
+  double dist_to_goal,
+  double xy_tolerance,
+  double exit_hysteresis,
+  double abs_yaw_error,
+  double yaw_tolerance,
+  double goal_x_in_base,
+  double min_nudge_dx = 0.01)
+{
+  if (!std::isfinite(dist_to_goal) || !std::isfinite(xy_tolerance) ||
+    !std::isfinite(exit_hysteresis) || !std::isfinite(abs_yaw_error) ||
+    !std::isfinite(yaw_tolerance) || !std::isfinite(goal_x_in_base) ||
+    xy_tolerance < 0.0 || exit_hysteresis < 0.0 || yaw_tolerance < 0.0)
+  {
+    throw std::invalid_argument("invalid final rotation hysteresis inputs");
+  }
+  if (dist_to_goal <= xy_tolerance) {
+    return FinalRotationMode::kRotateInPlace;
+  }
+  if (!currently_in_final_rotation || dist_to_goal > xy_tolerance + exit_hysteresis) {
+    return FinalRotationMode::kPursuit;
+  }
+  if (abs_yaw_error > yaw_tolerance) {
+    return FinalRotationMode::kRotateInPlace;
+  }
+  if (goal_x_in_base > min_nudge_dx) {
+    return FinalRotationMode::kNudgeForward;
+  }
+  if (goal_x_in_base < -min_nudge_dx) {
+    return FinalRotationMode::kNudgeReverse;
+  }
+  // Goal is strictly lateral outside xy_tolerance even when aligned to goal_yaw;
+  // fall back to pursuit instead of deadlocking at zero velocity.
+  return FinalRotationMode::kPursuit;
+}
 }  // namespace aid_pure_pursuit_shim_controller

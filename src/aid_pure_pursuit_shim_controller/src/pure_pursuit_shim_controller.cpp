@@ -153,6 +153,7 @@ void PurePursuitShimController::configure(
   control_duration_ = 1.0 / controller_frequency_;
 
   nav2_util::declare_parameter_if_not_declared(node, plugin_name_ + ".goal_distance_hysteresis", rclcpp::ParameterValue(0.10));
+  nav2_util::declare_parameter_if_not_declared(node, plugin_name_ + ".pp_final_rotation_exit_hysteresis", rclcpp::ParameterValue(0.04));
   nav2_util::declare_parameter_if_not_declared(node, plugin_name_ + ".estop_enabled", rclcpp::ParameterValue(true));
   nav2_util::declare_parameter_if_not_declared(node, plugin_name_ + ".estop_topic", rclcpp::ParameterValue(std::string("e_stop")));
   nav2_util::declare_parameter_if_not_declared(node, plugin_name_ + ".estop_transient_local", rclcpp::ParameterValue(true));
@@ -160,6 +161,7 @@ void PurePursuitShimController::configure(
   nav2_util::declare_parameter_if_not_declared(node, plugin_name_ + ".vx_max", rclcpp::ParameterValue(desired_linear_vel_));
   nav2_util::declare_parameter_if_not_declared(node, plugin_name_ + ".vx_min", rclcpp::ParameterValue(-desired_linear_vel_));
   node->get_parameter(plugin_name_ + ".goal_distance_hysteresis", hysteresis_);
+  node->get_parameter(plugin_name_ + ".pp_final_rotation_exit_hysteresis", final_rotation_exit_hysteresis_);
   node->get_parameter(plugin_name_ + ".estop_enabled", estop_enabled_);
   node->get_parameter(plugin_name_ + ".vx_max", forward_limit_);
   double vx_min;
@@ -173,7 +175,7 @@ void PurePursuitShimController::configure(
       throw nav2_core::PlannerException("shim positive parameter invalid");
     }
   }
-  const double nonnegatives[] = {hysteresis_, forward_limit_, reverse_limit_, collision_margin_,
+  const double nonnegatives[] = {hysteresis_, final_rotation_exit_hysteresis_, forward_limit_, reverse_limit_, collision_margin_,
     min_approach_linear_vel_, lookahead_gain_, obstacle_stop_distance_};
   for (double value : nonnegatives) {
     if (!std::isfinite(value) || value < 0) {
@@ -263,6 +265,10 @@ void PurePursuitShimController::deactivate()
 {
   std::lock_guard<std::recursive_mutex> lock(mutex_);
   policy_.reset();
+  in_pursuit_ = false;
+  in_final_rotation_ = false;
+  aligning_to_target_ = false;
+  allow_final_rotation_nudge_ = false;
   in_escape_ = false;
   consecutive_collision_blocks_ = 0;
   if (primary_controller_) {
@@ -354,12 +360,30 @@ double PurePursuitShimController::getGoalXYTolerance(nav2_core::GoalChecker * go
   return 0.10;
 }
 
+double PurePursuitShimController::getGoalYawTolerance(nav2_core::GoalChecker * goal_checker)
+{
+  if (!goal_checker) {
+    return 0.18;
+  }
+  geometry_msgs::msg::Pose pose_tol;
+  geometry_msgs::msg::Twist vel_tol;
+  if (goal_checker->getTolerances(pose_tol, vel_tol)) {
+    const double yaw_tol = std::abs(tf2::getYaw(pose_tol.orientation));
+    if (!std::isfinite(yaw_tol) || yaw_tol < 0) {
+      throw nav2_core::PlannerException("invalid goal checker yaw tolerance");
+    }
+    return yaw_tol;
+  }
+  return 0.18;
+}
+
 geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityCommands(
   const geometry_msgs::msg::PoseStamped & pose,
   const geometry_msgs::msg::Twist & velocity,
   nav2_core::GoalChecker * goal_checker)
 {
   std::lock_guard<std::recursive_mutex> lock(mutex_);
+  allow_final_rotation_nudge_ = false;
   const auto & position = pose.pose.position;
   const auto & orientation = pose.pose.orientation;
   const double inputs[] = {position.x, position.y, position.z, orientation.x,
@@ -377,6 +401,8 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityComma
     observed_estop_epoch_ = epoch;
     policy_.reset();
     in_pursuit_ = false;
+    in_final_rotation_ = false;
+    aligning_to_target_ = false;
     in_escape_ = false;
     last_linear_vel_ = 0;
     last_angular_vel_ = 0;
@@ -402,6 +428,8 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityComma
     if (in_pursuit_) {
       in_pursuit_ = false;
     }
+    in_final_rotation_ = false;
+    aligning_to_target_ = false;
     RCLCPP_DEBUG(
       logger_,
       "PurePursuitShim: dist to goal %.2f m >= %.2f m threshold (plan: %zu pts in frame '%s'), using primary '%s'",
@@ -449,12 +477,68 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::computeVelocityComma
   }
 
   double xy_tol = getGoalXYTolerance(goal_checker);
+  double yaw_tol = getGoalYawTolerance(goal_checker);
   xy_tolerance_ = xy_tol;
+  yaw_tolerance_ = yaw_tol;
+
+  const bool was_in_final_rotation = in_final_rotation_;
+  FinalRotationMode rot_mode = FinalRotationMode::kPursuit;
   if (dist_to_goal <= xy_tol) {
-    RCLCPP_DEBUG(logger_, "PurePursuitShim: within %.2f m of goal, rotating to goal heading", dist_to_goal);
+    rot_mode = FinalRotationMode::kRotateInPlace;
+  } else if (in_final_rotation_ && dist_to_goal <= xy_tol + final_rotation_exit_hysteresis_) {
+    try {
+      const auto goal_in_pose_frame = transformToFrame(current_path_.poses.back(), pose.header.frame_id);
+      const double diff_yaw = angles::shortest_angular_distance(
+        tf2::getYaw(pose.pose.orientation), tf2::getYaw(goal_in_pose_frame.pose.orientation));
+      const auto goal_in_base = transformToFrame(current_path_.poses.back(), costmap_ros_->getBaseFrameID());
+      rot_mode = evaluateFinalRotation(
+        in_final_rotation_, dist_to_goal, xy_tol, final_rotation_exit_hysteresis_,
+        std::abs(diff_yaw), yaw_tol, goal_in_base.pose.position.x);
+    } catch (const std::exception & ex) {
+      RCLCPP_WARN_THROTTLE(
+        logger_, *clock_, 1000,
+        "PurePursuitShim: final rotation latch transform failed (%s), resuming pure pursuit",
+        ex.what());
+      rot_mode = FinalRotationMode::kPursuit;
+    }
+  }
+
+  if (rot_mode == FinalRotationMode::kRotateInPlace) {
+    in_final_rotation_ = true;
+    if (!was_in_final_rotation) {
+      aligning_to_target_ = false;
+      RCLCPP_INFO(
+        logger_,
+        "PurePursuitShim: entered final rotation latch (dist=%.3f m <= %.3f m, exit > %.3f m)",
+        dist_to_goal, xy_tol, xy_tol + final_rotation_exit_hysteresis_);
+    }
+    RCLCPP_DEBUG(logger_, "PurePursuitShim: within final rotation latch (%.2f m), rotating to goal heading", dist_to_goal);
     auto cmd = computeRotateToGoalHeadingCommand(pose, velocity);
     RCLCPP_DEBUG(logger_, "PurePursuitShim: rotating to goal heading, dist %.2f m, w=%.2f", dist_to_goal, cmd.twist.angular.z);
     return boundedCommand(cmd, pose);
+  }
+
+  if (rot_mode == FinalRotationMode::kNudgeForward || rot_mode == FinalRotationMode::kNudgeReverse) {
+    in_final_rotation_ = true;
+    allow_final_rotation_nudge_ = true;
+    aligning_to_target_ = false;
+    auto cmd = computeRotateToGoalHeadingCommand(pose, velocity);
+    const double nudge_speed = std::max(0.0, min_approach_linear_vel_);
+    cmd.twist.linear.x = (rot_mode == FinalRotationMode::kNudgeForward) ? nudge_speed : -nudge_speed;
+    RCLCPP_INFO_THROTTLE(
+      logger_, *clock_, 1000,
+      "PurePursuitShim: yaw aligned at %.3f m (tol %.3f m), nudging %.3f m/s along heading into goal circle",
+      dist_to_goal, xy_tol, cmd.twist.linear.x);
+    return boundedCommand(cmd, pose);
+  }
+
+  if (was_in_final_rotation) {
+    in_final_rotation_ = false;
+    aligning_to_target_ = false;
+    RCLCPP_INFO(
+      logger_,
+      "PurePursuitShim: exited final rotation latch (dist=%.3f m > %.3f m or lateral), resuming pure pursuit",
+      dist_to_goal, xy_tol + final_rotation_exit_hysteresis_);
   }
 
   try {
@@ -970,6 +1054,16 @@ geometry_msgs::msg::TwistStamped PurePursuitShimController::boundedCommand(
       std::max(distanceToGoal(pose) - xy_tolerance_, 0.0));
     forward_cap = std::min(forward_cap, braking_cap);
     reverse_cap = std::min(reverse_cap, braking_cap);
+    if (in_final_rotation_) {
+      if (allow_final_rotation_nudge_) {
+        const double nudge_cap = std::max(0.0, min_approach_linear_vel_);
+        forward_cap = std::min(forward_cap, nudge_cap);
+        reverse_cap = std::min(reverse_cap, nudge_cap);
+      } else {
+        forward_cap = 0.0;
+        reverse_cap = 0.0;
+      }
+    }
   }
   cmd.twist.linear.x = policy_.linear(cmd.twist.linear.x,
     forward_cap, reverse_cap, max_linear_accel_, control_duration_);

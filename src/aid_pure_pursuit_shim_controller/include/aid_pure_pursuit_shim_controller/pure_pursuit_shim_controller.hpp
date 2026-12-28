@@ -96,6 +96,7 @@ protected:
     const geometry_msgs::msg::PoseStamped & pose);
 
   double getGoalXYTolerance(nav2_core::GoalChecker * goal_checker);
+  double getGoalYawTolerance(nav2_core::GoalChecker * goal_checker);
 
   geometry_msgs::msg::TwistStamped boundedCommand(
     geometry_msgs::msg::TwistStamped cmd,
@@ -109,6 +110,9 @@ protected:
   std::atomic<unsigned int> estop_epoch_{0};
   unsigned int observed_estop_epoch_{0};
   double xy_tolerance_{0.10};
+  double yaw_tolerance_{0.18};
+  double final_rotation_exit_hysteresis_{0.04};
+  bool allow_final_rotation_nudge_{false};
   rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr estop_subscription_;
   bool estop_enabled_{true};
   double hysteresis_{0.10};
