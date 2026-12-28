@@ -121,7 +121,7 @@ controller_server:
     min_theta_velocity_threshold: 0.05
     failure_tolerance: 1.0
     progress_checker_plugin: "progress_checker"
-    goal_checker_plugins: ["general_goal_checker"]
+    goal_checker_plugins: ["general_goal_checker", "dock_staging_goal_checker"]
     controller_plugins: ["FollowPath"]
 
     progress_checker:
@@ -135,6 +135,13 @@ controller_server:
       # 关闭 stateful 防止旋转时定位跳偏误报到达；配合 PurePursuitShim 精准接近
       xy_goal_tolerance: 0.10
       yaw_goal_tolerance: 0.18
+
+    dock_staging_goal_checker:
+      stateful: true
+      plugin: "nav2_controller::SimpleGoalChecker"
+      # 回充预备点专用宽松容差（仅 dock_staging_bt.xml 选用）：消除 10cm 边缘反复摇摆，停稳后交由纯激光精确对桩
+      xy_goal_tolerance: 0.22
+      yaw_goal_tolerance: 0.55
 
     FollowPath:
       # [短距离目标优化] PurePursuitShimController 包装 MPPI：

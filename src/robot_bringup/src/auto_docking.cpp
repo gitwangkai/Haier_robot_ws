@@ -1006,13 +1006,12 @@ class DockServiceServer : public rclcpp::Node {
       return;
     }
 
-    // Stage 2: During docking at stationary LiDAR-lock window (Pre-Dock / Initial Perception)
+    // Stage 2: During docking ONLY after docking_server exits Nav2 into a stationary LiDAR-lock window
     if (current_status_ == "goto_dock_pose") {
       if (!cfg.enable_during_docking || !cooldown_ok) {
         return;
       }
-      const bool phase_triggered = pending_docking_phase_reloc_.exchange(false);
-      if (!phase_triggered && relocalized_this_dock_session_.load()) {
+      if (!pending_docking_phase_reloc_.load()) {
         return;
       }
       dock_reloc::StabilityResult stab;
@@ -1023,6 +1022,7 @@ class DockServiceServer : public rclcpp::Node {
       if (!ensureDbDockPoseCached(db_dock)) {
         return;
       }
+      pending_docking_phase_reloc_.store(false);
       const auto cand = dock_reloc::ComputeRobotPoseFromLidarDock(db_dock, stab.mean_pose);
       evaluateAndMaybeRelocalize(
           "Stage2-Docking", cand, db_dock,

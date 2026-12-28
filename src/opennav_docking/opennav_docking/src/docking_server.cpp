@@ -662,8 +662,34 @@ void DockingServer::dockRobot()
     }
 
     publishDockingFeedback(DockRobot::Feedback::NAV_TO_STAGING_POSE);
-    RCLCPP_INFO(get_logger(), "Executing in-place rotation to face towards dock for LiDAR recognition...");
-    rotateFacingDock(dock_pose);
+    bool skip_initial_rotate = false;
+    {
+      geometry_msgs::msg::PoseStamped probe_pose = dock_pose;
+      if (has_navigated_to_staging && dock->plugin->getRefinedPose(probe_pose)) {
+        probe_pose.header.stamp = rclcpp::Time(0);
+        try {
+          tf2_buffer_->transform(probe_pose, probe_pose, fixed_frame_);
+          const auto r_pose = getRobotPoseInFrame(fixed_frame_);
+          const double d_yaw = tf2::getYaw(probe_pose.pose.orientation);
+          const double r_yaw = tf2::getYaw(r_pose.pose.orientation);
+          const double e_th = std::fabs(angles::normalize_angle(r_yaw - d_yaw));
+          if (e_th <= 0.12) {
+            dock_pose = probe_pose;
+            skip_initial_rotate = true;
+            RCLCPP_INFO(
+              get_logger(),
+              "[Pre-Dock] 已锁住新鲜激光桩位且航向已对齐 (|e_theta|=%.2f deg <= 6.88 deg)，跳过冗余原地转向直接静止采样",
+              e_th * 180.0 / M_PI);
+          }
+        } catch (const tf2::TransformException & ex) {
+          RCLCPP_DEBUG(get_logger(), "[Pre-Dock] Skip-rotate TF check failed: %s", ex.what());
+        }
+      }
+    }
+    if (!skip_initial_rotate) {
+      RCLCPP_INFO(get_logger(), "Executing in-place rotation to face towards dock for LiDAR recognition...");
+      rotateFacingDock(dock_pose);
+    }
 
     // 短超时 (2.0s) 快速锁定实时激光桩位，并在锁住后静止多采 6 帧 (~0.6s) 洗掉旋转过程中的滤波滞后残留！
     bool quick_lidar_locked = false;

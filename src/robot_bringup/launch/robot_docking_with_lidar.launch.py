@@ -13,6 +13,10 @@ from launch.substitutions import LaunchConfiguration
 def generate_launch_description():
     robot_bringup_dir = get_package_share_directory('robot_bringup')
     robot_dock_params_dir = os.path.join(robot_bringup_dir, 'param')
+    dock_staging_bt_xml = os.path.join(
+        get_package_share_directory('aid_navigation2'),
+        'behavior_trees',
+        'dock_staging_bt.xml')
     
     use_sim_time = LaunchConfiguration('use_sim_time', default='False')
     params_file = LaunchConfiguration(
@@ -34,7 +38,7 @@ def generate_launch_description():
         executable='opennav_docking',
         name='docking_server',
         output='screen',
-        parameters=[params_file],
+        parameters=[params_file, {'navigator_bt_xml': dock_staging_bt_xml}],
     )
 
     # 3. High-level Auto Docking Service Bridge (BMS & Action Client)

@@ -1,0 +1,54 @@
+<!--
+  Docking staging-pose navigation BT: identical to aid_behavior_tree.xml except
+  FollowPath uses the relaxed dock_staging_goal_checker so the robot smoothly
+  arrives near the staging point and hands off to LiDAR docking without 10cm-edge
+  oscillation. Regular patrol/waypoint navigation keeps general_goal_checker.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="4" name="NavigateRecovery">
+      <PipelineSequence>
+        <RateController hz="1.0" name="RateControllerComputePathToPose">
+          <RecoveryNode number_of_retries="1" name="RecoveryComputePathToPose">
+            <Fallback name="FallbackComputePathToPose">
+              <ReactiveSequence name="CheckIfNewPathNeeded">
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <IsPathValid path="{path}"/>
+                <Inverter>
+                  <DistanceTraveled distance="1.5" global_frame="map" robot_base_frame="base_footprint"/>
+                </Inverter>
+              </ReactiveSequence>
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            </Fallback>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+          </RecoveryNode>
+        </RateController>
+        <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="dock_staging_goal_checker"/>
+      </PipelineSequence>
+      <ReactiveFallback name="FallbackRecoveries">
+        <GoalUpdated/>
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearingActions">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            <ComputePathToPose name="ReplanAfterClearing" goal="{goal}" path="{path}" planner_id="GridBased"/>
+          </Sequence>
+          <Sequence name="WaitAndReplan">
+            <Wait name="WaitRecovery" wait_duration="1"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Wait" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Wait" service_name="global_costmap/clear_entirely_global_costmap"/>
+            <ComputePathToPose name="ReplanAfterWait" goal="{goal}" path="{path}" planner_id="GridBased"/>
+          </Sequence>
+          <Sequence name="BackUpAndReplan">
+            <BackUp name="BackUpRecovery" backup_dist="0.18" backup_speed="0.08"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-BackUp" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-BackUp" service_name="global_costmap/clear_entirely_global_costmap"/>
+            <ComputePathToPose name="ReplanAfterBackUp" goal="{goal}" path="{path}" planner_id="GridBased"/>
+          </Sequence>
+        </RoundRobin>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>
