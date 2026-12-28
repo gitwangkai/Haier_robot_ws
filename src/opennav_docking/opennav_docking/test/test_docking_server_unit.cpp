@@ -13,11 +13,13 @@
 // limitations under the License.
 
 #include <chrono>
+#include <thread>
 #include "gtest/gtest.h"
 #include "rclcpp/rclcpp.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
+#include "std_msgs/msg/int32.hpp"
 #include "opennav_docking/docking_server.hpp"
 #include "nav2_util/node_thread.hpp"
 
@@ -85,6 +87,20 @@ TEST(DockingServerTests, testErrorExceptions)
 
   node->on_configure(rclcpp_lifecycle::State());
   node->on_activate(rclcpp_lifecycle::State());
+
+  // Publish released e-stop state so fail-closed gate allows error-code paths to run
+  auto e_stop_pub = node2->create_publisher<std_msgs::msg::Int32>(
+    "/e_stop", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
+  std_msgs::msg::Int32 e_stop_msg;
+  e_stop_msg.data = 0;
+  e_stop_pub->publish(e_stop_msg);
+  const auto e_stop_deadline = std::chrono::steady_clock::now() + 2s;
+  while (e_stop_pub->get_subscription_count() == 0 &&
+    std::chrono::steady_clock::now() < e_stop_deadline)
+  {
+    std::this_thread::sleep_for(10ms);
+  }
+  std::this_thread::sleep_for(100ms);
 
   node->declare_parameter(
     "exception_to_throw",

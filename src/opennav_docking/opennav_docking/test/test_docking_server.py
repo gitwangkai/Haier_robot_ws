@@ -26,7 +26,9 @@ from opennav_docking_msgs.action import DockRobot, UndockRobot
 import pytest
 import rclpy
 from rclpy.action import ActionClient, ActionServer
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import BatteryState
+from std_msgs.msg import Int32
 from tf2_ros import TransformBroadcaster
 
 
@@ -179,6 +181,17 @@ class TestDockingServer(unittest.TestCase):
             10
         )
 
+        # Publish released e-stop state (fail-closed gate requires /e_stop == 0)
+        e_stop_qos = QoSProfile(
+            depth=1,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            reliability=ReliabilityPolicy.RELIABLE,
+        )
+        self.e_stop_pub = self.node.create_publisher(Int32, '/e_stop', e_stop_qos)
+        e_stop_msg = Int32()
+        e_stop_msg.data = 0
+        self.e_stop_pub.publish(e_stop_msg)
+
         # Mock out navigation server (just teleport the robot)
         self.action_server = ActionServer(
             self.node,
@@ -192,6 +205,14 @@ class TestDockingServer(unittest.TestCase):
         # Test docking action
         self.action_result = []
         self.dock_action_client.wait_for_server(timeout_sec=5.0)
+        e_stop_deadline = time.monotonic() + 2.0
+        while (self.e_stop_pub.get_subscription_count() == 0 and
+               time.monotonic() < e_stop_deadline):
+            rclpy.spin_once(self.node, timeout_sec=0.05)
+        self.e_stop_pub.publish(e_stop_msg)
+        settle_deadline = time.monotonic() + 0.3
+        while time.monotonic() < settle_deadline:
+            rclpy.spin_once(self.node, timeout_sec=0.05)
         goal = DockRobot.Goal()
         goal.use_dock_id = True
         goal.dock_id = 'test_dock'
