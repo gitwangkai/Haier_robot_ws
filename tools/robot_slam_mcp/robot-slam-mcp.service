@@ -1,0 +1,17 @@
+[Unit]
+Description=Robot SLAM MCP Server (rosbridge WebSocket -> MCP :7003)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/robot_slam_mcp
+ExecStart=/usr/bin/python3 /opt/robot_slam_mcp/robot_slam_mcp.py
+Restart=always
+RestartSec=3
+Environment=ROSBRIDGE_URI=ws://127.0.0.1:9090
+Environment=MCP_HOST=0.0.0.0
+Environment=MCP_PORT=7003
+
+[Install]
+WantedBy=multi-user.target

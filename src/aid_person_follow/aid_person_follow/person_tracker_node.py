@@ -122,11 +122,15 @@ from std_srvs.srv import SetBool, Trigger
 from aid_robot_msgs.srv import ControlLaunch, SelectPerson
 
 try:
+    from .person_follow_filter import (
+        PersonPositionFilter, pixel_heading_error, select_scan_distance)
     from .geometry_utils import quat_rotate, quat_to_rot
     from .model_paths import detector_model as default_detector_model
     from .model_paths import reid_model as default_reid_model
     from .qnn_person_tracker import QNNPersonTracker
 except ImportError:  # pragma: no cover - script style import fallback
+    from person_follow_filter import (
+        PersonPositionFilter, pixel_heading_error, select_scan_distance)
     from geometry_utils import quat_rotate, quat_to_rot
     from model_paths import detector_model as default_detector_model
     from model_paths import reid_model as default_reid_model
@@ -227,6 +231,8 @@ class PersonTrackerNode(Node):
         # 180 degree rotation). Set either to false if your mounting differs.
         self.flip_vertical = bool(self.declare_parameter("flip_vertical", True).value)
         self.flip_horizontal = bool(self.declare_parameter("flip_horizontal", True).value)
+        self.projection_rotate_180 = bool(self.declare_parameter(
+            "projection_rotate_180", False).value)
         self.event_logs = bool(self.declare_parameter("event_logs", False).value)
 
         # ---- runtime arming ------------------------------------------------
@@ -649,6 +655,8 @@ class PersonTrackerNode(Node):
         # Set when an image had no cloud close enough in time: the estimate is
         # retried as soon as a matching cloud arrives.
         self._pending_position = None
+        self._position_filter = PersonPositionFilter()
+        self._last_position_log_time = 0.0
         self._sync_disabled = False
         # Projected points of the last successful estimate (display pixels),
         # drawn on the debug image so the extrinsic can be verified by eye.
@@ -902,6 +910,7 @@ class PersonTrackerNode(Node):
                 self._ensure_tracker()
             return self._enabled
         self._enabled = enabled
+        self._position_filter.reset()
         if enabled:
             self._ensure_tf()
             was_uninitialized = self.tracker is None
@@ -1481,6 +1490,12 @@ class PersonTrackerNode(Node):
             self._warn_throttled(f"TF {parent} <- {child} unavailable: {last_exc}")
         return None
 
+    def _display_projection(self, u, v, frame_shape):
+        if self.projection_rotate_180:
+            height, width = frame_shape
+            return width - 1.0 - u, height - 1.0 - v
+        return u, v
+
     def _box_to_sensor(self, box, frame_shape):
         """Target box in *sensor* pixel coordinates (display flips undone).
 
@@ -1741,6 +1756,7 @@ class PersonTrackerNode(Node):
         fx, fy, cx, cy = self._intrinsics_for(frame_shape)
         u = fx * cam[:, 0] / depth + cx
         v = fy * cam[:, 1] / depth + cy
+        u, v = self._display_projection(u, v, frame_shape)
         inside = (u >= 0.0) & (u < width) & (v >= 0.0) & (v < height)
         if not np.any(inside):
             return None
@@ -1797,6 +1813,7 @@ class PersonTrackerNode(Node):
         fx, fy, cx, cy = self._intrinsics_for(frame_shape)
         u = fx * cam[:, 0] / depth + cx
         v = fy * cam[:, 1] / depth + cy
+        u, v = self._display_projection(u, v, frame_shape)
 
         x1, y1, x2, y2 = (float(value) for value in box)
         scale = min(1.0, max(0.05, self.pointcloud_box_scale))
@@ -1993,6 +2010,7 @@ class PersonTrackerNode(Node):
         fx, fy, cx, cy = self._intrinsics_for(frame_shape)
         u = fx * cam[:, 0] / np.where(keep, depth, 1.0) + cx
         v = fy * cam[:, 1] / np.where(keep, depth, 1.0) + cy
+        u, v = self._display_projection(u, v, frame_shape)
         keep &= (u >= 0) & (u < width) & (v >= 0) & (v < height)
         if not np.any(keep):
             return None
@@ -2254,7 +2272,12 @@ class PersonTrackerNode(Node):
             self._dropped += 1
             return
 
+        callback_started = time.perf_counter()
+        image_stamp_ns = self._stamp_ns(msg.header.stamp)
+        camera_to_callback_ms = (time.time_ns() - image_stamp_ns) / 1e6
+        stage = time.perf_counter()
         frame = self._to_bgr(msg)
+        decode_ms = (time.perf_counter() - stage) * 1000.0
         if frame is None:
             self._warn_throttled(
                 f"failed to decode frame from {self.image_topic} "
@@ -2262,7 +2285,9 @@ class PersonTrackerNode(Node):
             return
         if msg.header.frame_id:
             self._image_frame = str(msg.header.frame_id)
+        stage = time.perf_counter()
         frame = self._flip_frame(frame)
+        orientation_ms = (time.perf_counter() - stage) * 1000.0
         self._frame_wh = (int(frame.shape[1]), int(frame.shape[0]))
 
         started = time.perf_counter()
@@ -2273,6 +2298,16 @@ class PersonTrackerNode(Node):
             self._warn_throttled(f"tracker update failed: {exc}")
             return
         latency_ms = (time.perf_counter() - started) * 1000.0
+        callback_to_inference_ms = (time.perf_counter() - callback_started) * 1000.0
+        self._pipeline_timing_ms = {
+            "camera_stamp_to_callback": camera_to_callback_ms,
+            "image_decode": decode_ms,
+            "orientation": orientation_ms,
+            "tracker_update": latency_ms,
+            "callback_to_inference_complete": callback_to_inference_ms,
+            "camera_stamp_to_inference_complete": (
+                camera_to_callback_ms + callback_to_inference_ms),
+        }
 
         self._frame_count += 1
         self._fps_window_frames += 1
@@ -2356,12 +2391,26 @@ class PersonTrackerNode(Node):
                         # its centroid is not pulled by walls or the floor.
                         position_info = ankle_info
 
+                if position_info is None:
+                    position_info = self._target_position_bearing(
+                        target_box, frame.shape[:2], image_stamp_ns)
+
                 if position_info is not None:
                     self._publish_position(position_info, header)
             except Exception as exc:  # noqa: BLE001 - keep tracking alive
                 position_info = None
                 self._person_uv = None
                 self._warn_throttled(f"3D position estimate failed: {exc}")
+
+        if position_info is None:
+            held_position = self._position_filter.missing()
+            missing_frames = self._position_filter.missing_frames
+            if missing_frames in (1, 5) or missing_frames % 30 == 0:
+                self.get_logger().warning(
+                    f"FOLLOW target position missing: state={result['state']} "
+                    f"frames={missing_frames}")
+            if held_position is not None:
+                self._publish_filtered_position(held_position, header)
 
         # Neck motor: put the head at its lowest angle while the person is
         # tracked (the camera then covers a person standing close by).
@@ -2389,6 +2438,7 @@ class PersonTrackerNode(Node):
             "pending_frames": int(result["pending_frames"]),
             "reselect_started": bool(result["reselect_started"]),
             "candidate_count": len(result["candidates"]),
+            "position_filter_missing_frames": self._position_filter.missing_frames,
             "select_pending": bool(result.get("select_pending", False)),
             "select_box": result.get("select_box"),
             "preview": bool(self._preview),
@@ -2396,6 +2446,14 @@ class PersonTrackerNode(Node):
             "camera_on": self._camera_on,
             "model_ms": round(float(result["model_ms"]), 2),
             "latency_ms": round(float(latency_ms), 2),
+            "pipeline_timing_ms": {
+                name: round(float(value), 2)
+                for name, value in getattr(self, "_pipeline_timing_ms", {}).items()
+            },
+            "inference_stage_ms": {
+                name: round(float(value), 2)
+                for name, value in result.get("timing_ms", {}).items()
+            },
             "node_fps": round(float(self._measured_fps), 2),
             "target_box": target_box,
             "position_source": position_info["source"] if position_info else None,
@@ -2445,15 +2503,58 @@ class PersonTrackerNode(Node):
             self.get_logger().info(
                 f"processed={self._frame_count} dropped={self._dropped} "
                 f"state={result['state']} model={result['model_ms']:.1f}ms "
-                f"lat={latency_ms:.1f}ms process_fps={self._measured_fps:.1f}")
+                f"lat={latency_ms:.1f}ms process_fps={self._measured_fps:.1f} "
+                f"camera={self._pipeline_timing_ms['camera_stamp_to_callback']:.1f}ms "
+                f"decode={self._pipeline_timing_ms['image_decode']:.1f}ms "
+                f"total={self._pipeline_timing_ms['camera_stamp_to_inference_complete']:.1f}ms")
+
+    def _target_position_bearing(self, box, frame_shape, image_stamp_ns):
+        x1, _, x2, _ = (float(value) for value in box)
+        center_x = (x1 + x2) / 2.0
+        _, width = frame_shape
+        bearing = pixel_heading_error(center_x, width, self.camera_hfov_deg)
+        distance = None
+        source = "lidar_bearing"
+        entry, _ = self._select_scan(image_stamp_ns)
+        if entry is not None:
+            stamp_ns, frame, points, ranges = entry
+            base_tf = self._lookup_matrix_at("base_footprint", frame, stamp_ns)
+            if base_tf is not None:
+                points_base = points @ base_tf[0].T + base_tf[1]
+                distance = select_scan_distance(points_base, ranges, bearing)
+        if distance is None:
+            fx, _, _, _ = self._intrinsics_for(frame_shape)
+            distance = min(6.0, max(0.6, fx * 0.50 / max(20.0, x2 - x1)))
+            source = "monocular"
+        target_tf = self._lookup_matrix_at(
+            self.target_frame, "base_footprint", image_stamp_ns)
+        if target_tf is None:
+            return None
+        local = np.array([
+            distance * math.cos(bearing), distance * math.sin(bearing), 0.0])
+        point = target_tf[0] @ local + target_tf[1]
+        return {
+            "source": source,
+            "point": (float(point[0]), float(point[1]), float(point[2])),
+        }
 
     def _publish_position(self, position_info, header):
-        """Publish the target centroid (``target_frame``) for the follower."""
+        """Filter and publish the target centroid for the follower."""
+        point = self._position_filter.update(position_info["point"])
+        now = time.monotonic()
+        if now - self._last_position_log_time >= 1.0:
+            self._last_position_log_time = now
+            self.get_logger().info(
+                f"FOLLOW target source={position_info.get('source')} "
+                f"point=({point[0]:.2f},{point[1]:.2f},{point[2]:.2f})")
+        self._publish_filtered_position(point, header)
+
+    def _publish_filtered_position(self, point, header):
         pose = PoseStamped()
         pose.header.stamp = header.stamp
         pose.header.frame_id = self.target_frame
         (pose.pose.position.x, pose.pose.position.y,
-         pose.pose.position.z) = position_info["point"]
+         pose.pose.position.z) = point
         pose.pose.orientation.w = 1.0
         self.position_pub.publish(pose)
 

@@ -74,6 +74,7 @@ def generate_launch_description():
     debug_when_disabled = LaunchConfiguration("debug_when_disabled")
     flip_vertical = LaunchConfiguration("flip_vertical")
     flip_horizontal = LaunchConfiguration("flip_horizontal")
+    projection_rotate_180 = LaunchConfiguration("projection_rotate_180")
     process_fps = LaunchConfiguration("process_fps")
     debug_fps = LaunchConfiguration("debug_fps")
     fps = LaunchConfiguration("fps")
@@ -187,7 +188,7 @@ def generate_launch_description():
             description="Let the follower drive as soon as it starts. false (default) "
                         "= it idles; arming the tracker arms it as well"),
         DeclareLaunchArgument(
-            "path_follower_standoff", default_value="1.0",
+            "path_follower_standoff", default_value="1.5",
             description="Distance the follower keeps from the person (m)"),
         DeclareLaunchArgument(
             "image_topic", default_value="/header_camera/image_raw/compressed",
@@ -228,6 +229,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "flip_horizontal", default_value="true",
             description="Mirror frames left-right (the R04M image is mirrored)"),
+        DeclareLaunchArgument(
+            "projection_rotate_180", default_value="false",
+            description="Rotate projected 3D points by 180 deg when camera driver rotates image"),
         DeclareLaunchArgument(
             "event_logs", default_value="false",
             description="Log lock/loss/reacquire/reselect events"),
@@ -553,6 +557,7 @@ def generate_launch_description():
                                                   value_type=bool),
             "flip_vertical": ParameterValue(flip_vertical, value_type=bool),
             "flip_horizontal": ParameterValue(flip_horizontal, value_type=bool),
+            "projection_rotate_180": ParameterValue(projection_rotate_180, value_type=bool),
             "process_fps": ParameterValue(process_fps, value_type=float),
             "debug_fps": ParameterValue(debug_fps, value_type=float),
             "fps": ParameterValue(fps, value_type=float),

@@ -7,9 +7,9 @@ namespace aid_pure_pursuit_shim_controller {
 // Independent policy used on EVERY output branch. E-stop is an event latch.
 class CommandPolicy {
 public:
-  bool blocked(bool enabled) const {return enabled && estop_state_.load() != 0;}
+  bool blocked(bool enabled) const {return enabled && estop_state_.load() > 0;}
   bool event(int value) {return estop_state_.exchange(value) != value;}
-  void forget() {estop_state_.store(-1);}
+  void forget() {estop_state_.store(0);}
   bool pursuit(double distance, double enter, double hysteresis) {
     if (!std::isfinite(distance)) {throw std::invalid_argument("nonfinite goal distance");}
     if (pursuit_) {if (distance > enter + hysteresis) {pursuit_ = false;}}
@@ -30,7 +30,7 @@ public:
     return angular_;
   }
 private:
-  std::atomic<int> estop_state_{-1};
+  std::atomic<int> estop_state_{0};
   bool pursuit_{false};
   double linear_{0}, angular_{0};
 };

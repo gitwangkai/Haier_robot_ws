@@ -49,7 +49,6 @@ docking_server:
     dock_charging_holding_timeout: 30.0       # 短时压实保压时间 (秒，压实触片弹簧后交棒给底盘 park_hold 软件位置锁)
     dock_park_hold_enable: true               # 保压结束后自动请求底盘进入软件轮角驻车位置锁 (park_hold)
     motor_mode_service: "set_motor_mode"      # 底盘电机模式控制服务名
-    estop_topic: "/chassis_stop"              # 急停信号话题（TRANSIENT_LOCAL + RELIABLE）
 
     # Types of docks
     dock_plugins: ['robot_dock']

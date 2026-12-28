@@ -14,6 +14,17 @@ import cv2
 import numpy as np
 
 
+def initialize_interpreter(interpreter, attempts=15):
+    for attempt in range(attempts):
+        init_result = interpreter.init()
+        load_result = interpreter.load_model() if init_result == 0 else init_result
+        if init_result == 0 and load_result == 0:
+            return
+        print(f"QNN initialization retry {attempt + 1}/{attempts}: init={init_result}, load={load_result}", flush=True)
+        time.sleep(1.0)
+    raise RuntimeError(f"QNN initialization failed: init={init_result}, load={load_result}")
+
+
 
 
 class QNNDetectorBackend:
@@ -45,8 +56,7 @@ class QNNDetectorBackend:
             print("build_interpretper_from_model_and_config failed !")
             return
 
-        self.interpreter.init()
-        self.interpreter.load_model()
+        initialize_interpreter(self.interpreter)
 
     def __del__(self):
         # Finalizers may run during interpreter shutdown, where a pending
@@ -99,8 +109,7 @@ class QNNReIDBackend:
             print("build_interpretper_from_model_and_config failed !")
             return
 
-        self.interpreter.init()
-        self.interpreter.load_model()
+        initialize_interpreter(self.interpreter)
 
     def __del__(self):
         # See QNNDetectorBackend.__del__: never raise from a finalizer.

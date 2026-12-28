@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>人体跟随控制台</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #0c121b;
+      color: #e8eef7;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: radial-gradient(circle at top, #172638 0, #0c121b 48%); }
+    main { width: min(1380px, 100%); margin: 0 auto; padding: 28px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 22px; }
+    h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: .02em; }
+    h2 { font-size: 17px; margin: 0 0 16px; }
+    .subtitle { color: #91a2b8; font-size: 14px; }
+    .badge { display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 999px; background: #202c3b; color: #b5c3d4; font-size: 14px; }
+    .badge::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #8291a3; }
+    .badge.running { background: #103a31; color: #75e5bd; }
+    .badge.running::before { background: #38d99f; box-shadow: 0 0 12px #38d99f; }
+    .controls { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+    button { border: 0; border-radius: 10px; padding: 12px 24px; color: white; font-size: 15px; font-weight: 650; cursor: pointer; transition: transform .15s, opacity .15s; }
+    button:hover:not(:disabled) { transform: translateY(-1px); }
+    button:disabled { cursor: default; opacity: .42; }
+    .start { background: #14865f; }
+    .stop { background: #bd4551; }
+    #notice { min-height: 22px; margin: -6px 0 16px; color: #9fb0c4; font-size: 14px; }
+    #notice.error { color: #ff939d; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(310px, 1fr); gap: 20px; align-items: start; }
+    .panel { background: rgba(20, 31, 44, .94); border: 1px solid #29384a; border-radius: 14px; padding: 18px; box-shadow: 0 12px 36px rgba(0, 0, 0, .18); }
+    .video-panel { min-width: 0; }
+    .video-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    #updated { color: #8396ac; font-size: 12px; }
+    .viewport { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: #080d13; border: 1px solid #253445; }
+    #frame { display: none; width: 100%; height: 100%; object-fit: contain; }
+    #placeholder { position: absolute; text-align: center; color: #73879d; line-height: 1.8; padding: 20px; }
+    .side { display: grid; gap: 20px; }
+    dl { display: grid; grid-template-columns: 1fr auto; gap: 11px 16px; margin: 0; font-size: 14px; }
+    dt { color: #91a3b9; }
+    dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; word-break: break-word; }
+    .timing-title { margin-top: 20px; padding-top: 16px; border-top: 1px solid #2b3a4b; font-size: 14px; color: #b8c7d8; }
+    .hint { margin-top: 14px; color: #7f93a9; font-size: 12px; line-height: 1.65; }
+    @media (max-width: 920px) {
+      main { padding: 18px; }
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>人体跟随控制台</h1>
+      <div class="subtitle">QNN NPU 人体检测与 ReID · 目标跟随距离 1.5 米</div>
+    </div>
+    <div id="badge" class="badge">正在连接</div>
+  </header>
+
+  <div class="controls">
+    <button id="start" class="start" type="button">开启跟随</button>
+    <button id="stop" class="stop" type="button">关闭跟随</button>
+  </div>
+  <div id="notice"></div>
+
+  <div class="layout">
+    <section class="panel video-panel">
+      <div class="video-head">
+        <h2>实时采集与推理标注</h2>
+        <span id="updated">尚无数据</span>
+      </div>
+      <div class="viewport">
+        <img id="frame" alt="人体跟随实时标注画面">
+        <div id="placeholder">开启跟随后显示摄像头画面<br>人体框、目标 ID 和 ReID 结果将标注在画面中</div>
+      </div>
+      <div class="hint">画面来自 /person_tracker/debug/compressed，约 5 FPS；状态数据实时刷新。</div>
+    </section>
+
+    <div class="side">
+      <section class="panel">
+        <h2>识别结果</h2>
+        <dl>
+          <dt>跟踪状态</dt><dd id="state">--</dd>
+          <dt>候选人数</dt><dd id="candidates">--</dd>
+          <dt>目标轨迹 ID</dt><dd id="trackId">--</dd>
+          <dt>ReID 相似度</dt><dd id="similarity">--</dd>
+          <dt>目标框</dt><dd id="targetBox">--</dd>
+          <dt>位置来源</dt><dd id="positionSource">--</dd>
+          <dt>处理帧率</dt><dd id="fps">--</dd>
+        </dl>
+      </section>
+
+      <section class="panel">
+        <h2>跟随控制</h2>
+        <dl>
+          <dt>规划状态</dt><dd id="plannerState">--</dd>
+          <dt>控制模式</dt><dd id="mode">--</dd>
+          <dt>目标距离</dt><dd id="standoff">--</dd>
+          <dt>当前距离</dt><dd id="distance">--</dd>
+          <dt>朝向来源</dt><dd id="headingSource">--</dd>
+          <dt>朝向误差</dt><dd id="yawError">--</dd>
+          <dt>线速度指令</dt><dd id="linearCommand">--</dd>
+          <dt>旋转命令</dt><dd id="rotation">--</dd>
+        </dl>
+      </section>
+
+      <section class="panel">
+        <h2>推理耗时</h2>
+        <dl>
+          <dt>相机 → 回调</dt><dd id="cameraMs">--</dd>
+          <dt>JPEG 解码</dt><dd id="decodeMs">--</dd>
+          <dt>检测预处理</dt><dd id="detectorPrepMs">--</dd>
+          <dt>检测 NPU</dt><dd id="detectorMs">--</dd>
+          <dt>ReID 预处理</dt><dd id="reidPrepMs">--</dd>
+          <dt>ReID NPU</dt><dd id="reidMs">--</dd>
+          <dt>轨迹关联</dt><dd id="associationMs">--</dd>
+          <dt>模型合计</dt><dd id="modelMs">--</dd>
+          <dt>相机 → 推理完成</dt><dd id="totalMs">--</dd>
+        </dl>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+  let running = false;
+  let busy = false;
+  let frameLoading = false;
+  let frameUrl = null;
+
+  const byId = id => document.getElementById(id);
+  const text = (id, value) => { byId(id).textContent = value; };
+  const validNumber = value => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
+  const milliseconds = value => validNumber(value) ? `${Number(value).toFixed(2)} ms` : "--";
+
+  function clearFrame() {
+    if (frameUrl) URL.revokeObjectURL(frameUrl);
+    frameUrl = null;
+    byId("frame").style.display = "none";
+    byId("placeholder").style.display = "block";
+  }
+
+  function render(data) {
+    const tracker = data.tracker || {};
+    const planner = data.planner || {};
+    const pipeline = tracker.pipeline_timing_ms || {};
+    const inference = tracker.inference_stage_ms || {};
+    running = Boolean(data.following);
+    byId("badge").className = running ? "badge running" : "badge";
+    text("badge", running ? "跟随已开启" : "跟随已关闭");
+    byId("start").disabled = busy || running;
+    byId("stop").disabled = busy || !running;
+
+    text("state", tracker.state || "--");
+    text("candidates", tracker.candidate_count ?? "--");
+    text("trackId", tracker.target_track_id ?? "--");
+    text("similarity", validNumber(tracker.similarity) ? Number(tracker.similarity).toFixed(3) : "--");
+    text("targetBox", Array.isArray(tracker.target_box) ? tracker.target_box.map(v => Number(v).toFixed(0)).join(", ") : "--");
+    text("positionSource", tracker.position_source || "--");
+    text("fps", validNumber(tracker.node_fps) ? `${Number(tracker.node_fps).toFixed(1)} FPS` : "--");
+
+    text("plannerState", planner.state || "--");
+    text("mode", planner.mode || "--");
+    text("standoff", validNumber(planner.standoff) ? `${Number(planner.standoff).toFixed(1)} m` : "--");
+    text("distance", validNumber(planner.distance) ? `${Number(planner.distance).toFixed(2)} m` : "--");
+    text("headingSource", planner.heading_source || "--");
+    text("yawError", validNumber(planner.yaw_error) ? `${Number(planner.yaw_error).toFixed(3)} rad` : "--");
+    text("linearCommand", validNumber(planner.linear_x) ? `${Number(planner.linear_x).toFixed(3)} m/s` : "--");
+    text("rotation", validNumber(planner.rot_wz) ? `${Number(planner.rot_wz).toFixed(3)} rad/s` : "--");
+
+    text("cameraMs", milliseconds(pipeline.camera_stamp_to_callback));
+    text("decodeMs", milliseconds(pipeline.image_decode));
+    text("detectorPrepMs", milliseconds(inference.detector_preprocess));
+    text("detectorMs", milliseconds(inference.detector_npu));
+    text("reidPrepMs", milliseconds(inference.reid_preprocess));
+    text("reidMs", milliseconds(inference.reid_npu));
+    text("associationMs", milliseconds(inference.association));
+    text("modelMs", milliseconds(tracker.model_ms));
+    text("totalMs", milliseconds(pipeline.camera_stamp_to_inference_complete));
+    text("updated", `更新于 ${new Date().toLocaleTimeString()}`);
+    if (!running) clearFrame();
+  }
+
+  async function refreshStatus() {
+    try {
+      const response = await fetch("/api/follow/status", {cache: "no-store"});
+      if (!response.ok) throw new Error(`状态请求失败 (${response.status})`);
+      render(await response.json());
+    } catch (error) {
+      byId("badge").className = "badge";
+      text("badge", "连接失败");
+      byId("notice").className = "error";
+      text("notice", error.message);
+    }
+  }
+
+  async function refreshFrame() {
+    if (!running || frameLoading) return;
+    frameLoading = true;
+    try {
+      const response = await fetch("/api/follow/image", {cache: "no-store"});
+      if (response.ok) {
+        const nextUrl = URL.createObjectURL(await response.blob());
+        const image = byId("frame");
+        image.src = nextUrl;
+        image.style.display = "block";
+        byId("placeholder").style.display = "none";
+        if (frameUrl) URL.revokeObjectURL(frameUrl);
+        frameUrl = nextUrl;
+      }
+    } finally {
+      frameLoading = false;
+    }
+  }
+
+  async function control(action) {
+    busy = true;
+    byId("start").disabled = true;
+    byId("stop").disabled = true;
+    byId("notice").className = "";
+    text("notice", action === "start" ? "正在开启跟随…" : "正在关闭跟随…");
+    try {
+      const response = await fetch(`/api/follow/${action}`, {method: "POST"});
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || "操作失败");
+      byId("notice").className = "";
+      text("notice", result.message);
+    } catch (error) {
+      byId("notice").className = "error";
+      text("notice", error.message);
+    } finally {
+      busy = false;
+      await refreshStatus();
+    }
+  }
+
+  byId("start").addEventListener("click", () => control("start"));
+  byId("stop").addEventListener("click", () => control("stop"));
+  refreshStatus();
+  setInterval(refreshStatus, 500);
+  setInterval(refreshFrame, 250);
+</script>
+</body>
+</html>

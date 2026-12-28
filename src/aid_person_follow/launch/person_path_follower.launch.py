@@ -45,6 +45,7 @@ def generate_launch_description():
     path_step = LaunchConfiguration("path_step")
     min_path_length = LaunchConfiguration("min_path_length")
     align_threshold = LaunchConfiguration("align_threshold")
+    max_linear_speed = LaunchConfiguration("max_linear_speed")
     allow_backup = LaunchConfiguration("allow_backup")
     control_rate = LaunchConfiguration("control_rate")
     replan_distance = LaunchConfiguration("replan_distance")
@@ -97,8 +98,11 @@ def generate_launch_description():
             "min_path_length", default_value="0.12",
             description="A shorter path is not sent; the robot only corrects heading"),
         DeclareLaunchArgument(
-            "align_threshold", default_value="0.20",
+            "align_threshold", default_value="0.08",
             description="Heading error (rad) worth planning an in-place turn for"),
+        DeclareLaunchArgument(
+            "max_linear_speed", default_value="0.5",
+            description="Conservative max linear speed for direct person following (m/s)"),
         DeclareLaunchArgument(
             "allow_backup", default_value="false",
             description="Plan backwards when the person comes closer than "
@@ -110,7 +114,7 @@ def generate_launch_description():
             "replan_distance", default_value="0.20",
             description="Replan once the standoff goal moved this far (m)"),
         DeclareLaunchArgument(
-            "replan_period", default_value="1.5",
+            "replan_period", default_value="0.8",
             description="Refresh a still-moving path at least this often (s)"),
         DeclareLaunchArgument(
             "target_timeout", default_value="0.7",
@@ -163,9 +167,9 @@ def generate_launch_description():
             description="Extra range before handing control back to the path "
                         "planner, so the two modes do not flip-flop (m)"),
         DeclareLaunchArgument(
-            "cmd_vel_topic", default_value="/cmd_vel_follow",
-            description="Twist topic for the close-range rotation "
-                        "(routed through cmd_vel_arbiter -> collision_monitor)"),
+            "cmd_vel_topic", default_value="/cmd_vel_remote_ctrl",
+            description="Twist topic for direct person following "
+                        "(routed through collision_monitor -> /cmd_vel_remote_ctrl_safe)"),
         DeclareLaunchArgument(
             "rot_rate", default_value="20.0",
             description="PID rotation loop rate (Hz), independent of control_rate"),
@@ -185,7 +189,7 @@ def generate_launch_description():
             "rot_max_angular", default_value="1.2",
             description="Yaw rate clamp for the PID (rad/s)"),
         DeclareLaunchArgument(
-            "rot_tolerance", default_value="0.05",
+            "rot_tolerance", default_value="0.04",
             description="Heading error (rad) considered 'facing the person'"),
     ]
 
@@ -203,6 +207,7 @@ def generate_launch_description():
             "path_step": ParameterValue(path_step, value_type=float),
             "min_path_length": ParameterValue(min_path_length, value_type=float),
             "align_threshold": ParameterValue(align_threshold, value_type=float),
+            "max_linear_speed": ParameterValue(max_linear_speed, value_type=float),
             "allow_backup": ParameterValue(allow_backup, value_type=bool),
             "control_rate": ParameterValue(control_rate, value_type=float),
             "replan_distance": ParameterValue(replan_distance, value_type=float),

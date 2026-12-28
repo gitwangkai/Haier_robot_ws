@@ -3,8 +3,8 @@ collision_monitor:
     use_sim_time: false
     base_frame_id: "base_footprint"
     odom_frame_id: "odom"
-    cmd_vel_in_topic: "/cmd_vel_arbiter_out"
-    cmd_vel_out_topic: "/cmd_vel_monitored"
+    cmd_vel_in_topic: "cmd_vel_remote_ctrl"
+    cmd_vel_out_topic: "cmd_vel_remote_ctrl_safe"
     state_topic: "collision_monitor_state"
     transform_tolerance: 0.5
     source_timeout: 5.0
@@ -30,7 +30,7 @@ collision_monitor:
       max_points: 1
       visualize: True
       enabled: True
-      time_before_collision: 1.0  # collision_time / time_before_collision 作为速度比例，接近障碍物逐步降到 0
+      time_before_collision: 2.0  # collision_time / time_before_collision 作为速度比例，接近障碍物逐步降到 0
       simulation_time_step: 0.05
     observation_sources: ["scan", "pointcloud1", "pointcloud2", "ultrasonic"]
     scan:

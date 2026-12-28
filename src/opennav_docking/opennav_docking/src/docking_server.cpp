@@ -70,8 +70,6 @@ DockingServer::DockingServer(const rclcpp::NodeOptions & options)
   declare_parameter("dock_charging_holding_timeout", 30.0);
   declare_parameter("dock_park_hold_enable", true);
   declare_parameter("motor_mode_service", std::string("set_motor_mode"));
-  declare_parameter("estop_topic", std::string("/e_stop"));
-  declare_parameter("arbiter_source_topic", std::string("/cmd_vel_arbiter/active_source"));
   declare_parameter("pre_dock_max_angle_deg", 10.0);
   declare_parameter("pre_dock_max_lateral_offset", 0.10);
   declare_parameter("skip_staging_on_live_detection_dist", 2.40);
@@ -127,6 +125,9 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
     motion_safety_ = MotionSafety{};
     hold_ownership_ = HoldOwnership{};
   }
+  e_stop_sub_ = this->create_subscription<std_msgs::msg::Int32>(
+    "/e_stop", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
+    std::bind(&DockingServer::eStopCallback, this, _1));
 
   // Direct Action clients need not publish goal_pose. Observe their actual
   // action status as well as the chassis' real remote-control input.
@@ -165,22 +166,6 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
   get_parameter("base_frame", base_frame_);
   get_parameter("fixed_frame", fixed_frame_);
-  get_parameter("estop_topic", estop_topic_);
-  get_parameter("arbiter_source_topic", arbiter_source_topic_);
-  e_stop_sub_ = this->create_subscription<std_msgs::msg::Int32>(
-    estop_topic_, rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
-    std::bind(&DockingServer::eStopCallback, this, _1));
-  arbiter_source_sub_ = this->create_subscription<std_msgs::msg::String>(
-    arbiter_source_topic_, rclcpp::QoS(10),
-    [this](const std_msgs::msg::String::SharedPtr msg) {
-      if (!msg->data.empty() && msg->data != "dock" && msg->data != "idle") {
-        {
-          std::lock_guard<std::mutex> h_lock(holding_mutex_);
-          hold_ownership_.remoteEvent();
-        }
-        yieldChargingHolding();
-      }
-    });
   get_parameter("dock_backwards", dock_backwards_);
   get_parameter("rotation_angular_tolerance", rotation_angular_tolerance_);
   get_parameter("use_camera_detector", use_camera_detector_);
@@ -255,7 +240,6 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
   vel_publisher_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 1);
   docking_phase_pub_ = create_publisher<std_msgs::msg::String>("docking_phase_event", 10);
-  terminal_mode_pub_ = create_publisher<std_msgs::msg::Bool>("/docking_terminal_mode", 10);
   tf2_buffer_ = std::make_shared<tf2_ros::Buffer>(node->get_clock());
 
   // Create odom subscriber for backward blind docking
@@ -332,7 +316,6 @@ DockingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   navigator_->activate();
   vel_publisher_->on_activate();
   docking_phase_pub_->on_activate();
-  terminal_mode_pub_->on_activate();
   docking_action_server_->activate();
   undocking_action_server_->activate();
   curr_dock_type_.clear();
@@ -361,7 +344,6 @@ DockingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
     charging_holding_timer_->cancel();
     charging_holding_timer_.reset();
   }
-  publishTerminalMode(false);
 
   docking_action_server_->deactivate();
   undocking_action_server_->deactivate();
@@ -369,7 +351,6 @@ DockingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   navigator_->deactivate();
   vel_publisher_->on_deactivate();
   docking_phase_pub_->on_deactivate();
-  terminal_mode_pub_->on_deactivate();
 
   dyn_params_handler_.reset();
   tf2_listener_.reset();
@@ -398,7 +379,6 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   controller_.reset();
   vel_publisher_.reset();
   docking_phase_pub_.reset();
-  terminal_mode_pub_.reset();
   odom_sub_.reset();
   open_pile_client_.reset();
   close_pile_client_.reset();
@@ -407,7 +387,6 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   battery_sub_.reset();
   goal_sub_.reset();
   e_stop_sub_.reset();
-  arbiter_source_sub_.reset();
   navigation_status_subs_.clear();
   remote_cmd_sub_.reset();
   return nav2_util::CallbackReturn::SUCCESS;
@@ -481,7 +460,6 @@ void DockingServer::dockRobot()
   }
 
   if (checkAndWarnIfCancelled(docking_action_server_, "dock_robot")) {
-    publishZeroVelocity();
     docking_action_server_->terminate_all();
     return;
   }
@@ -1647,7 +1625,6 @@ bool DockingServer::approachDock(Dock * dock, geometry_msgs::msg::PoseStamped & 
       }
     }
 
-    publishTerminalMode(true);
     publishMotionCommand(command);
 
     if (this->now() - start > timeout) {
@@ -2150,7 +2127,6 @@ bool DockingServer::backOffFromDock(double distance)
     double remaining = distance - traveled;
     cmd.linear.x = std::clamp(0.20 * remaining, 0.035, 0.080);
     cmd.angular.z = 0.0;
-    publishTerminalMode(true);
     publishMotionCommand(cmd);
 
     loop_rate.sleep();
@@ -2198,7 +2174,6 @@ bool DockingServer::backAwayFromDockFacing(double distance)
     double remaining = distance - traveled;
     cmd.linear.x = -std::clamp(0.28 * remaining, 0.045, 0.110);
     cmd.angular.z = 0.0;
-    publishTerminalMode(true);
     publishMotionCommand(cmd);
 
     loop_rate.sleep();
@@ -2260,7 +2235,6 @@ bool DockingServer::smartBackAwayToCenter(const geometry_msgs::msg::PoseStamped 
       }
       cmd.angular.z = std::clamp(target_w, last_omega - 0.06, last_omega + 0.06);
       last_omega = cmd.angular.z;
-      publishTerminalMode(true);
       publishMotionCommand(cmd);
       loop_rate.sleep();
     }
@@ -2497,7 +2471,6 @@ void DockingServer::undockRobot()
       const double u_max = std::clamp(undock_speed_, 0.04, 0.25);
       command.linear.x = std::clamp(0.40 * remaining, 0.040, u_max);
       command.angular.z = 0.0;
-      publishTerminalMode(true);
       publishMotionCommand(command);
 
       loop_rate.sleep();
@@ -2537,7 +2510,6 @@ void DockingServer::publishZeroVelocity()
   if (vel_publisher_ && vel_publisher_->is_activated()) {
     vel_publisher_->publish(geometry_msgs::msg::Twist());
   }
-  publishTerminalMode(false);
 }
 
 void DockingServer::eStopCallback(const std_msgs::msg::Int32::SharedPtr msg)
@@ -2613,8 +2585,6 @@ void DockingServer::stopChargingHolding()
     charging_holding_active_ = false;
     publishZeroVelocity();
     RCLCPP_INFO(get_logger(), "Active dock holding stopped, published zero velocity");
-  } else {
-    publishTerminalMode(false);
   }
 }
 
@@ -2630,8 +2600,6 @@ void DockingServer::yieldChargingHolding()
     motion_safety_.revoke();
     charging_holding_active_ = false;
     publishZeroVelocity();
-  } else {
-    publishTerminalMode(false);
   }
 }
 
@@ -2686,7 +2654,6 @@ void DockingServer::chargingHoldingLoop()
     geometry_msgs::msg::Twist cmd;
     cmd.linear.x = vx;
     cmd.angular.z = 0.0;
-    publishTerminalMode(true);
     if (vel_publisher_ && vel_publisher_->is_activated()) {
       vel_publisher_->publish(cmd);
     }
@@ -2794,27 +2761,6 @@ void DockingServer::requestParkHold(int attempt)
 {
   std::lock_guard<std::mutex> h_lock(holding_mutex_);
   requestParkHoldLocked(attempt, park_hold_epoch_.load());
-}
-
-void DockingServer::publishTerminalMode(bool active)
-{
-  if (!terminal_mode_pub_ || !terminal_mode_pub_->is_activated()) {
-    return;
-  }
-  const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-    std::chrono::steady_clock::now().time_since_epoch()).count();
-  if (active) {
-    const int64_t prev_ns = last_terminal_true_ns_.load();
-    if (prev_ns > 0 && (now_ns - prev_ns) < 90000000LL) {
-      return;
-    }
-    last_terminal_true_ns_.store(now_ns);
-  } else {
-    last_terminal_true_ns_.store(0);
-  }
-  std_msgs::msg::Bool msg;
-  msg.data = active;
-  terminal_mode_pub_->publish(msg);
 }
 
 void DockingServer::publishDockingFeedback(uint16_t state)

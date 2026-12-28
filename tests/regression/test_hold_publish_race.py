@@ -33,7 +33,6 @@ fixture = r'''
 #define RCLCPP_ERROR(...) ((void)0)
 namespace std_msgs { namespace msg {
 struct Int32 {using SharedPtr=std::shared_ptr<Int32>; int data=0;};
-struct Bool {using SharedPtr=std::shared_ptr<Bool>; bool data=false;};
 struct String {using SharedPtr=std::shared_ptr<String>; std::string data;};
 } }
 namespace aid_robot_msgs { namespace srv {
@@ -96,12 +95,6 @@ struct Publisher {
     sent.push_back(v.linear.x);
   }
 };
-struct BoolPublisher {
-  bool activated = true;
-  std::vector<bool> sent;
-  bool is_activated() const { return activated; }
-  void publish(const std_msgs::msg::Bool &v) { sent.push_back(v.data); }
-};
 struct LifecycleStateStub { uint8_t id() const { return lifecycle_state; } uint8_t lifecycle_state = lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE; };
 class DockingServer {
  public:
@@ -111,9 +104,6 @@ class DockingServer {
   bool dock_charging_holding_enable_ = true, dock_backwards_ = false, dock_park_hold_enable_ = true;
   double dock_charging_holding_timeout_ = 180, dock_charging_holding_velocity_ = 0.015;
   std::chrono::steady_clock::time_point charging_holding_start_time_; Publisher *vel_publisher_;
-  BoolPublisher terminal_pub_;
-  BoolPublisher *terminal_mode_pub_ = &terminal_pub_;
-  std::atomic<int64_t> last_terminal_true_ns_{0};
   std::atomic<uint64_t> park_hold_epoch_{0};
   rclcpp::TimerBase::SharedPtr park_hold_retry_timer_;
   rclcpp::Client<aid_robot_msgs::srv::SetString>::SharedPtr motor_mode_client_;
@@ -138,7 +128,6 @@ class DockingServer {
   void scheduleParkHoldRetryLocked(int attempt, uint64_t expected_epoch);
   void requestParkHoldLocked(int attempt, uint64_t expected_epoch);
   void requestParkHold(int attempt = 0);
-  void publishTerminalMode(bool active);
 };
 ''' + methods + r'''
 int main() {
@@ -220,7 +209,6 @@ int main() {
   server.chargingHoldingLoop();
   mode_client->drain();
   assert(!server.charging_holding_active_ && publisher.sent.back() == 0.0);
-  assert(server.terminal_pub_.sent.back() == false);
   assert(mode_client->requests == 1 && mode_client->last_data == "park_hold");
   assert(!server.phase_events.empty() && server.phase_events.back() == "park_hold_engaged");
   blocked = false;

@@ -177,20 +177,36 @@ fi
 
 # DDS profile: this workspace only. Prefer the installed copy; during a source
 # checkout fall back to the source tree. Never reference another workspace.
-for _cand in \
-  "${HAIER_INSTALL}/share/robot_bringup/param/cyclonedds.xml" \
-  "${HAIER_WS}/src/robot_bringup/param/cyclonedds.xml"; do
-  if [ -r "${_cand}" ]; then
-    export CYCLONEDDS_URI="file://${_cand}"
-    break
-  fi
-done
+_dds_mode="${HAIER_DDS_MODE:-${ROS_DDS_MODE:-}}"
+if [ -z "${_dds_mode}" ] && { [ "${ROS_DDS_DEBUG:-0}" = "1" ] || [ "${ROS_DDS_DEBUG:-0}" = "true" ]; }; then
+  _dds_mode="wlan0"
+fi
+_dds_profile="cyclonedds.xml"
+case "${_dds_mode}" in
+  wlan0|debug|remote|rviz) _dds_profile="cyclonedds_debug.xml" ;;
+  ""|lo|local|default)     _dds_profile="cyclonedds.xml" ;;
+  *)
+    _haier_env_log "warning: unknown HAIER_DDS_MODE='${_dds_mode}', falling back to cyclonedds.xml"
+    _dds_profile="cyclonedds.xml"
+    ;;
+esac
+
+if [ -n "${_dds_mode}" ] || [ -z "${CYCLONEDDS_URI:-}" ]; then
+  for _cand in \
+    "${HAIER_INSTALL}/share/robot_bringup/param/${_dds_profile}" \
+    "${HAIER_WS}/src/robot_bringup/param/${_dds_profile}"; do
+    if [ -r "${_cand}" ]; then
+      export CYCLONEDDS_URI="file://${_cand}"
+      break
+    fi
+  done
+fi
 if [ -z "${CYCLONEDDS_URI:-}" ]; then
-  _haier_env_log "warning: no cyclonedds.xml found in this workspace; DDS uses defaults"
+  _haier_env_log "warning: no ${_dds_profile} found in this workspace; DDS uses defaults"
 else
   export CYCLONEDDS_URI
 fi
-unset _cand
+unset _cand _dds_mode _dds_profile
 
 # Python isolation, same intent as production: no user site, /usr/local/lib visible.
 export PYTHONNOUSERSITE=1

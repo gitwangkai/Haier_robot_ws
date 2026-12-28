@@ -13,9 +13,8 @@ from launch_ros.actions import Node
 wrist_model = LaunchConfiguration('wrist_model')
 
 # 回充感知模式（apriltag | lidar）：
-# 默认使用纯激光雷达双反光柱回充模式（lidar）；可传参 docking_mode:=apriltag 切回后置红外/AprilTag回充
+# 默认保持官方后置红外/AprilTag回充模式（apriltag）；可传参 docking_mode:=lidar 切到纯激光雷达回充
 docking_mode = LaunchConfiguration('docking_mode')
-enable_depth_cameras = LaunchConfiguration('enable_depth_cameras')
 
 
 def sensor_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
@@ -37,7 +36,6 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
                 [robot_bringup_launch_dir, '/collision_monitor.launch.py']),
             launch_arguments={
                 'use_sim_time': use_sim_time,
-                'enable_depth_cameras': enable_depth_cameras,
                 'params_file': os.path.join(
                     get_package_share_directory('robot_bringup'),
                     'param',
@@ -51,7 +49,7 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
             launch_arguments={'wrist_model': wrist_model}.items()
         ),
 
-        # 1. 官方后置红外/AprilTag回充 (可选兼容模式，当 docking_mode 不为 'lidar' 时启用)
+        # 1. 官方后置红外/AprilTag回充 (默认保持，当 docking_mode 不为 'lidar' 时启用)
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 robot_bringup_launch_dir,
@@ -60,7 +58,7 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
             condition=UnlessCondition(PythonExpression(["'", docking_mode, "' == 'lidar'"]))
         ),
 
-        # 2. 纯激光雷达回充 (默认模式，当 docking_mode 为 'lidar' 时启用)
+        # 2. 纯激光雷达回充 (可选模式，当 docking_mode 为 'lidar' 时启用)
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 robot_bringup_launch_dir,
@@ -120,12 +118,10 @@ def normal_nodes(sequence:list,use_sim_time:LaunchConfiguration,prefix:list):
         ),
         Node(prefix=prefix, package='rgbd_calibration',
              executable='rgbd_pose_calibration_node', output='screen',
-             condition=IfCondition(enable_depth_cameras),
              parameters=[{'use_sim_time': use_sim_time}]),
 
         Node(prefix=prefix, package='rgbd_calibration',
              executable='dual_depth_calibrator_node', output='screen',
-             condition=IfCondition(enable_depth_cameras),
              parameters=[{'use_sim_time': use_sim_time}]),
 
         Node(prefix=prefix, package='robot_bringup',
@@ -292,7 +288,6 @@ def generate_launch_description():
                         launch_arguments={
                             'enable': 'false',              # 默认不跟踪
                             'start_path_follower': 'true',  # 跟随器一起起（idle）
-                            'start_cloud_merge': enable_depth_cameras,
                         }.items(),
                     ),
                 ]
@@ -307,11 +302,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'docking_mode', default_value='lidar',
-            description='充电桩回充感知模式: lidar (纯激光雷达双反光柱回充，默认) | apriltag (官方后置红外/AprilTag回充)'
-        ),
-        DeclareLaunchArgument(
-            'enable_depth_cameras', default_value='false',
-            description='是否启用深度相机相关标定与点云过滤/融合节点'
+            description='充电桩回充感知模式: apriltag (官方后置红外/AprilTag回充，默认) | lidar (纯激光雷达双反光柱回充)'
         ),
         *timed_actions,  # 依次启动
     ])

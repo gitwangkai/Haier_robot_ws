@@ -44,11 +44,6 @@ def generate_launch_description():
         name='docking_server',
         output='screen',
         parameters=[params_file],
-        remappings=[
-            ('cmd_vel', '/cmd_vel_dock'),
-            ('cmd_vel_remote_ctrl_safe', '/cmd_vel_remote_ctrl'),
-            ('/e_stop', '/chassis_stop'),
-        ],
     )
     auto_docking_server = Node(
         package='robot_bringup',

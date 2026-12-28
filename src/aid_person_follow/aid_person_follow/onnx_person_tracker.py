@@ -545,6 +545,11 @@ class ONNXPersonTracker:
 
     def infer(self, frame):
         before = time.perf_counter()
+        timing = dict.fromkeys((
+            "detector_preprocess", "detector_npu", "detector_decode_nms",
+            "detection_filter_rank", "reid_preprocess", "reid_npu",
+            "reid_postprocess", "association",
+        ), 0.0)
         if self.backend == "onnx":
             result = self.detector.predict(
                 frame,
@@ -558,39 +563,58 @@ class ONNXPersonTracker:
             )[0]
             dets = result.boxes.data.cpu().numpy().astype(np.float32).reshape(-1, 6)
         else:
+            stage = time.perf_counter()
             detector_input, ratio, pad_x, pad_y = prepare_qnn_detector_input(
                 frame, self.imgsz, getattr(self, "_detector_buffer", None))
             self._detector_buffer = detector_input
+            timing["detector_preprocess"] = (time.perf_counter() - stage) * 1000.0
+            stage = time.perf_counter()
             detector_output = run_qnn_model(self.detector, detector_input)
+            timing["detector_npu"] = (time.perf_counter() - stage) * 1000.0
+            stage = time.perf_counter()
             dets = decode_qnn_yolov8_person_output(
                 detector_output, frame.shape, ratio, pad_x, pad_y
             )
+            timing["detector_decode_nms"] = (time.perf_counter() - stage) * 1000.0
         if len(dets):
+            stage = time.perf_counter()
             good = (dets[:, 2] - dets[:, 0] >= 4) & (dets[:, 3] - dets[:, 1] >= 8)
             dets = dets[good]
             dets = rank_detections(dets, self.memory.last_box, self.reid_batch_size)
+            timing["detection_filter_rank"] = (time.perf_counter() - stage) * 1000.0
         if not len(dets):
             features = np.empty((0, 512), np.float32)
         elif self.backend == "onnx":
             features = self.reid_model.get_features(dets[:, :4], frame).astype(np.float32)
         else:
+            stage = time.perf_counter()
             reid_input, real_count = prepare_qnn_reid_input(
                 dets[:, :4], frame, self.reid_batch_size,
                 getattr(self, "_reid_buffer", None)
             )
             self._reid_buffer = reid_input
+            timing["reid_preprocess"] = (time.perf_counter() - stage) * 1000.0
+            stage = time.perf_counter()
             features = np.asarray(run_qnn_model(self.reid_model, reid_input), dtype=np.float32)
+            timing["reid_npu"] = (time.perf_counter() - stage) * 1000.0
+            stage = time.perf_counter()
             expected_shape = (self.reid_batch_size, 512)
             if features.shape != expected_shape:
                 raise ValueError(f"QNN ReID output must be {expected_shape}, got {features.shape}")
             features = features[:real_count]
             features /= np.maximum(np.linalg.norm(features, axis=1, keepdims=True), 1e-12)
+            timing["reid_postprocess"] = (time.perf_counter() - stage) * 1000.0
+        stage = time.perf_counter()
         tracks = np.asarray(self.tracker.update(dets, frame, features), dtype=np.float32).reshape(-1, 8)
         embs = features[tracks[:, 7].astype(int)] if len(tracks) else np.empty((0, 512), np.float32)
+        timing["association"] = (time.perf_counter() - stage) * 1000.0
+        self._timing_ms = timing
         return tracks, embs, (time.perf_counter() - before) * 1000.0
 
     def update(self, frame):
+        update_started = time.perf_counter()
         tracks, features, model_ms = self.infer(frame)
+        selection_started = time.perf_counter()
         candidates = candidates_from(tracks, features)
         selected = None
         # Operator-drawn box first: it is the only way to pick somebody who is
@@ -671,6 +695,9 @@ class ONNXPersonTracker:
             )
             lost_seconds = 0.0
         self.frame_index += 1
+        timing_ms = dict(self._timing_ms)
+        timing_ms["target_selection"] = (time.perf_counter() - selection_started) * 1000.0
+        timing_ms["tracker_update_total"] = (time.perf_counter() - update_started) * 1000.0
         return {
             "state": result["state"],
             "target": target,
@@ -696,4 +723,5 @@ class ONNXPersonTracker:
                 None if self._manual_selected_frame is None
                 else self.frame_index - 1 - self._manual_selected_frame),
             "model_ms": model_ms,
+            "timing_ms": timing_ms,
         }

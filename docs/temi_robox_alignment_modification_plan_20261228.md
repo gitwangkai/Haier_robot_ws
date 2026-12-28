@@ -1,5 +1,7 @@
 # Temi ROBOX 对标 Sflare-H1 分级修改计划与技术路线图（`P0` / `P1` / `P2`）
 
+> **执行变更注记（2026-12-28）**：按实车评估决策，**所有 P0 安全与控车链路改动（`cmd_vel_arbiter_node`、6 路 `/cmd_vel` 隔离重映射、底盘持续零速补发、`command_policy.hpp` fail-closed 与 `/chassis_stop` 改向）已回退至 `5e938a4`**，仅保留非侵入式 P1 加固项（`docking_server` `park_hold` epoch + 丢 TF 保护、激光回充 V 槽/`±π`/歧义门槛、`auto_docking` `375s` 看门狗 + `map_id+ts`、`map_save_transaction` 回滚 + `fsync`、`cliff_layer` `UNKNOWN` 能力等），并按方案 A 精选合入新 ReID 人体跟随与 `tools/robot_slam_mcp`。
+
 - **目标分支**：`wk-temi-1228-base1208`（基于 `github/wk-ladardocking-global-initialpose-1208` @ `5e938a4a6ef5304802fad31627b2328fc2c7bd35`）
 - **权威工作区**：`/Users/wk/Sflare/6-gemini/Haier_robot_ws_global_relocalization`
 - **编制日期**：2026-12-28

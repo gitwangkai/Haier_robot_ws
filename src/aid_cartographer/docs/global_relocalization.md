@@ -223,9 +223,9 @@ python3 -m unittest discover -v -p 'test_global_*.py'
 | 订阅 | `/scan` | `sensor_msgs/LaserScan`，sensor data | 与 Cartographer 使用同一路 2D 激光 |
 | 订阅 | `/initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | 识别手动/自动回充发布的位姿，取消当前搜索 |
 | 订阅 | `/dock_state` | `std_msgs/String` | `undock` / `goto_dock_pose` / `charging` |
-| 订阅 | `/chassis_stop`（参数 `estop_topic`） | `std_msgs/Int32`，`TRANSIENT_LOCAL` + `RELIABLE` | 底盘安全/急停聚合状态；非 `0`（含未知 `-1`）或充电态下阻断触发并禁止输出旋转速度 |
+| 订阅 | `/e_stop` | `std_msgs/Int32` | 底盘急停状态；非 `0` 时阻断触发并禁止输出旋转速度 |
 | 发布 | `/initialpose` | 同上 | 找到并确认后的全局位姿 |
-| 发布 | `/cmd_vel_reloc`（参数 `cmd_vel_topic`） | `geometry_msgs/Twist` | 手动旋转或停机重定位速度指令，经 `cmd_vel_arbiter` 与 `collision_monitor` 后输出 `/cmd_vel_safe` |
+| 发布 | `/cmd_vel`（参数 `cmd_vel_topic`） | `geometry_msgs/Twist` | 手动旋转或停机重定位速度指令，直接发往 `/cmd_vel` |
 | TF | `map -> odom -> base_footprint` | tf2 | Cartographer 发布 `map->odom`，底盘/里程计发布 `odom->base_footprint` |
 | TF | `base_footprint -> laser` | tf2 | 激光安装外参 |
 
@@ -239,8 +239,7 @@ python3 -m unittest discover -v -p 'test_global_*.py'
 | `map_settle_messages` | `1`（launch 默认，节点 fallback 为 `4`） | 静态底图收到 1 帧后即锁定并退订，避免周期开销与滑动子图污染 |
 | `scan_topic` | `/scan` | 激光话题 |
 | `initialpose_topic` | `/initialpose` | 输出/监听同一话题 |
-| `estop_topic` | `/chassis_stop` | 急停/充电聚合输入（`TRANSIENT_LOCAL + RELIABLE`） |
-| `cmd_vel_topic` | `/cmd_vel_reloc` | 旋转重定位输出话题（经 `cmd_vel_arbiter` + `collision_monitor` 下发） |
+| `cmd_vel_topic` | `/cmd_vel` | 旋转重定位输出话题 |
 | `enable_stop_and_rotate` | `false` | 自 `8c0dbc2` 起默认关闭自主停机/旋转；仅静态匹配或经 `/global_relocalization/rotate_trigger` 手动授权触发 |
 | `lost_score` | `0.32` | 低于此分数视为当前位姿失配 |
 | `confirm_score` | `0.45` | 候选位姿多帧验证与发布确认门槛（`GridMatcher` 全图搜索使用两级唯一性：Tier 1 `score >= 0.60, margin >= 0.08`；Tier 2 `score >= 0.50, margin >= 0.10`） |
@@ -259,10 +258,10 @@ python3 -m unittest discover -v -p 'test_global_*.py'
 1. 每 0.2 s 用最新一帧扫描在 Cartographer 当前位姿上打分，并以 `2 Hz`（`quality_publish_period_sec: 0.5`）输出 `/global_relocalization/quality`。
 2. 默认 `enable_stop_and_rotate=False`（`8c0dbc2`）：运动过程中不自动刹停或自主旋转；仅当机器人**严格静止**（`stationary`：线速度 `<= 0.02 m/s`、角速度 `<= 0.05 rad/s` 且持续 `>= 1.5 s`）且连续 `2.0 s` 低于 `lost_score`（`0.32`）时，才在后台单线程提交静态全图搜索（先尝试 `last_docked_pose` 局部先验 `match_local`，未命中再跑 `GridMatcher`）。
 3. `GridMatcher` 候选解须满足两级唯一性之一：Tier 1（`best_score >= 0.60` 且领先其他位置 `margin >= 0.08`）或 Tier 2（杂乱环境强唯一性：`best_score >= 0.50` 且 `margin >= 0.10`），否则丢弃。
-4. 若显式通过 `/global_relocalization/rotate_trigger`（`data: true`）授权单次手动旋转重定位（或手动开启 `enable_stop_and_rotate=True`），节点才会进入 `STOPPING -> STATIC_SEARCH -> ROTATING`（经 `/cmd_vel_reloc -> cmd_vel_arbiter -> collision_monitor -> /cmd_vel_safe` 输出限速转向），且每步旋转结束后仍须重新进入 `STOPPING` 等待静止才重新搜索。
+4. 若显式通过 `/global_relocalization/rotate_trigger`（`data: true`）授权单次手动旋转重定位（或手动开启 `enable_stop_and_rotate=True`），节点才会进入 `STOPPING -> STATIC_SEARCH -> ROTATING`（经 `/cmd_vel` 输出限速转向），且每步旋转结束后仍须重新进入 `STOPPING` 等待静止才重新搜索。
 5. 候选解锚定到 odom，并在连续 3 帧**静止**（`if not stationary: self.confirmations = 0; return`）且满足 `confirm_score`（`0.45`）后发布 `/initialpose`；严禁在机器人运动过程中触发全图搜索或发布 `/initialpose`。
 6. 发布后进入 12 s 验证期：Cartographer 接受位姿后，连续 3 帧 TF 与激光一致（位置差 `< 0.35 m`、航向差 `< 0.17 rad` 且分数 `>= confirm_score (0.45)`）才认为恢复完成；否则重新搜索。
-7. 手动 `/initialpose`、扫描中断、TF 失败、时钟回跳、`/chassis_stop` 触发或 docking/charging 状态都会取消当前搜索；手动位姿后 10 s 内不再自动搜索。
+7. 手动 `/initialpose`、扫描中断、TF 失败、时钟回跳、`/e_stop` 触发或 docking/charging 状态都会取消当前搜索；手动位姿后 10 s 内不再自动搜索。
 
 `publisher.get_subscription_count()` 需要 `>= 2`：节点自己订阅
 `/initialpose` 用于识别手动位姿，另一个订阅者才是 Cartographer bridge。
@@ -514,7 +513,7 @@ ros2 launch aid_cartographer localization_2d.launch.py \
 - 充电桩不在保存地图中，`goto_dock_pose`/`charging` 默认暂停恢复；如现场
   需要充电时恢复，可把 `pause_dock_states` 改为空字符串。
 - **当前默认底图与覆盖说明**：早期阶段记录曾使用 `/global_costmap/localization_map`（`4` 帧锁定），但为防止开机错位激光污染滑动子图导致“假底图自洽”，当前生产默认统一锁定 `/global_relocalization_map`（`1` 帧即退订）；仅在特殊现场需要实时栅格时才显式覆盖 `global_recovery_map_topic:=/global_costmap/localization_map`。
-- **静止门控与手动旋转策略（`8c0dbc2`）**：默认关闭自动停机与自主旋转（`enable_stop_and_rotate=False`）；无论自动静态匹配还是手动旋转触发，`global_relocalization.py` 在提交全图搜索前与发布 `/initialpose` 前均强制要求机器人处于 `stationary` 状态（严禁运动中搜索或运动中发布 `/initialpose`）。若经 `/global_relocalization/rotate_trigger` 手动授权单次旋转，速度经 `/cmd_vel_reloc -> cmd_vel_arbiter -> collision_monitor` 安全门下发，并在找到解前暂停任何自主运动。
+- **静止门控与手动旋转策略（`8c0dbc2`）**：默认关闭自动停机与自主旋转（`enable_stop_and_rotate=False`）；无论自动静态匹配还是手动旋转触发，`global_relocalization.py` 在提交全图搜索前与发布 `/initialpose` 前均强制要求机器人处于 `stationary` 状态（严禁运动中搜索或运动中发布 `/initialpose`）。若经 `/global_relocalization/rotate_trigger` 手动授权单次旋转，速度直接经 `/cmd_vel` 下发，并在找到解前暂停任何自主运动。
 
 ## 仿真服务器验证（2026-12-08 14:16）
 
@@ -582,7 +581,7 @@ RViz 界面截图已保存为 `artifacts/sim_home6/haier_urdf_rviz.png`。
    * **常驻 CPU 约 `+9.6%`（单核）**：主要是 Python 节点以 5Hz 订阅 `/scan` + `tf2` + 计算匹配分（约占 8 核总算力的 `1.2%`）；一旦触发全图搜索，后台 NumPy 矩阵计算会在 1 个核上短时拉满 `0.5~2s`。
 2. **严格静止门控与默认零运动策略（`8c0dbc2`）**：
    * `global_relocalization.py` **严格要求机器人处于静止（`stationary`）状态**才执行全图 scan matching（`# Never run global scan matching while moving!`）并在发布 `/initialpose` 前二次检查 `if not stationary: self.confirmations = 0; return`，**不会在机器人运动过程中发布 `/initialpose`**。
-   * 自 `8c0dbc2` 起默认 `enable_stop_and_rotate=False`：平时仅在静止失配时做后台静态搜索，绝不主动刹停或旋转；仅当外部通过 `/global_relocalization/rotate_trigger` 手动触发单次旋转重定位时，才会在 `STOPPING -> STATIC_SEARCH -> ROTATING` 之间经 `/cmd_vel_reloc`（`cmd_vel_arbiter` + `collision_monitor`）输出受控低速转向，且每次旋转步结束后仍须重新静止才采帧搜索。
+   * 自 `8c0dbc2` 起默认 `enable_stop_and_rotate=False`：平时仅在静止失配时做后台静态搜索，绝不主动刹停或旋转；仅当外部通过 `/global_relocalization/rotate_trigger` 手动触发单次旋转重定位时，才会在 `STOPPING -> STATIC_SEARCH -> ROTATING` 之间经 `/cmd_vel` 输出受控低速转向，且每次旋转步结束后仍须重新静止才采帧搜索。
    * 仅在全局重定位发布 `/initialpose` 且 Cartographer 重建轨迹的瞬间（约 `0.2s`），`map->odom` 会跳变并触发 Nav2 重规划。
 3. **在杂物多的办公区/对称走廊偏保守（宁可漏搜、不乱跳）**：
    * 因为要求全图最高分 `>= 0.60` 且唯一性差值 `>= 0.08`，如果机器人在堆满变动桌椅的工位区或完全对称的长走廊里丢定位，可能会搜不出唯一解（返回 `None`，10 秒后重试），通常需要稍微移动几米看到墙角/丁字路口等明显特征才会一击命中。

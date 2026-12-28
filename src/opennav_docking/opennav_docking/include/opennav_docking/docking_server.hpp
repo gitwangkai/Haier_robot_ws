@@ -38,7 +38,6 @@
 #include "std_srvs/srv/set_bool.hpp"
 #include "aid_robot_msgs/srv/set_string.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
-#include "std_msgs/msg/bool.hpp"
 #include "std_msgs/msg/int32.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
@@ -240,7 +239,6 @@ protected:
   void requireMotionAllowed();
   void publishMotionCommand(const geometry_msgs::msg::Twist & command);
   void publishDockingPhaseEvent(const std::string & event);
-  void publishTerminalMode(bool active);
   /**
    * @brief Main action callback method to complete docking request
    */
@@ -323,20 +321,16 @@ protected:
   double dock_charging_holding_timeout_{30.0};
   bool dock_park_hold_enable_{true};
   std::string motor_mode_service_{"set_motor_mode"};
-  std::string estop_topic_{"/e_stop"};
-  std::string arbiter_source_topic_{"/cmd_vel_arbiter/active_source"};
   bool charging_holding_active_{false};
   std::chrono::steady_clock::time_point charging_holding_start_time_;
   rclcpp::TimerBase::SharedPtr charging_holding_timer_;
   rclcpp::TimerBase::SharedPtr park_hold_retry_timer_;
   std::atomic<uint64_t> park_hold_epoch_{0};
-  std::atomic<int64_t> last_terminal_true_ns_{0};
   std::mutex holding_mutex_;
   MotionSafety motion_safety_;
   HoldOwnership hold_ownership_;
   std::uint64_t action_safety_generation_{0};
   rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr e_stop_sub_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr arbiter_source_sub_;
   std::vector<rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr> navigation_status_subs_;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr remote_cmd_sub_;
 
@@ -345,7 +339,6 @@ protected:
 
   rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::Twist>::SharedPtr vel_publisher_;
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::String>::SharedPtr docking_phase_pub_;
-  rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Bool>::SharedPtr terminal_mode_pub_;
   std::unique_ptr<nav_2d_utils::OdomSubscriber> odom_sub_;
 
   std::unique_ptr<DockingActionServer> docking_action_server_;

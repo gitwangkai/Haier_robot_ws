@@ -16,7 +16,7 @@
     max_accel_ang: 1.0                        # 角加速度限制 (rad/s^2)
     remote_cmd_timeout: 2.0                   # 遥控指令超时 (s)
     control_period: 0.05                      # 控制周期 (s)
-    remote_linear_x_limit: 0.3                # 遥控线速度限速 (m/s)
+    remote_linear_x_limit: 0.5                # 遥控线速度限速 (m/s)
     remote_angular_z_limit: 0.5               # 遥控角速度限速 (rad/s)
     min_executable_linear_x: 0.01             # 最小可执行线速度 (m/s)
     min_executable_angular_z: 0.05            # 最小可执行角速度 (rad/s)

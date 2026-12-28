@@ -613,7 +613,7 @@ class DiffDriveController : public rclcpp::Node {
 
   void remoteCmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg) {
     std::lock_guard<std::mutex> lock(cmd_mutex_);
-    if (!gate_->motion_allowed()) {
+    if (gate_->estop_active()) {
       return;
     }
 
@@ -858,10 +858,10 @@ class DiffDriveController : public rclcpp::Node {
     
     odom_pub_->publish(std::move(odom_msg));
     
-    // 安全停止检查，仅在速度模式、未急停/未释放且非 park_hold 时持续发送零速，避免把 torque 或 park_hold 模式破坏。
-    if (gate_ && gate_->motion_allowed() && current_motor_mode_ == ZLAC_MODE_VELOCITY &&
-        !park_hold_active_ &&
-        (this->now().seconds() - last_set_speed_time_ > 1.0)) {
+    // 安全停止检查，仅在速度模式且未急停/未释放时发送停机速度，避免把torque模式拉回velocity。
+  if (gate_ && gate_->motion_allowed() && current_motor_mode_ == ZLAC_MODE_VELOCITY &&
+      this->now().seconds() - last_set_speed_time_ > 1.0 && 
+      this->now().seconds() - last_set_speed_time_ < 2.0) {
       motor_controller_->set_velocity(0, 0);
     }
   }

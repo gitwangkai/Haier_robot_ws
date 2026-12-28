@@ -234,12 +234,45 @@ if [ -z "${WS_ROOT}" ]; then
   [ -d "${WS_ROOT}/install" ] || WS_ROOT="${SCRIPT_DIR_WS%/install/share/robot_bringup/script}"
 fi
 
-DDS_XML="${WS_ROOT}/install/share/robot_bringup/param/cyclonedds.xml"
-[ -r "${DDS_XML}" ] || DDS_XML="${WS_ROOT}/src/robot_bringup/param/cyclonedds.xml"
-if [ -r "${DDS_XML}" ]; then
-  export CYCLONEDDS_URI="file://${DDS_XML}" # cyclonedds 的配置文件，没有可以不写
+# Optional drop-in override (e.g. HAIER_DDS_MODE=wlan0 or CYCLONEDDS_URI=...)
+if [ -r /etc/default/ros_launch_dds ]; then
+  # shellcheck disable=SC1091
+  source /etc/default/ros_launch_dds
+fi
+
+_DDS_MODE="${HAIER_DDS_MODE:-${ROS_DDS_MODE:-}}"
+if [ -z "${_DDS_MODE}" ] && { [ "${ROS_DDS_DEBUG:-0}" = "1" ] || [ "${ROS_DDS_DEBUG:-0}" = "true" ]; }; then
+  _DDS_MODE="wlan0"
+fi
+
+if [ -n "${_DDS_MODE}" ]; then
+  case "${_DDS_MODE}" in
+    wlan0|debug|remote|rviz) _DDS_PROFILE="cyclonedds_debug.xml" ;;
+    lo|local|default)        _DDS_PROFILE="cyclonedds.xml" ;;
+    *)
+      echo "WARN: unknown HAIER_DDS_MODE='${_DDS_MODE}', falling back to cyclonedds.xml (lo)"
+      _DDS_PROFILE="cyclonedds.xml"
+      ;;
+  esac
+  DDS_XML="${WS_ROOT}/install/share/robot_bringup/param/${_DDS_PROFILE}"
+  [ -r "${DDS_XML}" ] || DDS_XML="${WS_ROOT}/src/robot_bringup/param/${_DDS_PROFILE}"
+  if [ -r "${DDS_XML}" ]; then
+    export CYCLONEDDS_URI="file://${DDS_XML}"
+    echo "[DDS] mode=${_DDS_MODE} -> CYCLONEDDS_URI=${CYCLONEDDS_URI}"
+  else
+    echo "WARN: ${_DDS_PROFILE} not found in ${WS_ROOT}; DDS uses defaults"
+  fi
+elif [ -n "${CYCLONEDDS_URI:-}" ]; then
+  echo "[DDS] Using preset CYCLONEDDS_URI=${CYCLONEDDS_URI}"
 else
-  echo "WARN: cyclonedds.xml not found in ${WS_ROOT}; DDS uses defaults"
+  DDS_XML="${WS_ROOT}/install/share/robot_bringup/param/cyclonedds.xml"
+  [ -r "${DDS_XML}" ] || DDS_XML="${WS_ROOT}/src/robot_bringup/param/cyclonedds.xml"
+  if [ -r "${DDS_XML}" ]; then
+    export CYCLONEDDS_URI="file://${DDS_XML}" # 默认回归出厂纯 lo 单机模式
+    echo "[DDS] default(lo) -> CYCLONEDDS_URI=${CYCLONEDDS_URI}"
+  else
+    echo "WARN: cyclonedds.xml not found in ${WS_ROOT}; DDS uses defaults"
+  fi
 fi
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp # 可选rmw_cyclonedds_cpp / rmw_fastrtps_cpp
 
