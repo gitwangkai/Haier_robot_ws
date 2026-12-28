@@ -342,6 +342,8 @@ class PersonPathPlannerNode(Node):
 
     def shutdown(self):
         for _ in range(5):
+            if not rclpy.ok():
+                return
             self._publish_cmd(0.0, 0.0)
 
 
@@ -355,7 +357,8 @@ def main(args=None):
     finally:
         node.shutdown()
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == "__main__":
