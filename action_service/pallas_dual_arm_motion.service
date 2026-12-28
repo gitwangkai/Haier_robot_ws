@@ -1,0 +1,23 @@
+[Unit]
+Description=Pallas EMI Single/Dual Arm Motion ROS2 Service
+Wants=network-online.target
+After=network-online.target
+Conflicts=pallas_robot.service pallas_robot_109.service pallas_dual_arm_actions.service
+
+[Service]
+Type=simple
+User=aidlux
+WorkingDirectory=/home/aidlux/Haier_robot_ws/emi_action_service
+Environment="PYTHONUNBUFFERED=1"
+ExecStartPre=/usr/bin/test -f /home/aidlux/Haier_robot_ws/emi_action_service/dual_arm_fist_stretch.py
+ExecStartPre=/usr/bin/python3 -m py_compile /home/aidlux/Haier_robot_ws/emi_action_service/dual_arm_fist_stretch.py
+ExecStartPre=/bin/bash -n /home/aidlux/start_dual_arm_motion.sh
+ExecStart=/bin/bash /home/aidlux/start_dual_arm_motion.sh
+Restart=always
+RestartSec=5
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
